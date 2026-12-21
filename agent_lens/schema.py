@@ -117,7 +117,9 @@ def _status(value: Any, default: str = "") -> str:
     raw = str(value or "").strip().lower()
     if raw in {"done", "success", "succeeded", "ok", "complete", "completed"}:
         return "ok"
-    if raw in {"error", "failed", "failure", "cleared", "cancelled", "canceled"}:
+    if raw in {"cancelled", "canceled"}:
+        return "cancelled"
+    if raw in {"error", "failed", "failure", "cleared"}:
         return "error"
     if raw in {"running", "started", "pending"}:
         return "running"
@@ -528,11 +530,13 @@ def _claude_usage(message: dict[str, Any], context: dict[str, Any], session_id: 
     usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
     mid = str(message.get("id") or context.get("request_id") or "")
     key = (session_id, mid)
-    if mid and key in context.setdefault("claude_usage_seen", set()):
-        return 0, 0
-    if mid and any(_token_counts(usage)):
-        context.setdefault("claude_usage_seen", set()).add(key)
-    return _token_counts(usage)
+    counts = _token_counts(usage)
+    if not mid:
+        return counts
+    seen = context.setdefault("claude_usage_seen", {})
+    old = seen.get(key, (0, 0))
+    seen[key] = tuple(max(a, b) for a,b in zip(counts,old))
+    return tuple(max(a-b, 0) for a,b in zip(counts,old))
 
 
 def normalize_claude(raw: dict[str, Any], index: int, session_id: str = "session", context: dict[str, Any] | None = None) -> list[Event]:
@@ -555,7 +559,7 @@ def normalize_claude(raw: dict[str, Any], index: int, session_id: str = "session
         for offset, block in enumerate(blocks):
             if isinstance(block, dict) and block.get("type") == "tool_result":
                 call_id = str(_first(block, "tool_use_id", "toolUseId", default=""))
-                name = str(context.get("claude_calls", {}).get(call_id, "tool result"))
+                name = str(context.get("claude_calls", {}).get((sid,call_id), "tool result"))
                 result = block.get("content", "")
                 envelope = raw.get("toolUseResult") if isinstance(raw.get("toolUseResult"), dict) else {}
                 error = bool(block.get("is_error") or envelope.get("isError") or envelope.get("is_error"))
@@ -580,7 +584,7 @@ def normalize_claude(raw: dict[str, Any], index: int, session_id: str = "session
                 name = str(block.get("name", "tool"))
                 call_id = str(block.get("id", ""))
                 if call_id:
-                    context.setdefault("claude_calls", {})[call_id] = name
+                    context.setdefault("claude_calls", {})[sid,call_id] = name
                 arguments = block.get("input", {})
                 events.append(Event(f"{base}-{offset}", sid, ts, _tool_kind(name, arguments), name, name, "", _path_from(arguments), 0, tokens_in if offset == 0 else 0, tokens_out if offset == 0 else 0, arguments, "", call_id, "claude_code", {**meta, "record_role": "tool_use", "block_type": block_type}))
             elif block_type in {"text", "thinking"}:
@@ -640,11 +644,11 @@ def normalize_cursor(raw: dict[str, Any], index: int, session_id: str = "session
             payload = _first(block, "input", "arguments", "args", "parameters", default={})
             call_id = str(_first(block, "id", "call_id", "callId", "tool_use_id", default=""))
             if call_id:
-                context.setdefault("cursor_calls", {})[call_id] = name
+                context.setdefault("cursor_calls", {})[sid,call_id] = name
             events.append(Event(f"{base}-{offset}", sid, ts, _tool_kind(name, payload), name, name, _status(block.get("status")), _path_from(payload), _number(block.get("duration_ms", block.get("duration", 0))), 0, 0, payload, "", call_id, "cursor", {**meta, "block_type": block_type}))
         elif block_type in {"tool_result", "function_call_output"}:
             call_id = str(_first(block, "tool_use_id", "toolUseId", "call_id", "callId", default=""))
-            name = str(context.get("cursor_calls", {}).get(call_id, "tool result"))
+            name = str(context.get("cursor_calls", {}).get((sid,call_id), "tool result"))
             result = _first(block, "content", "output", "result", default="")
             error = bool(block.get("is_error") or block.get("isError") or error_signal(result))
             events.append(Event(f"{base}-{offset}", sid, ts, "tool_result", name, name, "error" if error else "ok", _path_from(result), _number(block.get("duration_ms", block.get("duration", 0))), 0, 0, block, result, call_id, "cursor", {**meta, "block_type": block_type}))
@@ -687,17 +691,17 @@ def normalize_cline(raw: dict[str, Any], index: int, session_id: str = "session"
         name = str(_first(payload, "tool", "name", "type", "server_name", default=ask or say or "tool"))
         call_id = str(_first(payload, "id", "call_id", "callId", default=""))
         if call_id:
-            context.setdefault("cline_calls", {})[call_id] = name
+            context.setdefault("cline_calls", {})[sid, call_id] = name
         kind = _tool_kind(name, payload)
-        return [Event(base, sid, ts, kind, name, name, _status(raw.get("status")), _path_from(payload), _number(_first(raw, "duration_ms", "duration", default=0)), input=payload, source="cline", metadata=meta)]
+        return [Event(base, sid, ts, kind, name, name, _status(raw.get("status")), _path_from(payload), _number(_first(raw, "duration_ms", "duration", default=0)), input=payload, parent_id=call_id, source="cline", metadata=meta)]
     if say in {"command_output", "tool_result", "browser_action_result"} or ask in {"tool_result", "command_output"}:
         payload = parsed
         call_id = str(_first(raw, "call_id", "callId", "tool_use_id", default=""))
-        name = str(context.get("cline_calls", {}).get(call_id, "tool result"))
+        name = str(context.get("cline_calls", {}).get((sid, call_id), "tool result"))
         error = error_signal(payload) or bool(raw.get("is_error") or raw.get("isError"))
         return [Event(base, sid, ts, "tool_result", name, name, "error" if error else "ok", _path_from(payload), _number(_first(raw, "duration_ms", "duration", default=0)), input=raw, output=payload, parent_id=call_id, source="cline", metadata=meta)]
     if ask in {"api_req_failed", "error"} or say in {"api_req_failed", "error"} or raw.get("error"):
-        return [Event(base, sid, ts, "error", "Cline error", "error", input=text, output=raw.get("error", text), source="cline", metadata=meta)]
+        return [Event(base, sid, ts, "error", "Cline error", status="error", input=text, output=raw.get("error", text), source="cline", metadata=meta)]
     if ask in {"subagent", "new_task"} or say in {"subagent", "new_task"}:
         return [Event(base, sid, ts, "subagent", "Sub-agent", status="ok", input=text, output=parsed, source="cline", metadata=meta)]
     if ask in {"api_req_started", "api_req_finished"} or say in {"api_req_started", "api_req_finished"}:
@@ -731,14 +735,14 @@ def normalize_opencode(raw: dict[str, Any], index: int, session_id: str = "sessi
             status = "error"
         return [Event(base, sid, ts, _tool_kind(name, payload), name, name, status, _path_from(payload), _number(_first(raw, "duration", "duration_ms", default=0)), _number(raw.get("tokens_in")), _number(raw.get("tokens_out")), payload, raw.get("output", ""), str(raw.get("call_id", "")), "opencode", metadata=meta)]
     if kind in {"subtask", "agent-switch"}:
-        return [Event(base, sid, ts, "subagent", "Sub-agent", "ok", input=raw.get("agent", raw.get("input", "")), output=raw.get("output", raw.get("text", "")), source="opencode", metadata=meta)]
+        return [Event(base, sid, ts, "subagent", "Sub-agent", status="ok", input=raw.get("agent", raw.get("input", "")), output=raw.get("output", raw.get("text", "")), source="opencode", metadata=meta)]
     if kind in {"step-finish", "assistant-done"}:
         tin, tout = _token_counts(raw)
         return [Event(base, sid, ts, "tool_result", "Step complete", status="ok", duration_ms=_number(_first(raw, "duration", "duration_ms", default=0)), tokens_in=tin, tokens_out=tout, input=raw, output=raw.get("output", ""), source="opencode", metadata=meta)]
     if kind == "retry":
-        return [Event(base, sid, ts, "error", "Retry", "error", input=raw, output=raw.get("error", raw.get("message", "")), source="opencode", metadata=meta)]
+        return [Event(base, sid, ts, "error", "Retry", status="error", input=raw, output=raw.get("error", raw.get("message", "")), source="opencode", metadata=meta)]
     if kind in {"error", "exception", "failed"} or raw.get("error"):
-        return [Event(base, sid, ts, "error", "OpenCode error", "error", input=raw, output=raw.get("error", raw.get("message", "")), source="opencode", metadata=meta)]
+        return [Event(base, sid, ts, "error", "OpenCode error", status="error", input=raw, output=raw.get("error", raw.get("message", "")), source="opencode", metadata=meta)]
     return [Event(base, sid, ts, "unknown", kind or "OpenCode event", "", _status(raw.get("status")), input=raw, source="opencode", metadata=meta)]
 
 
@@ -923,7 +927,8 @@ def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]
             except json.JSONDecodeError:
                 yield i, line.strip()
 
-    from .antigravity import correlate, usage_record
+    from .antigravity import correlate
+    from .usage import usage_record
     usage_seen = {}
     for i, raw in records():
         if not isinstance(raw, dict):

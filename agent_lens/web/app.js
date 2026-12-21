@@ -172,7 +172,8 @@ function dialog(kind) {
   } else if (kind === 'tokenDetails') {
     const usage = summary.token_usage || {unsplit_tokens: summary.tokens};
     const list = el('dl', 'usage');
-    for (const [key, value] of [['input', usage.input_tokens], [usage.cache_relation === 'unverified' ? 'cacheRead' : 'tokenCache', usage.cache_read_tokens ?? usage.cached_input_tokens],
+    const cache = Object.hasOwn(usage,'cache_read_tokens') ? usage.cache_read_tokens : usage.cached_input_tokens;
+    for (const [key, value] of [['input', usage.input_tokens], [usage.cache_relation === 'unverified' ? 'cacheRead' : 'tokenCache', cache],
       ['cacheWrite', usage.cache_write_tokens],['planner',usage.planner_response_tokens],['checkpoint',usage.checkpoint_tokens],
       ['output', usage.output_tokens], ['unsplit', usage.unsplit_tokens], ['tokenTotal', summary.tokens]]) {
       if (value == null && !['cacheWrite','cacheRead'].includes(key)) continue;
@@ -181,11 +182,16 @@ function dialog(kind) {
       list.append(el('dt', '', t(key)), el('dd', '', value == null ? '—' : count(value)));
     }
     body.replaceChildren(list, el('p', '', t(usage.cache_relation==='unverified'?'uncertain':'tokenNote')));
+    if (usage.antigravity_fields) {
+      const f = usage.antigravity_fields;
+      body.append(el('p','muted',dual('Raw fields before deduplication · ','去重前日志字段 · ')+
+        usage.antigravity_records+' · '+[f.input_tokens,f.output_tokens,f.cache_read_tokens].map(n=>n==null?'—':count(n)).join(' / ')));
+    }
   } else {
     body.replaceChildren(el('p', '', t('scoring')), el('p', '', t('scoreNote')));
     const p=summary.score_parts;
-    if (p) {
-      body.append(el('p','','100 − '+p.failure_cost+' − '+p.retry_cost+' = '+summary.rationality_score+' · '+t('success')+' / '+p.denominator));
+    if (p?.denominator) {
+      body.append(el('p','','100 − 60 × '+p.incidents+'/'+p.groups+' − 40 × '+p.retry_count+'/'+p.denominator+' ≈ '+summary.rationality_score));
       for (const i of p.evidence) body.append(evidenceLink(i));
     }
   }
@@ -262,7 +268,8 @@ function header() {
   text('#model-name', info.model || t('unavailable'));
   $('#model-name').title = $('#model-name').textContent;
   text('#duration', review.timed ? duration(review.duration) : t('untimed'));
-  text('#event-count', count(total()) + ' ' + t(total() === 1 ? 'event' : 'events'));
+  const rawLabel = summary.raw_records == null ? '' : count(summary.raw_records) + dual(' records · ',' 条原始记录 · ');
+  text('#event-count', rawLabel + count(total()) + ' ' + t(total() === 1 ? 'event' : 'events'));
   const paired = total() - review.steps.length - review.system.length;
   $('#event-count').title = [t('steps') + ' ' + count(review.steps.length), t('paired') + ' ' + count(paired),
     t('system') + ' ' + count(review.system.length)].join(' · ');
@@ -274,7 +281,7 @@ function header() {
 function overview() {
   text('#health-title',t('health')+' · '+dual('Full run','全会话'));
   const hasSteps = review.steps.length > 0;
-  const score = hasSteps ? summary.rationality_score : null;
+  const score = hasSteps && summary.score_parts?.denominator !== 0 ? summary.rationality_score : null;
   const repeated = review.steps.filter(s => s.repeat);
   const failed = Review.select(review, total(), 'failed');
   text('#score-value', score ?? '—');
@@ -307,7 +314,8 @@ function overview() {
   if (repeated.length) {
     const s = repeated[0];
     const path = s.repeatedPaths[0];
-    finding(s, 'repeat', t('reread'), Review.shortPath(path, 38) + ' · ' + review.reads.get(s.event.session_id).get(path) + ' ' + t('times'));
+    const reason = review.accesses.get(s.index)?.find(a=>a.path===path && a.mode==='read')?.reason;
+    finding(s, 'repeat', reason && reason!=='first' ? reasonText(reason) : t('reread'), Review.shortPath(path, 38) + ' · ' + review.reads.get(s.event.session_id).get(path) + ' ' + t('times'));
   }
   if (!findings.childElementCount) {
     const ok = el('div', 'clear-state');
@@ -382,6 +390,7 @@ function showTip(mark, step, items) {
   }
   const focusTime = items.length > 1 ? wallClock(step.instant) : null;
   tip.append(el('span', 'clamp', (focusTime ? focusTime.text + ' · ' : '') + subject(step)));
+  if (step.result?.event.metadata?.measured) tip.append(el('span','',when(step)+' → '+when(step.result)));
   tip.hidden = false;
   const rect = $('.activity').getBoundingClientRect(), point = mark.getBoundingClientRect();
   const left = point.left - rect.left + point.width / 2 - tip.offsetWidth / 2;
@@ -614,6 +623,7 @@ function progress() {
   text('#failures',failures); text('#repeated-reads',again);
   $('.signals [data-filter="failed"]').disabled=!failures;
   $('.signals [data-filter="repeat"]').disabled=!again;
+  $('.signals [data-filter="repeat"]').title=t('repeatTab')+' '+Review.select(review,cursor,'repeat').length;
 }
 
 function fullRun() {

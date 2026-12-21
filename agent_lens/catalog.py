@@ -107,8 +107,10 @@ def _claude_titles(project: Path) -> dict[str, str]:
 
 
 def _info(path: Path, source: str, sid: str, mtime: float, meta: dict) -> dict:
-    if source == 'antigravity' and 'antigravity-cli' in path.parts:
+    if source == 'antigravity' and set(path.parts).intersection({'antigravity-cli','.antigravity-cli'}):
         meta['agent'] = 'Antigravity CLI'
+    elif source == 'antigravity' and 'antigravity-ide' in path.parts:
+        meta['agent'] = 'Antigravity IDE'
     return {
         'untitled': not bool(meta.get('title')),
         'source': source, 'name': path.name, 'session_id': sid, 'mtime': mtime,

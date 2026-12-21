@@ -14,6 +14,7 @@ function reasonText(code) {
     distinct_bytes:['Distinct bytes','不同字节区间'], overlap:['Overlap','区间重叠'],
     same_text:['Same text','返回文本相同'], changed_text:['Changed text','返回文本变化'],
     same_media:['Same media copy','媒体副本相同'], changed_media:['Different media copies','媒体副本不同'],
+    ok:['Success','成功'], error:['Failed','失败'], running:['Running','运行中'], cancelled:['Cancelled','取消'],
     unknown:['Insufficient evidence','证据不足'], recovered:['Recovered','有恢复证据'],
     unresolved:['Unresolved','未恢复'], turn:['User turn','用户轮次'], plan_update:['Plan update','任务更新'],
     checkpoint:['Checkpoint','上下文压缩'], start:['Start','开始'], retry_gap:['API gap','API 异常后间隔'],
@@ -101,6 +102,9 @@ function evidenceView() {
             '工具活动按可证实的起止区间取并集。轮次及 API 间隔不等于实际等待或思考时长。'));
   const gaps = s.intervals.filter(v => v.kind !== 'tool');
   for (const g of gaps) row(panel,reasonText(g.kind),duration(g.ms),evidenceLink(g.start),evidenceLink(g.end));
+  const measured = s.intervals.filter(v=>v.kind==='tool');
+  const periods = group(dual('Measured intervals before merging','合并前的工具区间'),measured.length);
+  for(const iv of measured) row(periods,evidenceLink(iv.start),evidenceLink(iv.end),duration(iv.ms));
   const phases = group(dual('Phases · filter timeline','阶段 · 筛选时间线'),s.phases.length);
   s.phases.forEach((p,i) => row(phases,button('link phase-link',() => narrow('group',new Set(p.indices),'phase'),
     (i+1)+' · '+reasonText(p.reason)),evidenceLink(p.index)));
@@ -109,8 +113,9 @@ function evidenceView() {
     t('failed')+' '+cmd.error+' · '+t('cancelled')+' '+cmd.cancelled+' · '+t('running')+' '+cmd.running+' · API '+s.api_indices.length);
   const recovery = group(dual('Failure history · original → fix → check','失败历史 · 原操作 → 修正 → 核验'),s.failures);
   recovery.open = true;
+  for (const k of ['recovered','unresolved','unknown']) recovery.append(el('span','reason-link',reasonText(k)+' '+(s.recovery_counts?.[k]||0)));
   for (const r of s.recoveries) {
-    row(recovery,el('b','',reasonText(r.state)),r.reason, evidenceLink(r.index),evidenceLink(r.end),
+    row(recovery,el('b','',reasonText(r.state)),r.reason, evidenceLink(r.index),r.end===r.index?'':evidenceLink(r.end),
       ...[r.fix,r.verification].filter(Number.isInteger).map(i=>evidenceLink(i)));
   }
   const listed = new Set(s.recoveries.flatMap(r=>[r.index,r.end]));
@@ -133,13 +138,13 @@ function evidenceView() {
   }
   const calls = group(dual('Calls and results · match basis','调用与返回 · 关联依据'),s.calls.length);
   for (const c of s.calls) row(calls,c.name,evidenceLink(c.index),reasonText(c.status),c.basis || '',
-    ...[c.launch,c.end].filter(i=>Number.isInteger(i)&&i!==c.index).map(i=>evidenceLink(i)));
+    ...[...new Set([c.launch,c.end])].filter(i=>Number.isInteger(i)&&i!==c.index).map(i=>evidenceLink(i)));
   const miss = group(dual('Unmatched','未配对'),s.unmatched.length);
   for (const i of s.unmatched) row(miss,evidenceLink(i));
   const tokens=group(t('tokenDetails'),s.usage_rows.length);
   for(const r of s.usage_rows) row(tokens,evidenceLink(r.index),r.role,
     [r.missing.includes('input_tokens')?'—':r.input,r.missing.includes('output_tokens')?'—':r.output,r.read??'—',r.write??'—'].join(' / '));
-  tokens.prepend(el('p','muted',[t('input'),t('output'),t('cacheRead'),t('cacheWrite')].join(' / ')));
+  tokens.querySelector('summary').after(el('p','muted',[t('input'),t('output'),t('cacheRead'),t('cacheWrite')].join(' / ')));
 }
 
 function projectReview() {

@@ -18,7 +18,7 @@ def is_failure(event: Event) -> bool:
     status = event.status.lower()
     if event.status in ('cancelled','canceled') or event.metadata.get('antigravity_type') == 'GENERIC' or event.metadata.get('notification'):
         return status == 'error'
-    if event.kind == 'error' or status in {'error', 'failed', 'failure', 'cancelled', 'canceled'}:
+    if event.kind == 'error' or status in {'error', 'failed', 'failure'}:
         return True
     if event.kind in {'prompt', 'assistant', 'unknown'}:
         return False
@@ -73,10 +73,13 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
     # cost a retry deduction. No volume, reread or provider outage penalty.
     retry_count = len(ledger['retries'])
     incidents = len(failed_calls) - retry_count
-    cost = min(50, 10 * incidents)
-    stalls = min(50, 5 * retry_count)
-    score = 100 - cost - stalls
-    ledger['score_parts'] = dict(incidents=incidents, failure_cost=cost, retry_cost=stalls,
+    groups = len(completed) - retry_count
+    cost = 60 * incidents / max(1, groups)
+    stalls = 40 * retry_count / max(1, len(completed))
+    score = round(100 - cost - stalls)
+    ledger['recovery_counts'] = dict(Counter(r['state'] for r in ledger['recoveries']))
+    ledger['score_parts'] = dict(incidents=incidents, groups=groups, retry_count=retry_count,
+                                 failure_cost=round(cost,3), retry_cost=round(stalls,3),
                                  denominator=len(completed), evidence=[c['index'] for c in failed_calls])
     instructions = read_instructions(project_root)
     agents = [doc['stats'] for doc in instructions.documents]

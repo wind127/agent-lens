@@ -186,5 +186,12 @@ def usage(events):
         group = [r for r in rows if r['role']==role]
         if group:
             result[role.lower()+'_tokens'] = sum(r['input']+r['output'] for r in group)
-    result['cache_relation'] = 'unverified' if any(r['role'] in ('PLANNER_RESPONSE','CHECKPOINT') for r in rows) else 'provider'
+    fields = [e.metadata['reported_usage'] for e in events if 'reported_usage' in e.metadata]
+    if fields:
+        result['cached_input_tokens'] = None
+        result['antigravity_fields'] = {k: sum(f[k] for f in fields if k in f)
+                                        for k in ('input_tokens','output_tokens','cache_read_tokens','cache_write_tokens')
+                                        if any(k in f for f in fields)}
+        result['antigravity_records'] = len(fields)
+    result['cache_relation'] = 'unverified' if fields else 'provider'
     return result, rows
