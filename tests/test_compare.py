@@ -15,7 +15,7 @@ class CompareTests(unittest.TestCase):
         # One resolved tool failure removed. An equal read is not a proven waste.
         self.assertEqual(before['score_parts']['incidents'], 1)
         self.assertEqual(before['score_parts']['retry_cost'], 0)
-        self.assertEqual(result['delta']['score_delta'], 10)
+        self.assertEqual(result['delta']['score_delta'], 20)
         self.assertEqual(result['delta']['failures'], -1)
         self.assertEqual(result['agents_md']['delta']['lines'], -7)
         self.assertEqual(result['agents_md']['delta']['bytes'], -242)

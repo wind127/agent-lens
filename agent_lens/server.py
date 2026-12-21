@@ -132,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
         data = {**summary, 'trace': info}
         if self.sessions:
             data['project_option'] = str(self.project) if self.project else None
-            data['project_bound'] = bool(self.project and (info.get('key') == 'initial' or info.get('bound')))
+            data['project_bound'] = bool(self.project and info.get('bound', info.get('key') == 'initial'))
         if self.reviews and 'context' in data:
             data['ai'] = self.reviews.register(data['context'], samples)
         return data
@@ -142,7 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(422)
             return
         # A different session or upload never inherits the initial session's rules.
-        bound = not self.sessions or info.get('key') == 'initial' or parse_qs(urlparse(self.path).query).get('bind') == ['1']
+        bound = not self.sessions or (info.get('key') == 'initial' and self.sessions.initial.get('bound',True))
+        bound |= parse_qs(urlparse(self.path).query).get('bind') == ['1']
         if self.sessions:
             info['bound'] = bound
         scan = read_instructions(self.project if bound else None)
@@ -289,7 +290,16 @@ def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, 
     Dashboard.events = load_events(trace_path, source, media_dir=media_dir, session_root=session_root)
     Dashboard.sessions = Sessions(trace_path, Dashboard.events, source, media_dir=media_dir, session_root=session_root)
     Dashboard.reviews = Reviews(advisor or LocalModel())
-    scan = read_instructions(project)
+    # A working directory label is never used to open an instruction tree.
+    # An explicit conflict requires a local binding in the rules view.
+    bound = bool(project)
+    if project and session_root:
+        import ntpath
+        root = ntpath.normcase(ntpath.normpath(session_root))
+        supplied = ntpath.normcase(str(Path(project).absolute())).rstrip('\\')
+        bound = root == supplied or root.startswith(supplied + '\\')
+    Dashboard.sessions.initial['bound'] = bound
+    scan = read_instructions(project if bound else None)
     Dashboard.summary = analyze(Dashboard.events, scan, include_context=True)
     Dashboard.samples = rule_samples(scan)
     Dashboard.replay = build_replay(Dashboard.events)

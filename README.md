@@ -65,7 +65,7 @@ Click the token count to see the breakdown. In this Codex example, **2,688 input
 
 ### Inspect a specific run
 
-Use **Open trace** or drop a UTF-8 JSONL, NDJSON, JSON or Cursor TXT file onto the dashboard. The local server parses files up to 64 MiB in memory for the current tab. For larger files use `--file`. The **AGENTS.md** view always uses the project you selected at startup.
+Use **Open trace** or drop a UTF-8 JSONL, NDJSON, JSON or Cursor TXT file onto the dashboard. The local server parses files up to 64 MiB in memory for the current tab. For larger files use `--file`. Use `--project` to bind the initial trace to a trusted rules directory. Bind other traces explicitly in **AGENTS.md**.
 
 ```bash
 python -m agent_lens discover
@@ -80,7 +80,7 @@ python -m agent_lens replay path/to/session.jsonl --speed 10
 python -m agent_lens replay path/to/session.jsonl --speed 0 --json
 ```
 
-The terminal replay follows the recorded order and caps long pauses. Use `--speed 0` to skip waits. Add `--normalized events.jsonl --json` to `analyze` to save the normalized stream and print a JSON summary.
+The terminal replay follows observed operation times and falls back to record order and caps long pauses. Use `--speed 0` to skip waits. Add `--normalized events.jsonl --json` to `analyze` to save the normalized stream and print a JSON summary.
 
 ## AI review
 
@@ -92,7 +92,7 @@ python -m agent_lens serve --file examples/context-review.jsonl --project exampl
 
 <p align="center"><img src="docs/context-review.png" alt="Context review links a failed retry to two timed commands, identical file reads and applicable project instructions" width="100%"></p>
 
-Checks run locally over the full session and the startup project, regardless of replay position. They flag repeated output, unchanged retries, missing test evidence, broad reading rules, duplicates, conflicting test instructions and large stacks of nested instructions. A missing log entry does not prove that a check was skipped. Findings do not change the replay score.
+Checks run locally over the full session and its explicitly bound project, regardless of replay position. They flag repeated output, unchanged retries, missing test evidence, broad reading rules, duplicates, conflicting test instructions and large stacks of nested instructions. A missing log entry does not prove that a check was skipped. Findings do not change the replay score.
 
 - **Without a model**, inspect the linked evidence or choose **Copy redacted prompt**. You decide where to paste it.
 - **With a local model**, choose **Find local models**, select a chat model and click **Run AI review**. In **Full review**, the model first selects a priority when there are multiple candidates. A second request asks for an action and a way to verify it. Choose a single finding such as `E3` to skip the selection step. Check the source before adopting a suggestion.
@@ -116,6 +116,20 @@ By default only counters, up to eight signals and a sample of actions with anony
 
 </details>
 
+## Audit a run and compare a project
+
+Use this source checkout for the new audit features. The published v0.7.0 wheel predates them.
+
+Open **Evidence** for source records, normalized events, visible steps, calls, results and task notices. Select a phase or read category, or click a timestamp for the underlying operation. The evidence view covers the full run. Scrubbing the timeline shows counts through the cursor. The score and token breakdown return at the end. Set an alias or copy the full session ID in Evidence. Aliases stay in this browser origin.
+
+For an example, run `python -m agent_lens serve --file examples/series-before-1.jsonl --project examples/context-project --port 0`. Open **AI review → Project**. Select both `series-before-*.jsonl` files, then both `series-after-*.jsonl` files in corresponding order. Review the file-specific and tool-specific rule suggestions. Local AI prioritization is optional.
+
+```bash
+python -m agent_lens project-review --project examples/context-project --before examples/series-before-1.jsonl examples/series-before-2.jsonl --after examples/series-after-1.jsonl examples/series-after-2.jsonl
+```
+
+Match equivalent tasks in list order. Each pair must repeat the successful baseline test commands and pass every observed follow-up check. Fewer calls alone cannot establish improvement. These four synthetic sessions reduce equal-text rereads and unchanged failed retries from two each to zero, with two matching checks. This comparison is descriptive. Add `--after-project` to compare current rule trees or `--ai-model MODEL` to ask a local model to prioritize the anonymized groups. See [metric definitions and limitations](docs/audit.md#english).
+
 ## Compare an AGENTS.md revision
 
 Keep the task, model and code as similar as possible. Save the logs and project folders from both runs, then compare them. Try the included pair first.
@@ -126,7 +140,7 @@ python -m agent_lens compare examples/revisions/before.jsonl examples/revisions/
 
 | Example | Before | After | Change |
 | --- | ---: | ---: | ---: |
-| Review score | 83 | 100 | +17 |
+| Review score | 80 | 100 | +20 |
 | Failure signals | 1 | 0 | −1 |
 
 The revised `AGENTS.md` is **7 lines and 242 bytes shorter**. The comparison also tracks headings, bullets, focus score and token counts. A single pair of runs can highlight a difference. Repeat the task before attributing the change to your instructions.
@@ -158,12 +172,12 @@ The session picker uses local file metadata and indexes, including Codex’s ses
 python -m agent_lens eval
 ```
 
-The 15 deterministic cases cover both walkthroughs, useful rereads, failed retries and the effect of a rule revision. They run without a model.
+The 16 deterministic cases cover both walkthroughs, useful rereads, failed retries and the effect of a rule revision. They run without a model.
 
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>
 
-- **Review score.** The starting value is the percentage of all records without a failure signal, including system records. Each extra read of a path costs 2.5 points (up to 22). Each call to the same tool after the second costs 1.5 points (up to 18). The 0–100 score covers the entire run during replay. The `AGENTS.md` focus score is separate.
+- **Review score.** Subtract 60 times the failed group fraction and 40 times the failed retry fraction from 100, then round. Later failures in an identical sequence enter only the retry term. Tool volume, rereads and API errors have no penalty.
 - **Failure signals.** Status, exit codes and output patterns help locate problems. A passing rerun may be essential. Check the actual result before judging task success. Elapsed time includes idle periods.
 - **Rereads.** Each further read of a normalized path in a session counts. One step can reread several files. Agent Lens recognizes file tools and commands such as `Get-Content`, `cat` and `sed`. It skips explicit failures and paths mentioned only in passing. Dynamic paths, wildcards and reads inside scripts may be missed.
 - **Codex tokens.** Agent Lens counts increases in `token_usage_record` thread totals, including context compaction. It falls back to usage deduplicated by response ID. Older `token_count` logs use changes in cumulative totals or individual increments.

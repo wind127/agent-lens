@@ -98,3 +98,79 @@ class TraceAudit(unittest.TestCase):
                      *(result(f'Created At: 2025-05-01T00:00:0{i}Z\nCompleted At: 2025-05-01T00:00:06Z\nShowing lines 1-2 of 2\nok') for i in (2,3)))
         self.assertTrue(data[0].ts.endswith('02Z'))
         self.assertEqual(analyze(data)['activity']['tool_ms'],4000)
+
+    def test_no_status_leak_from_body(self):
+        e = parse(plan({'CommandLine':'log'}),
+                  result('Created At: 2025-01-01T00:00:00Z\nCompleted At: 2025-01-01T00:00:01Z\nExample:\nCommand exited with code 1.'))
+        self.assertEqual(analyze(e)['commands']['unknown'],1)
+        self.assertEqual(analyze(e)['failures'],0)
+
+    def test_incomplete_and_concurrent_results(self):
+        data = parse(plan({'Path':'a'},{'Path':'b'}),*(result(
+            'Created At: 2025-01-01T00:00:01Z\nCompleted At: 2025-01-01T00:00:02Z\nShowing lines 1-1 of 1\nsame') for _ in range(2)))
+        self.assertEqual(len(analyze(data)['unmatched']),4)
+        data = parse(plan({'CommandLine':'one'}), result('Tool is running as a background task with task id: p/task-x',status='RUNNING'))
+        self.assertEqual(analyze(data)['commands']['running'],1)
+
+    def test_no_media_inference_from_placeholder(self):
+        data = parse(*(item for _ in range(2) for item in (
+            plan({'Path':'a.png'}),result('Showing binary file of type image/png',media=[{'uri':'file:///example'}]))))
+        self.assertEqual(analyze(data)['accesses'][-1]['reason'],'unknown')
+
+    def test_provenance_unc_and_shell(self):
+        data = parse(plan({'Path':r'\\Server\Share\My File.txt'}), result('Showing lines 1-1 of 1\nok'),
+                     plan({'CommandLine':"Select-String -Path 'A.txt','B.txt','C.txt' -Pattern 'not.txt'; Set-Content 'out.txt' 'body.md'"},
+                          cwd='D:\\Demo'),result('Command exited with code 0.'))
+        s = analyze(data)
+        self.assertEqual(s['file_sources']['shell']['reads'],3)
+        self.assertEqual(s['file_sources']['shell']['writes'],1)
+        self.assertIn(r'd:\demo\out.txt',[f['path'] for f in s['files']])
+        self.assertIn(r'\\server\share\my file.txt',[f['path'] for f in s['files']])
+
+    def test_failures_per_operation_not_raw_volume(self):
+        bad = Event('f','s','','shell',status='error',input='test')
+        good = Event('g','s','','shell',status='ok',input='other')
+        filler = Event('u','s','','unknown')
+        s = analyze([good]*9+[bad])
+        self.assertEqual(s['rationality_score'],94)
+        self.assertEqual(s['rationality_score'],analyze([good]*9+[bad]+[filler]*100)['rationality_score'])
+        self.assertEqual(analyze([bad]*2)['score_parts']['incidents'],1)
+        self.assertEqual(analyze([bad]*2)['score_parts']['retry_cost'],20)
+
+    def test_unrelated_success_does_not_clear_error(self):
+        events = [Event('a','s','','shell',status='error',input='compile'),Event('b','s','','shell',status='ok',input='ls')]
+        self.assertEqual(analyze(events)['recoveries'][0]['state'],'unknown')
+
+    def test_distinct_claude_cache_fields(self):
+        from agent_lens.schema import read_events
+        row = {'type':'assistant','message':{'id':'a','content':[{'type':'text','text':'ok'}],
+               'usage':{'input_tokens':5,'output_tokens':3,'cache_read_input_tokens':8,'cache_creation_input_tokens':4}}}
+        events = read_events(io.StringIO((json.dumps(row)+'\n')*2),Path('unit.jsonl'),'claude_code')
+        s = analyze(events)
+        self.assertEqual(s['tokens'],8)
+        self.assertEqual((s['token_usage']['cache_read_tokens'],s['token_usage']['cache_write_tokens']),(8,4))
+
+    def test_incremental_claude_and_cursor_usage(self):
+        for agent in ('claude_code','cursor'):
+            messages = [dict(type='assistant',role='assistant',message=dict(id='m',role='assistant',
+                        content='reply',usage={'input_tokens':4,'output_tokens':n})) for n in [1,3,2]]
+            data = read_events(io.StringIO(json.dumps(messages)),Path('unit.json'),agent)
+            self.assertEqual(analyze(data)['tokens'],7)
+
+    def test_step_and_request_cache_fields(self):
+        for agent,row in [('opencode',dict(kind='step-finish',partID='p',tokens=dict(input=4,output=3,cache=dict(read=9,write=2)))),
+                          ('cline',dict(say='api_req_started',requestId='r',text=json.dumps(dict(tokensIn=4,tokensOut=3,cacheReads=9,cacheWrites=2))))]:
+            data = read_events(io.StringIO(json.dumps([row,row])),Path('session.json'),agent)
+            usage = analyze(data)['token_usage']
+            self.assertEqual([usage[k] for k in ('input_tokens','output_tokens','cache_read_tokens','cache_write_tokens')],[4,3,9,2])
+
+    def test_unknown_cache_is_not_an_observed_zero(self):
+        s = analyze(parse(plan(step_index=1,input_tokens=5)))['token_usage']
+        self.assertIsNone(s['cached_input_tokens'])
+        self.assertIsNone(s['cache_read_tokens'])
+
+    def test_initial_attempt_count_is_separate_from_success(self):
+        s = analyze(parse(plan({'Path':'missing.txt'}),result('File read failed',is_error=True)))
+        self.assertEqual(s['files'],[])
+        self.assertEqual(s['accesses'][0]['status'],'error')
+        self.assertFalse(s['accesses'][0]['counted'])

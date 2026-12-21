@@ -111,6 +111,10 @@ def _batch(calls, results):
 
     ordered = len(calls) == len(results) and all(fits(c, r) for c,r in zip(calls, results))
     times = [ms(r.metadata.get('started_at')) for r in results if r.metadata.get('started_at')]
+    if len(set(times)) != len(times):
+        # Equal clocks need an explicit serialized sequence for batch ordering.
+        steps = [r.metadata.get('step_index') for r in results]
+        ordered &= all(isinstance(n,int) for n in steps) and steps == sorted(set(steps))
     if ordered and times == sorted(times) and (len(calls) == 1 or all(r.metadata.get('shape') and r.metadata.get('started_at') for r in results)):
         for c, r in zip(calls, results):
             _pair(c, r, 'batch_order')
@@ -161,38 +165,13 @@ def correlate(events):
                 if len(group) == 1 and (ms(e.ts) or 0) >= (ms(group[0].ts) or 0):
                     _pair(group.pop(), e, 'task_id')
     # Preserve source ordinals. Completion can occur after a later invocation.
-    if any(e.metadata.get('started_at') for e in events) and all(ms(e.ts) is not None for e in events):
-        events.sort(key=lambda e: ms(e.ts))
-
-
-def usage_record(raw, head, seen, index):
-    from .schema import _first, _number, _token_counts
-
-    role = head.metadata.get("antigravity_type")
-    if role in ("CHECKPOINT", "PLANNER_RESPONSE"):
-        usage = raw["usage"] if isinstance(raw.get("usage"), dict) else raw
-        uid = _first(raw, "response_id", "step_index", default=index)
-        key = (head.session_id, role, str(uid))
-        prior = seen.setdefault(key, {})
-        for name, value in zip(("tokens_in", "tokens_out"), _token_counts(raw)):
-            setattr(head, name, max(0, value - prior.get(name, 0)))
-            prior[name] = max(prior.get(name, 0), value)
-        for name in ("cache_read_tokens", "cache_write_tokens"):
-            if usage.get(name) is not None:
-                value = _number(usage[name])
-                head.metadata[name] = max(0, value - prior.get(name, 0))
-                prior[name] = max(prior.get(name, 0), value)
-        head.metadata["usage_role"] = role
-        head.metadata["usage_missing"] = [k for k in ("input_tokens","output_tokens","cache_read_tokens") if usage.get(k) is None]
-    if head.source == "claude_code" and isinstance(raw.get("message"),dict):
-        msg = raw["message"]
-        usage = msg.get("usage")
-        if isinstance(usage, dict):
-            key = (head.session_id, "claude", str(msg.get("id") or raw.get("requestId") or index))
-            prior = seen.setdefault(key, {})
-            for field, name in (("cache_read_input_tokens","cache_read_tokens"), ("cache_creation_input_tokens","cache_write_tokens")):
-                if field in usage and field not in prior:
-                    head.metadata[name] = prior[field] = _number(usage[field])
+    if any(e.metadata.get('started_at') for e in events):
+        # Missing timestamps are ordering barriers. Sort only fully timed runs.
+        start = 0
+        for index in range(len(events)+1):
+            if index == len(events) or ms(events[index].ts) is None:
+                events[start:index] = sorted(events[start:index], key=lambda e: ms(e.ts))
+                start = index + 1
 
 
 def verify_media(path, events, directory):
@@ -202,7 +181,7 @@ def verify_media(path, events, directory):
     import json
 
     root = Path(directory).resolve(strict=True)
-    if root.name != '.tempmediaStorage' or root.parent.name != path.parents[2].name:
+    if len(path.parents)<3 or root.name != '.tempmediaStorage' or root.parent.name != path.parents[2].name:
         raise ValueError('Select the session media directory for this transcript.')
     evidence = {e.metadata.get('raw_index'): e for e in events if e.metadata.get('media')}
     with path.open(encoding='utf-8-sig') as stream:

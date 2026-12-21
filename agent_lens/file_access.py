@@ -223,8 +223,11 @@ def _direct(event):
             return list(payload)
         if payload.get('cwd') == event.path or 'search' in name or name in ('grep', 'rg'):
             return []
-    if isinstance(payload, str) and 'patch' in name:
-        return _PATCH.findall(payload)
+    if 'patch' in name:
+        if isinstance(payload, dict):
+            payload = payload.get('patch') or payload.get('input')
+        if isinstance(payload, str) and payload.lstrip().startswith('*** Begin Patch'):
+            return _PATCH.findall(payload)
     return [event.path]
 
 

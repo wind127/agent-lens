@@ -65,7 +65,7 @@ python -m agent_lens serve --file examples/rollout-auth.zh-CN.jsonl --project ex
 
 ### 查看指定日志
 
-点击 **打开日志**，或拖入 UTF-8 编码的 JSONL、NDJSON、JSON 或 Cursor TXT 文件。64 MiB 以内的文件由本地服务在内存中解析，只影响当前标签页。更大的文件请用 `--file` 打开。**AGENTS.md** 视图始终对应启动时指定的项目。
+点击 **打开日志**，或拖入 UTF-8 编码的 JSONL、NDJSON、JSON 或 Cursor TXT 文件。64 MiB 以内的文件由本地服务在内存中解析，只影响当前标签页。更大的文件请用 `--file` 打开。通过 `--project` 为初始会话指定可信规则目录。切换或导入会话后，可在 **AGENTS.md** 页手动绑定。
 
 ```bash
 python -m agent_lens discover
@@ -92,7 +92,7 @@ python -m agent_lens serve --file examples/context-review.jsonl --project exampl
 
 <p align="center"><img src="docs/context-review.zh-CN.png" alt="上下文诊断把相同调用连续失败关联到两条有时间戳的命令，并列出重复读取和相关项目规则" width="100%"></p>
 
-检查覆盖完整会话和启动时选定的项目，不受回放进度影响。除了重复内容、原样重试和缺少复测记录，还会检查要求通读项目的规则、重复指令、相反的测试要求和父子目录叠加后的规则体量。日志里缺少记录不能证明助手跳过了验证。分析结果不改变回放评分。
+检查覆盖完整会话和显式绑定的项目，不受回放进度影响。除了重复内容、原样重试和缺少复测记录，还会检查要求通读项目的规则、重复指令、相反的测试要求和父子目录叠加后的规则体量。日志里缺少记录不能证明助手跳过了验证。分析结果不改变回放评分。
 
 - **没有本地模型**时，可以直接查看证据，或点击 **复制脱敏提示词**，自行选择粘贴到哪个助手。
 - **已有本地模型**时，点击 **连接本地模型**，选择对话模型，再点 **开始 AI 分析**。**综合分析** 遇到多个候选项时，先请模型选出优先项，再发起第二次请求，生成具体建议和复验方法。直接选择 `E3` 等单项证据可跳过筛选。采纳前请核对原始记录。
@@ -116,6 +116,20 @@ python -m agent_lens diagnose examples/context-review.jsonl --project examples/c
 
 </details>
 
+## 追查单次会话，评测整个项目
+
+新版审计功能需在当前源码工作树中使用，已发布的 v0.7.0 安装包尚未包含这些改动。
+
+打开 **统计证据**，分别查看原始记录、展开事件、可见步骤、工具调用、结果与后台通知。选择阶段或回读分类可筛选时间线，点击时间可定位原操作。统计证据覆盖全会话，拖动时间线时概览只统计到游标，回到末尾再显示完整评分和 Token。统计证据页还可以复制完整会话 ID、设置本机别名。别名只保存在当前浏览器来源下。
+
+运行 `python -m agent_lens serve --file examples/series-before-1.jsonl --project examples/context-project --port 0`，进入 **AI 分析 → 项目分析**。在优化前、优化后分别选择两份 `series-before-*.jsonl` 和两份 `series-after-*.jsonl`，检查文件与工具对应的规则建议。需要时可让本地模型选出优先改动。
+
+```bash
+python -m agent_lens project-review --project examples/context-project --before examples/series-before-1.jsonl examples/series-before-2.jsonl --after examples/series-after-1.jsonl examples/series-after-2.jsonl
+```
+
+请按列表顺序配对同类任务。每一对都需要复跑优化前通过的同名测试命令，并通过优化后观察到的所有检查。仅凭调用次数减少无法判断效果。四份合成样例中，相同文本复读和原样重试失败分别从 2 次降到 0 次，两对验证均通过。这个结果只描述样例。可用 `--after-project` 比较两份规则目录，或用 `--ai-model 模型名 --lang zh` 让本地模型根据匿名信号选出优先改动。详见[指标定义与限制](docs/audit.md#简体中文)。
+
 ## 对比 AGENTS.md 修改前后的效果
 
 尽量保持任务、模型和代码一致，分别保留两次运行的日志和项目目录，再进行对比。可以先试试仓库里的两份样例。
@@ -126,7 +140,7 @@ python -m agent_lens compare examples/revisions/before.jsonl examples/revisions/
 
 | 示例指标 | 修改前 | 修改后 | 变化 |
 | --- | ---: | ---: | ---: |
-| 运行评分 | 83 | 100 | +17 |
+| 运行评分 | 80 | 100 | +20 |
 | 失败信号 | 1 | 0 | −1 |
 
 修改后的 `AGENTS.md` **少了 7 行、242 字节**。对比结果还包括标题数、列表项数、聚焦评分和 Token 用量。一次对比只能说明两次运行存在差异。要判断改动是否真的有效，建议重复执行同一任务。
@@ -158,12 +172,12 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 python -m agent_lens eval
 ```
 
-15 个可重复运行的评测用例覆盖中英文示例、有价值的回读、失败重试及规则修改前后的效果，无需模型即可运行。
+16 个可重复运行的评测用例覆盖中英文示例、有价值的回读、失败重试及规则修改前后的效果，无需模型即可运行。
 
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>
 
-- **运行评分。** 基础分是全部记录中未出现失败信号的百分比，分母包含系统记录。同一路径每多读一次扣 2.5 分，最多扣 22 分。同一工具从第三次调用起，每次扣 1.5 分，最多扣 18 分。评分范围为 0 到 100 分，回放时始终按完整日志计算。`AGENTS.md` 的聚焦评分单独计算。
+- **运行评分。** 从 100 分中扣除 60 × 失败操作组占比和 40 × 连续同参重试失败占比，再取整。后续重复失败仅在第二项计入。正常工作量、复核和 API 异常不扣分。
 - **失败信号。** 状态、退出码和输出文本能帮助定位问题。修改后重新运行测试往往很有必要。判断任务是否成功，还需要核实实际结果。运行时长包含空闲时间。
 - **重复读取。** 在同一会话中，规范化后的同一路径从第二次读取起计为重读。一个步骤可能重读多个文件。Agent Lens 能识别文件工具和 `Get-Content`、`cat`、`sed` 等命令，会跳过明确失败的调用和仅在文本里提及的路径。动态路径、通配符和脚本内部的读取可能漏计。
 - **Codex 的 Token 统计。** 优先按 `token_usage_record` 的线程累计值计算增量，包含上下文压缩。缺少累计值时，按响应 ID 去重后累加。旧版 `token_count` 日志按累计值的变化或单次增量统计。

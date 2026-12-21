@@ -17,7 +17,12 @@ def _identity(events):
     # A copied export under a new filename is not a new observation.
     content = [(e.kind, e.ts, e.tool, e.input, e.path, e.output) for e in events]
     digest = hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode()).digest()
-    return (events[0].source, ids.pop()),digest
+    sid = ids.pop()
+    if sid in ('transcript','transcript_full') and events[0].source=='antigravity':
+        # Browser file pickers omit parent directories. Do not count the full
+        # transcript and its simplified mirror as different sessions.
+        sid = ('export',events[0].ts)
+    return (events[0].source, sid),digest
 
 
 def _group(events, scan):

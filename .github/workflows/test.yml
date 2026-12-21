@@ -30,6 +30,8 @@ jobs:
       - name: Check frontend JavaScript
         run: |
           node --check agent_lens/web/app.js
+          node --check agent_lens/web/evidence.js
+          node --check agent_lens/web/diagnosis.js
           node --check agent_lens/web/ui.js
           node --check agent_lens/web/review.js
       - name: Test timeline grouping, replay and filters

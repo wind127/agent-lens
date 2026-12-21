@@ -100,7 +100,7 @@ const Review = (() => {
   }
 
   function failure(e) {
-    return e.kind === 'error' || /^(?:failed|error|failure|cancelled|canceled)$/i.test(e.status || '') ||
+    return e.kind === 'error' || /^(?:failed|error|failure)$/i.test(e.status || '') ||
       (e.kind === 'tool_result' && /^Process exited with code (?!0\b)-?\d+/im.test(asText(e.output)));
   }
 
@@ -108,6 +108,8 @@ const Review = (() => {
     const body = asText(output).trim();
     if (!body || body.startsWith('{"')) return preview(output);
     const clean = body
+      .replace(/^Created At: [^\n]+\n(?:Completed At: [^\n]+\n)?/, '')
+      .replace(/^Command exited with code -?\d+\.\s*Command output:\s*/, '')
       .replace(/^Script (?:completed|failed)\b[\s\S]{0,300}?Output:\s*/, '')
       .replace(/^(?:(?:Chunk ID: [^\r\n]+|Wall time: [\d.]+ seconds|Process exited with code -?\d+|Original token count: \d+)\s*)+Output:\s*/, '');
     if (failed) {
@@ -286,7 +288,7 @@ const Review = (() => {
     const needle = query.trim().toLowerCase();
     return list.filter(s => {
       if (s.index >= cursor) return false;
-      const result = s.result?.index < cursor ? s.result : null;
+      const result = s.result?.index < cursor ? s.result : s.launch?.index < cursor ? s.launch : null;
       if (filter === 'failed' && !s.failed && !result?.failed) return false;
       if (filter === 'repeat' && !s.repeat) return false;
       if (scope?.type === 'tool' && (!actions.has(s.event.kind) || (s.event.tool || s.event.name) !== scope.value)) return false;
