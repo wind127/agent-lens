@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 · 2026-12-21
+
+- The dashboard now shows the time of day on the replay axis, timeline, flow and findings. Switch between local time and UTC without moving the replay or closing open records.
+- Cross-midnight runs show dates, repeated hours show their UTC offsets, and subsecond runs show milliseconds. Records without a timestamp keep their sequence number.
+- Redesigned the dashboard with a new activity chart, score panel and session header. Short runs show connected steps. Dense activity appears in clickable groups with time ranges, failures and rereads.
+- Added **Last access** in Files. Drag the replay slider to see when the agent last read or wrote a path up to that point.
+- Updated the English and Simplified Chinese walkthroughs and screenshots. Added browser tests for clock changes, seeking, dense traces and missing timestamps.
+
 ## 0.5.0 · 2026-12-21
 
 - Rebuilt the local dashboard around the activity chart, a searchable timeline, file counts, connected steps and an `AGENTS.md` audit. The interface supports English, Simplified Chinese, light and dark themes.

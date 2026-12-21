@@ -1,14 +1,14 @@
 # Agent Lens
 
-[English](README.md) · **简体中文** · [v0.5.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.5.0) · [一分钟启动](#一分钟启动) · [对比两次运行](#对比-agentsmd-修改前后的效果)
+[English](README.md) · **简体中文** · [v0.6.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.6.0) · [一分钟启动](#一分钟启动) · [对比两次运行](#对比-agentsmd-修改前后的效果)
 
 **AI 编程助手读了哪些文件，改了什么，跑过哪些命令？** 在本机回放会话，从失败的命令追到助手重新打开的文件，再看它改完代码后，有没有用同一个测试验证修复。
 
 [![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
-<p align="center"><img src="docs/dashboard.zh-CN.png" alt="Agent Lens 时间线显示第 4 秒鉴权测试失败，随后助手重读 src/auth.py、修改代码，并在第 8 秒复测通过" width="100%"></p>
+<p align="center"><img src="docs/dashboard.zh-CN.png" alt="Agent Lens 显示鉴权测试在 16:00:04 失败，助手重读 src/auth.py、修改代码，并在 16:00:08 复测通过（UTC+08:00）" width="100%"></p>
 
-**为什么要读两次 `src/auth.py`？** 示例中，请求没带令牌，服务却返回了 HTTP 200。**第 4 秒**，预期返回 401 的测试失败了。**第 5 秒**，助手重新检查鉴权逻辑，**第 7 秒**修改代码，**第 8 秒**再次运行同一个测试，结果通过。这次重读帮它找到了失败原因。
+**为什么要读两次 `src/auth.py`？** **16:00:04**，鉴权测试失败。请求没带令牌，服务本应返回 401，却返回了 HTTP 200。助手在 **16:00:05** 重新检查鉴权逻辑，**16:00:07** 修改代码，**16:00:08** 再次运行同一个测试，这次通过了。
 
 Agent Lens 支持 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode**。合并代码前，你可以复核助手的操作。维护团队的 `AGENTS.md` 时，也可以对照两次运行，看看精简规则后重复工作有没有减少。
 
@@ -31,14 +31,14 @@ python -m agent_lens serve
 ```
 
 <details>
-<summary>不用 Git，直接安装 v0.5.0 的 wheel 包</summary>
+<summary>不用 Git，直接安装 v0.6.0 的 wheel 包</summary>
 
 ```bash
-python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.5.0/agent_lens-0.5.0-py3-none-any.whl
+python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.6.0/agent_lens-0.6.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.5.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
+[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.6.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
 
 </details>
 
@@ -50,10 +50,12 @@ python -m agent_lens serve
 python -m agent_lens serve --file examples/rollout-auth.zh-CN.jsonl --project examples/project --port 0
 ```
 
-1. **找到会话。** 先选 **Agent**，再点 **会话**。切换到 **全部 Agent**，即可按标题、模型、文件名或 ID 跨 Agent 搜索。结果取决于本机日志。跟着示例操作时，保留当前会话即可。每个标签页会分别记住各个 Agent 上次选中的会话。点击 **刷新** 会重新扫描列表，并读取当前日志的最新内容。
-2. **查明失败原因。** 点击 **执行轨迹** 上 **第 4 秒** 的红色标记。**时间线** 把命令和返回结果放在一起，展开 **原始记录** 就能查看详情。切到 **系统记录** 可以查看会话配置。
+1. **找到会话。** 点击顶部的会话标题，切换到 **全部 Agent**，即可按标题、模型、文件名或 ID 搜索本地日志。跟着示例操作时，保留当前会话即可。每个浏览器标签页会分别记住各个 Agent 上次选中的会话。点击 **刷新** 会重新扫描列表，并读取当前日志的最新内容。
+2. **查明失败原因。** 点击 **执行轨迹** 上的红色叉号。**时间线** 把命令和返回结果放在一起，展开 **原始记录** 就能查看详情。切到 **系统记录** 可以查看会话配置。
 3. **全部收起。** 再展开一个步骤，然后点击时间线搜索框旁的 **全部收起**，即可一次关闭所有展开的步骤和嵌套记录。搜索词、筛选条件、当前页码和回放进度都会保留。
-4. **跟踪文件。** 在 **文件** 里选择 `src/auth.py`，可以看到两次读取和一次修改。切到 **流程** 查看步骤之间的联系，也可以拖动进度条回放，或逐步查看。
+4. **跟踪文件。** 在 **文件** 里拖动回放进度条，**最近读写** 会跟着更新。选中 `src/auth.py` 可以查看两次读取和一次修改。切到 **流程** 可查看步骤之间的联系。
+
+**对照日志时间。** 回放默认使用浏览器所在时区，截图中为 UTC+08:00。点击日期旁的时区即可切换到 UTC。跨午夜时，刻度会标注日期。没有时间戳的记录会显示序号。操作密集时，悬停在柱形上可查看这组操作的起止时间，点击可查看具体步骤。
 
 | 跨 Agent 搜索本地会话 | 查看 Token 用量 |
 | --- | --- |

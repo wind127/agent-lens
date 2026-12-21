@@ -102,6 +102,8 @@ test('a shell step can reread multiple files, independently per session', () => 
   assert.equal(Review.select(review, 4, 'actions', '', {type: 'file', value: 'incidental.md'}).length, 0);
   assert.equal(Review.fileStats(rows, 1)[0].reads, 1);
   assert.deepEqual(Review.fileStats(rows, 4).map(f => f.reads), [4, 2]);
+  assert.deepEqual(Review.fileStats(rows, 2).map(f => f.lastIndex), [1, 0]);
+  assert.deepEqual(Review.fileStats(rows, 4).map(f => f.lastIndex), [2, 2]);
 });
 
 test('dense tracks preserve every step and keep failures discoverable', () => {
@@ -113,8 +115,24 @@ test('dense tracks preserve every step and keep failures discoverable', () => {
   assert.ok(marks.length <= 11);
   assert.equal(marks[0].failed, true);
   assert.equal(marks[0].focus.index, 11);
+  const bins = marks.flatMap(mark => mark.bins);
+  assert.equal(bins.reduce((n, bin) => n + bin.count, 0), 2500);
+  assert.equal(bins.filter(bin => bin.failed).length, 1);
   const scope = {type: 'group', value: new Set(marks[0].items.map(s => s.index))};
   assert.equal(Review.select(review, rows.length, 'actions', '', scope).length, marks[0].items.length);
+});
+
+test('dense tracks retain gaps, last event and rereads while sparse lanes stay individually clickable', () => {
+  const rows = [event('prompt'), ...Array.from({length: 80}, (_, i) =>
+    event('file_read', {offset_ms: i < 40 ? i : 5000 + i, path: 'auth.js'}))];
+  const tracks = Review.tracks(Review.build(rows, {}), 400);
+  assert.equal(tracks.get('messages').marks[0].bins, undefined);
+  const reads = tracks.get('reads');
+  assert.equal(reads.marks.length, 2);
+  assert.equal(reads.marks[1].bins.at(-1).count, 40);
+  assert.equal(reads.marks[1].bins.at(-1).repeat, true);
+  assert.equal(reads.marks[1].pos + 1 / reads.slots, 1);
+  assert.deepEqual(reads.marks.flatMap(m => m.items.map(s => s.index)), rows.slice(1).map((_, i) => i + 1));
 });
 
 test('empty and system-only sessions offer no invented data', () => {
@@ -122,4 +140,49 @@ test('empty and system-only sessions offer no invented data', () => {
   const review = Review.build([event('unknown'), event('unknown')], {});
   assert.equal(Review.tracks(review, 180).get('system').count, 2);
   assert.deepEqual(review.checkpoints, [0, 1]);
+});
+
+test('wall time follows the log across midnight while replay keeps elapsed milliseconds', () => {
+  const start = Date.parse('2026-12-21T23:10:30.000Z');
+  const review = Review.build([
+    event('prompt', {ts: '2026-12-22T07:10:30+08:00'}),
+    event('shell', {ts: '2026-12-22T00:22:54.000Z', offset_ms: 4344000}),
+  ], {});
+  assert.equal(review.start, start);
+  assert.equal(review.duration, 4344000);
+  assert.equal(review.steps[1].instant, start + review.duration);
+  const axis = Review.timeAxis(review, 965, true);
+  assert.deepEqual(axis.map(t => t.text), [
+    '23:10:30', '23:22:34', '23:34:38', '23:46:42', '23:58:46', '00:10:50', '00:22:54',
+  ]);
+  assert.equal(axis[0].date, '2026-12-21');
+  assert.equal(axis.at(-1).date, '2026-12-22');
+  assert.equal(Review.timeAxis(review, 165, true).length, 2);
+});
+
+test('untimed rows retain their record number, including gaps in a timed trace', () => {
+  const missing = event('shell', {ts: ''});
+  const invalid = event('shell', {ts: 'not a date'});
+  const review = Review.build([missing, invalid, event('shell', {ts: '2026-02-30T00:00:00Z'})], {});
+  assert.equal(review.start, null);
+  assert.deepEqual(Review.timeAxis(review, 900, true).map(t => t.text), ['#1', '#2', '#3']);
+  assert.deepEqual(Review.timeAxis(Review.build([], {}), 900, true), []);
+  const mixed = Review.build([missing, event('prompt', {ts: '1970-01-01T00:00:00Z'}), invalid,
+    event('assistant', {ts: '1970-01-01T00:00:01Z', offset_ms: 1000})], {});
+  assert.equal(mixed.start, 0);
+  assert.equal(mixed.steps[0].instant, null);
+  assert.equal(mixed.steps[2].instant, null);
+  assert.equal(Review.timeAxis(mixed, 600, true)[0].text, '00:00:00');
+});
+
+test('short and single-instant runs show distinct clock labels without made-up offsets', () => {
+  const beginning = event('prompt', {ts: '2026-01-07T02:03:04.567800Z'});
+  const single = Review.build([beginning], {});
+  assert.deepEqual(Review.timeAxis(single, 500, true).map(t => t.text), ['02:03:04.567']);
+  const rapid = Review.build([beginning, event('assistant', {ts: '2026-01-07T02:03:04.589Z', offset_ms: 22})], {});
+  const ticks = Review.timeAxis(rapid, 620, true).map(t => t.text);
+  assert.equal(ticks[0], '02:03:04.567');
+  assert.equal(ticks.at(-1), '02:03:04.589');
+  assert.equal(new Set(ticks).size, ticks.length);
+  assert.equal(Review.clockParts(Date.parse('2026-05-01T00:00:00Z'), true).zone, 'UTC');
 });
