@@ -29,6 +29,10 @@ python -m agent_lens serve
 
 Open the printed local URL. Agent Lens checks common local session roots first. If no trace is found, it opens the included demo trace so the first screen is useful immediately.
 
+Choose an **Agent** and click **Session** to search by name, model, file name or ID. Each tab remembers your last selection per agent and defaults to the most recently updated trace for a new agent. **Refresh** rescans the list and reloads the selected file. Switching does not affect other tabs.
+
+The picker uses file metadata and local indexes, including the Codex session index, read-only thread metadata and Claude Code's session index. It parses a transcript when selected. Missing titles fall back to a session ID or file name. Missing models appear as “Not recorded”.
+
 Choose **Open trace** or drop a UTF-8 JSONL, NDJSON, JSON or Cursor TXT file onto the page. Files up to 64 MiB are parsed in memory on the local server for that tab. Use `--file` for larger traces. The `AGENTS.md` tab always refers to the project selected at startup.
 
 ### Give the setup to a coding agent
@@ -53,10 +57,10 @@ Try the run shown above with `python -m agent_lens serve --file examples/demo.js
 | --- | --- | --- |
 | **Activity** | Where did the run go wrong? | Select a mark to inspect a step or a group of nearby steps. Drag the slider to replay part of the run. |
 | **Timeline** | What did a command return? | Search steps, open paired inputs and outputs, or select **System** to inspect setup records. |
-| **Files** | Which files did the agent revisit? | Select a path to see reads, writes and other mentions in order. |
+| **Files** | Which files did the agent revisit? | Select a path to see detected reads and writes in order. |
 | **Flow** | How did a request lead to a change? | Follow the connected steps and open any node for details. |
 | **AGENTS.md** | Which instruction files need attention? | Compare line counts, sizes, structure and focus scores. |
-| **Run health** | Which steps deserve a closer look? | Jump to failures and rereads, or filter by tool or path. |
+| **Review score** | Which steps deserve a closer look? | Jump to failure signals and rereads, or filter by tool or path. |
 | **Eval harness** | Did a parser or analyzer change regress? | Deterministic JSON cases for smoke checks |
 
 ## Supported harnesses
@@ -174,6 +178,10 @@ python -m agent_lens eval
 ```
 
 The 0–100 run score starts with the percentage of records without a failure signal, including system records. Each extra read of a file costs 2.5 points (up to 22). Each use of a tool after its second call costs 1.5 points (up to 18). The dashboard shows the whole-run score during replay, while the timeline follows the playback position.
+
+Click the **token count** to see the input and output breakdown. Codex thread counters in `token_usage_record` include context compaction. Agent Lens counts increases in these counters, falling back to individual usage deduplicated by response ID. Older logs use differences between cumulative `token_count` snapshots or the individual increments. Cached Codex input is already included in input.
+
+**Rereads** count each additional read of a normalized path within the same session. A single step can contain several rereads. File tools and recognizable commands such as `Get-Content`, `cat` and `sed` supply the evidence. Explicit failures and incidental path mentions are excluded. Dynamic paths, wildcards and reads inside scripts may be missed. Elapsed time includes idle intervals. Failure signals use status, exit codes and output patterns and cannot establish task success.
 
 Use the score to decide where to look. A repeated test may be exactly what you wanted. The `AGENTS.md` focus score and suggestions about verification are separate from the run score.
 

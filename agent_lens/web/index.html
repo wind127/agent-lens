@@ -31,13 +31,23 @@
     <div id="review" hidden>
       <div class="heading">
         <h1 data-t="title"></h1>
-        <span id="source" class="tag"></span>
-        <span id="trace-name" class="cut"></span>
         <div class="run-data">
-          <span><i data-icon="clock"></i><span id="duration"></span></span>
+          <span data-label="elapsedHint"><i data-icon="clock"></i><span id="duration"></span></span>
           <span><i data-icon="stack"></i><span id="event-count"></span></span>
-          <span id="token-stat"><i data-icon="token"></i><span id="tokens"></span></span>
+          <button id="token-stat" aria-haspopup="dialog"><i data-icon="token"></i><span id="tokens"></span><i data-icon="info"></i></button>
         </div>
+      </div>
+      <div class="session-bar">
+        <label class="agent-field">
+          <span id="source">Agent</span>
+          <select id="agent-select" aria-labelledby="source"></select>
+          <i data-icon="down"></i>
+        </label>
+        <button id="session-select" aria-haspopup="dialog">
+          <span data-t="session"></span><strong id="trace-name" class="cut"></strong><i data-icon="down"></i>
+        </button>
+        <div class="model-field"><span data-t="model"></span><b class="cut" id="model-name"></b></div>
+        <button id="refresh" class="quiet" data-label="refresh"><i data-icon="refresh"></i><span data-t="refreshShort"></span></button>
       </div>
       <div class="workspace">
         <section class="activity" aria-labelledby="activity-title">
@@ -143,6 +153,14 @@
       <a href="https://github.com/wind127/agent-lens" target="_blank" rel="noreferrer">GitHub <i data-icon="external"></i></a>
     </footer>
   </main>
+  <dialog id="picker" aria-labelledby="picker-title">
+    <div class="card-head"><h2 id="picker-title" data-t="chooseSession"></h2><form method="dialog"><button class="quiet" data-label="close"><i data-icon="close"></i></button></form></div>
+    <div class="picker-tools">
+      <select id="picker-agent" aria-label="Agent"></select>
+      <label class="search"><i data-icon="search"></i><input type="search" id="session-search" autocomplete="off" data-label="findSession" autofocus></label>
+    </div>
+    <div id="session-options"></div>
+  </dialog>
   <dialog id="help" aria-labelledby="dialog-title">
     <div class="card-head"><h2 id="dialog-title"></h2><form method="dialog"><button class="quiet" data-label="close"><i data-icon="close"></i></button></form></div>
     <div id="help-body"></div>
