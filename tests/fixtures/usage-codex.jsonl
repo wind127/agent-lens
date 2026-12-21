@@ -1,0 +1,8 @@
+{"type":"session_meta","payload":{"id":"sample-a","originator":"Codex Desktop","title":"Fixture"}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"output_tokens":10},"last_token_usage":{"input_tokens":100,"output_tokens":10}}}}
+{"type":"token_usage_record","payload":{"session_id":"sample-a","model":"example","response_id":"r1","usage":{"input_tokens":100,"cached_input_tokens":70,"output_tokens":10},"thread_token_usage":{"input_tokens":100,"cached_input_tokens":70,"output_tokens":10}}}
+{"type":"token_usage_record","payload":{"session_id":"sample-a","response_id":"r2","usage":{"input_tokens":80,"cached_input_tokens":50,"output_tokens":5},"thread_token_usage":{"input_tokens":180,"cached_input_tokens":120,"output_tokens":15}}}
+{"type":"compacted","payload":{}}
+{"type":"token_usage_record","payload":{"session_id":"sample-a","response_id":"r3","usage":{"input_tokens":18,"cached_input_tokens":12,"output_tokens":2},"thread_token_usage":{"input_tokens":198,"cached_input_tokens":132,"output_tokens":17}}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":118,"output_tokens":12},"last_token_usage":{"input_tokens":18,"output_tokens":2}}}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":118,"output_tokens":12},"last_token_usage":{"input_tokens":18,"output_tokens":2}}}}

@@ -68,17 +68,40 @@ def is_failure(event: Event) -> bool:
 def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> dict[str, Any]:
     events = list(events)
     tools = Counter(e.tool or e.name for e in events if e.kind in {'tool_call','file_read','file_write','shell','subagent'} and (e.tool or e.name))
-    files = Counter(e.path for e in events if e.path)
     kinds = Counter(e.kind for e in events)
     failures = [i for i, event in enumerate(events) if is_failure(event)]
-    read_counts = Counter(e.path for e in events if e.kind == 'file_read' and e.path)
-    write_counts = Counter(e.path for e in events if e.kind == 'file_write' and e.path)
-    repeated_reads = [(p, n) for p, n in read_counts.items() if n > 1]
+    # A command can read several files. Count operations, and keep the step
+    # indices separately so that one command still appears once in the timeline.
+    if any('read_paths' not in e.metadata for e in events
+           if e.kind in {'file_read', 'file_write', 'shell', 'tool_call'}):
+        from .file_access import annotate_file_access
+        annotate_file_access(events)
+    reads, read_counts, write_counts = Counter(), Counter(), Counter()
+    repeated_steps = []
+    for i, event in enumerate(events):
+        read_again = False
+        for path in event.metadata.get('read_paths', []):
+            key = (event.session_id, path)
+            reads[key] += 1
+            read_again |= reads[key] > 1
+            read_counts[path] += 1
+        if read_again:
+            repeated_steps.append(i)
+        write_counts.update(event.metadata.get('write_paths', []))
+    files = read_counts + write_counts
+    repeated_reads = [(p, n) for (_, p), n in reads.items() if n > 1]
+    reread_count = sum(n - 1 for _, n in repeated_reads)
     repeated_tools = [(name, n) for name, n in tools.items() if n >= 3]
-    total_tokens = sum(e.tokens_in + e.tokens_out for e in events)
+    tokens_in = sum(e.tokens_in for e in events)
+    tokens_out = sum(e.tokens_out for e in events)
+    def token_metadata(key):
+        return sum(value for e in events if isinstance(value := e.metadata.get(key), int) and value > 0)
+
+    cached = token_metadata('cached_input_tokens')
+    unsplit = token_metadata('unsplit_tokens')
     output_chars = sum(len(str(e.output)) for e in events)
     success_ratio = 1 if not failures else max(0, 1 - len(failures) / max(1, len(events)))
-    duplicate_penalty = min(22, sum(n - 1 for _, n in repeated_reads) * 2.5)
+    duplicate_penalty = min(22, reread_count * 2.5)
     retry_penalty = min(18, sum(n - 2 for _, n in repeated_tools) * 1.5)
     score = round(max(0, min(100, 100 * success_ratio - duplicate_penalty - retry_penalty)))
     agents = _read_agents(project_root)
@@ -97,7 +120,7 @@ def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> 
             recommendations.append({'severity': 'high', 'title': '瘦身 AGENTS.md', 'detail': f'{_short(largest["path"])} 有 {largest["lines"]} 行、{largest["bytes"]} bytes。把低频背景移到 docs，并保留可执行规则。'})
         else:
             recommendations.append({'severity': 'low', 'title': '保持规则聚焦', 'detail': '当前 AGENTS.md 体量在建议范围内。继续用可验证的命令和边界表达规则。'})
-    if not any(e.kind in {'shell','file_write'} for e in events):
+    if not write_counts and not kinds['shell']:
         recommendations.append({'severity': 'low', 'title': '补充效果证据', 'detail': '运行中未观察到 shell 或写入动作。若这是只读任务，可忽略，否则建议加入测试或产物验证。'})
     if not recommendations:
         recommendations.append({'severity': 'low', 'title': '证据完整', 'detail': '暂未发现明显的重复、失败或上下文膨胀信号。'})
@@ -107,8 +130,12 @@ def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> 
         'kinds': dict(kinds), 'tools': [{'name': n or 'unknown', 'count': c} for n,c in tools.most_common()],
         'files': [{'path': p, 'count': c, 'reads': read_counts[p], 'writes': write_counts[p]} for p,c in files.most_common()],
         'repeated_reads': [{'path': p, 'count': n} for p,n in sorted(repeated_reads, key=lambda x:-x[1])],
+        'reread_count': reread_count, 'reread_indices': repeated_steps,
         'failures': len(failures), 'failure_indices': failures, 'success_ratio': round(success_ratio, 3), 'rationality_score': score,
-        'tokens': total_tokens, 'output_chars': output_chars, 'agents_md': agents, 'recommendations': recommendations,
+        'tokens': tokens_in + tokens_out + unsplit,
+        'token_usage': {'input_tokens': tokens_in, 'output_tokens': tokens_out, 'cached_input_tokens': cached,
+                        'unsplit_tokens': unsplit},
+        'output_chars': output_chars, 'agents_md': agents, 'recommendations': recommendations,
     }
 
 
