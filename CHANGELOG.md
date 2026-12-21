@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 · 2026-12-21
+
+- Added a dedicated Antigravity transcript adapter for `USER_INPUT`, `PLANNER_RESPONSE`, file actions, command actions, sub-agent reports and error steps.
+- Added Antigravity discovery for `~/.gemini/antigravity*` brain transcript roots and derivative CLI layouts.
+- Made English the default homepage language with a Simplified Chinese toggle.
+- Added bilingual About copy and translated dashboard labels, flow view and AGENTS.md audit.
+- Restored GitHub Actions checks for Python tests, deterministic evaluation, JavaScript syntax and package compilation.
+
 ## 0.1.0 · 2026-12-21
 
 - Added local JSONL normalization for canonical, Claude Code-style and Codex-style records.

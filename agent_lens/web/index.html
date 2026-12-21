@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Agent Lens · 看见 Agent 的每一步</title>
-  <meta name="description" content="Agent Lens 是一个本地优先的 AI coding agent 可视化与评测面板。" />
+  <title>Agent Lens · See what your agent actually did</title>
+  <meta name="description" content="Agent Lens is a local-first visual debugger and evaluation panel for coding agents." />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -14,34 +14,36 @@
   <div class="shell">
     <header class="topbar">
       <a class="brand" href="#"><span class="brand-mark">✦</span><span>AGENT LENS</span><small>LOCAL EVIDENCE</small></a>
-      <div class="top-actions"><span class="privacy"><i></i> Only on your machine</span><label class="upload">Open JSONL<input id="file-input" type="file" accept=".jsonl,.ndjson,.json" /></label><a class="github" href="https://github.com/wind127/agent-lens" target="_blank">GitHub ↗</a></div>
+      <div class="top-actions"><span class="privacy"><i></i><span data-i18n="privacy">Only on your machine</span></span><button id="lang-toggle" class="lang-toggle" type="button">中文</button><label class="upload" data-i18n="open_jsonl">Open JSONL<input id="file-input" type="file" accept=".jsonl,.ndjson,.json" /></label><a class="github" href="https://github.com/wind127/agent-lens" target="_blank">GitHub ↗</a></div>
     </header>
 
     <main>
       <section class="hero">
         <div class="hero-copy">
-          <p class="eyebrow">MISSION CONTROL FOR CODING AGENTS</p>
-          <h1>Stop guessing.<br><em>See the evidence.</em></h1>
-          <p class="lede">把 Codex、Claude Code、Antigravity 的黑箱执行，变成一条可审计的证据链。工具、文件、失败和上下文负担，一眼看清。</p>
-          <div class="hero-cta"><button id="jump-timeline" class="btn primary">Inspect this run <span>↓</span></button><a class="btn ghost" href="https://github.com/wind127/agent-lens#one-line-deploy-prompt" target="_blank">One-line deploy prompt <span>↗</span></a></div>
-          <div class="signal-row"><div><strong id="hero-score">—</strong><span>reasoning score</span></div><div><strong id="hero-events">—</strong><span>evidence events</span></div><div><strong id="hero-files">—</strong><span>files touched</span></div></div>
+          <p class="eyebrow" data-i18n="hero.eyebrow">MISSION CONTROL FOR CODING AGENTS</p>
+          <h1 data-i18n-html="hero.title">Stop guessing.<br><em>See the evidence.</em></h1>
+          <p class="lede" data-i18n="hero.lede">Turn Codex, Claude Code and Antigravity from a black box into an auditable evidence trail. See the tools, files, failures and context pressure at a glance.</p>
+          <div class="hero-cta"><button id="jump-timeline" class="btn primary"><span data-i18n="hero.inspect">Inspect this run</span> <span>↓</span></button><a class="btn ghost" href="https://github.com/wind127/agent-lens#one-line-deploy-prompt" target="_blank"><span data-i18n="hero.deploy">One-line deploy prompt</span> <span>↗</span></a></div>
+          <div class="signal-row"><div><strong id="hero-score">—</strong><span data-i18n="signal.score">reasoning score</span></div><div><strong id="hero-events">—</strong><span data-i18n="signal.events">evidence events</span></div><div><strong id="hero-files">—</strong><span data-i18n="signal.files">files touched</span></div></div>
         </div>
         <div class="hero-art" aria-label="Agent Lens evidence map illustration"><div class="orb orb-a"></div><div class="orb orb-b"></div><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="art-card card-main"><div class="card-head"><span class="live-dot"></span><span>RUN / demo-session</span><span class="mono">02:00:09</span></div><div class="mini-flow"><span class="node user">U</span><i></i><span class="node read">R</span><i></i><span class="node shell">⌘</span><i></i><span class="node write">W</span><i></i><span class="node test">✓</span></div><div class="art-caption"><b>evidence, connected</b><span>each action keeps its raw input + result</span></div></div><div class="art-card card-float"><span class="tiny-label">CONTEXT PRESSURE</span><b>38<span>%</span></b><div class="meter"><i></i></div><small>healthy headroom</small></div><div class="art-label label-a">TOOL CALLS</div><div class="art-label label-b">FILE EFFECTS</div></div>
       </section>
 
-      <section class="problem-grid"><div class="problem-intro"><p class="eyebrow">WHY THIS EXISTS</p><h2>你的 Agent 很忙。<br>但它做得对吗？</h2><p>终端滚过去的日志无法回答三个关键问题：它读了什么、为什么反复读、规则文件是否正在吞掉上下文。</p></div><div class="pain"><span class="pain-num">01</span><b>黑箱执行</b><p>只看到“已完成”，看不到真实工具参数、文件路径和失败原因。</p></div><div class="pain"><span class="pain-num">02</span><b>上下文膨胀</b><p>AGENTS.md 越写越长，重复读取和隐性重试悄悄抬高成本。</p></div><div class="pain"><span class="pain-num">03</span><b>评测缺证据</b><p>没有统一事件格式，就无法比较一次优化是否真的让 Agent 变好。</p></div></section>
+      <section id="about" class="about-section"><div><p class="eyebrow" data-i18n="about.eyebrow">ABOUT AGENT LENS</p><h2 data-i18n="about.title">A review surface for people who own the outcome.</h2></div><div><p data-i18n="about.body">Agent Lens is a local-first visual debugger for coding agents. It turns session transcripts into a shared language for evidence, review and iteration, so you can improve an agent run without trusting a polished final message.</p><p class="about-note" data-i18n="about.note">Built for developers, maintainers of AGENTS.md and teams evaluating agent workflows.</p></div></section>
 
-      <section id="dashboard" class="dashboard-section"><div class="section-title"><div><p class="eyebrow">LIVE TRACE / DEMO DATA</p><h2>一条运行，四个视角</h2></div><div class="view-switch"><button class="active" data-view="timeline">Timeline</button><button data-view="flow">Flow</button><button data-view="agents">AGENTS.md</button></div></div>
-        <div class="dashboard-grid"><aside class="side-panel"><div class="panel-label">RUN HEALTH</div><div class="score-ring"><span id="score-value">—</span><small>/ 100</small></div><p id="score-caption">正在读取证据…</p><div class="health-list"><div><span class="dot green"></span>success ratio <b id="success-ratio">—</b></div><div><span class="dot amber"></span>repeated reads <b id="repeated-reads">—</b></div><div><span class="dot red"></span>failures <b id="failures">—</b></div></div><div class="panel-label top-gap">TOP TOOLS</div><div id="tool-list" class="tool-list"></div></aside><div class="main-panel"><div class="timeline-head"><span>EVENT STREAM</span><span id="event-count">— events</span></div><div id="timeline" class="timeline"></div><div id="flow" class="flow hidden"></div><div id="agents" class="agents-view hidden"></div></div></div>
+      <section class="problem-grid"><div class="problem-intro"><p class="eyebrow" data-i18n="why.eyebrow">WHY THIS EXISTS</p><h2 data-i18n-html="why.title">Your agent is busy.<br>Did it do the right thing?</h2><p data-i18n="why.body">Terminal scrollback cannot answer three important questions. What did it read, why did it repeat itself and are your rules files eating the context window?</p></div><div class="pain"><span class="pain-num">01</span><b data-i18n="pain.blackbox.title">Black-box execution</b><p data-i18n="pain.blackbox.body">You see “done” without the actual tool arguments, file paths or failure reasons.</p></div><div class="pain"><span class="pain-num">02</span><b data-i18n="pain.context.title">Context inflation</b><p data-i18n="pain.context.body">AGENTS.md grows, repeated reads hide in the noise and retries quietly raise the cost.</p></div><div class="pain"><span class="pain-num">03</span><b data-i18n="pain.eval.title">Evidence-free evaluation</b><p data-i18n="pain.eval.body">Without one event shape, you cannot tell whether an optimization really made the agent better.</p></div></section>
+
+      <section id="dashboard" class="dashboard-section"><div class="section-title"><div><p class="eyebrow" data-i18n="dashboard.eyebrow">LIVE TRACE / DEMO DATA</p><h2 data-i18n="dashboard.title">One run, four views</h2></div><div class="view-switch"><button class="active" data-view="timeline" data-i18n="tab.timeline">Timeline</button><button data-view="flow" data-i18n="tab.flow">Flow</button><button data-view="agents">AGENTS.md</button></div></div>
+        <div class="dashboard-grid"><aside class="side-panel"><div class="panel-label" data-i18n="run_health">RUN HEALTH</div><div class="score-ring"><span id="score-value">—</span><small>/ 100</small></div><p id="score-caption">Loading evidence…</p><div class="health-list"><div><span class="dot green"></span><span data-i18n="health.success">success ratio</span><b id="success-ratio">—</b></div><div><span class="dot amber"></span><span data-i18n="health.repeated">repeated reads</span><b id="repeated-reads">—</b></div><div><span class="dot red"></span><span data-i18n="health.failures">failures</span><b id="failures">—</b></div></div><div class="panel-label top-gap" data-i18n="top_tools">TOP TOOLS</div><div id="tool-list" class="tool-list"></div></aside><div class="main-panel"><div class="timeline-head"><span data-i18n="event_stream">EVENT STREAM</span><span id="event-count">— events</span></div><div id="timeline" class="timeline"></div><div id="flow" class="flow hidden"></div><div id="agents" class="agents-view hidden"></div></div></div>
       </section>
 
-      <section class="principles"><div><p class="eyebrow">DESIGN PRINCIPLES</p><h2>让优化有迹可循</h2></div><div class="principle"><span>01</span><b>local-first</b><p>不上传 prompt、工具输出或代码。静态 UI + 本地 Python server。</p></div><div class="principle"><span>02</span><b>adapter-friendly</b><p>先归一化为一套事件 schema，再接入新的 Agent harness。</p></div><div class="principle"><span>03</span><b>actionable evals</b><p>每个分数都能回到原始证据，并给出下一步优化建议。</p></div></section>
+      <section class="principles"><div><p class="eyebrow" data-i18n="principles.eyebrow">DESIGN PRINCIPLES</p><h2 data-i18n="principles.title">Make improvement traceable.</h2></div><div class="principle"><span>01</span><b>local-first</b><p data-i18n="principles.local">No prompt, tool output or source code leaves your machine. Static UI plus a local Python server.</p></div><div class="principle"><span>02</span><b>adapter-friendly</b><p data-i18n="principles.adapter">Normalize first, then add a new agent harness without rewriting the dashboard.</p></div><div class="principle"><span>03</span><b>actionable evals</b><p data-i18n="principles.eval">Every score points back to evidence and a next action you can verify.</p></div></section>
 
-      <section class="install"><div><p class="eyebrow">ZERO-FRICTION START</p><h2>两条命令，开始审计</h2><p>支持 Python 3.10+，没有数据库、账号或云端依赖。</p></div><div class="code-card"><div class="code-head"><span>TERMINAL</span><button id="copy-install">copy</button></div><pre><code>git clone https://github.com/wind127/agent-lens
+      <section class="install"><div><p class="eyebrow" data-i18n="install.eyebrow">ZERO-FRICTION START</p><h2 data-i18n="install.title">Two commands to start auditing.</h2><p data-i18n="install.body">Python 3.10+, no database, account or Docker setup.</p></div><div class="code-card"><div class="code-head"><span>TERMINAL</span><button id="copy-install" data-i18n="copy">copy</button></div><pre><code>git clone https://github.com/wind127/agent-lens
 cd agent-lens
-python -m agent_lens serve --file examples/demo.jsonl</code></pre></div></section>
+python -m agent_lens serve</code></pre></div></section>
     </main>
-    <footer><span>AGENT LENS · MIT LICENSE</span><span>Built for people who review agent work, not just admire it.</span></footer>
+    <footer><span>AGENT LENS · MIT LICENSE</span><span data-i18n="footer">Built for people who review agent work, not just admire it.</span></footer>
   </div>
   <script src="/app.js"></script>
 </body>
