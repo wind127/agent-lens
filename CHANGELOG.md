@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 · 2026-12-21
+
+- Open **Evidence** to trace calls, results, background notices, read ranges, token contributions and failure recovery back to the original steps. Filter the replay by phase and distinguish measured tool time from gaps.
+- Compare multiple sessions in **AI review** or with `agent-lens project-review`. Identify recurring retries and rereads, get targeted `AGENTS.md` suggestions and check whether the same tests still pass. A local model can prioritize anonymized signals.
+- Separate direct file operations from inferred shell targets. Distinguish continued reads and post-edit checks from identical output. Correct call matching, command outcomes, operation timestamps and token accounting across the adapters.
+- Show session IDs, browser-local aliases and explicit rule bindings. The new score uses known outcomes and repeated failures. Reanalyze older logs with the same version before comparing scores.
+- Updated the English and Simplified Chinese guides and dashboard screenshots. Added synthetic regression fixtures and browser checks.
+
 ## 0.7.0 · 2026-12-21
 
 - Added **AI review** and `agent-lens diagnose`. Inspect repeated reads, failed retries, helpful retests and overlapping `AGENTS.md` instructions with links to replay steps and rule lines.

@@ -1,6 +1,6 @@
 # Agent Lens
 
-**English** · [简体中文](README.zh-CN.md) · [v0.7.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.7.0) · [Quick start](#start-in-under-a-minute) · [AI review](#ai-review) · [Compare two runs](#compare-an-agentsmd-revision)
+**English** · [简体中文](README.zh-CN.md) · [v0.8.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.8.0) · [Quick start](#start-in-under-a-minute) · [AI review](#ai-review) · [Evidence](#trace-evidence) · [Compare sessions](#compare-project-sessions)
 
 **What did your coding agent read, change and run?** Replay a session on your machine. Follow a failed command back to the file the agent reopened, then check whether the fix passed the same test.
 
@@ -10,7 +10,7 @@
 
 **Why read `src/auth.py` twice?** At **16:00:04**, the auth test fails. A request without a token gets HTTP 200 when the test expects 401. The agent checks the guard again at **16:00:05**, patches it at **16:00:07** and reruns the same test at **16:00:08**. It passes.
 
-Agent Lens works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. Use it to review a change before merging or to check whether trimming your team's `AGENTS.md` reduced repeated work.
+Agent Lens works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. Before you merge, check what the agent actually verified. Across sessions, spot recurring failures and see whether a shorter `AGENTS.md` reduced repeated work while keeping the same checks.
 
 ## Start in under a minute
 
@@ -31,14 +31,14 @@ Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --n
 ```
 
 <details>
-<summary>Install the v0.7.0 wheel without Git</summary>
+<summary>Install the v0.8.0 wheel without Git</summary>
 
 ```bash
-python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.7.0/agent_lens-0.7.0-py3-none-any.whl
+python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.8.0/agent_lens-0.8.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-The [release](https://github.com/wind127/agent-lens/releases/tag/v0.7.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
+The [release](https://github.com/wind127/agent-lens/releases/tag/v0.8.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
 
 </details>
 
@@ -80,7 +80,7 @@ python -m agent_lens replay path/to/session.jsonl --speed 10
 python -m agent_lens replay path/to/session.jsonl --speed 0 --json
 ```
 
-The terminal replay follows observed operation times and falls back to record order and caps long pauses. Use `--speed 0` to skip waits. Add `--normalized events.jsonl --json` to `analyze` to save the normalized stream and print a JSON summary.
+Terminal replay follows observed operation times, keeps record order when timestamps are missing and shortens long pauses. Use `--speed 0` to skip waits. Add `--normalized events.jsonl --json` to `analyze` to save the normalized stream and print a JSON summary.
 
 ## AI review
 
@@ -116,19 +116,44 @@ By default only counters, up to eight signals and a sample of actions with anony
 
 </details>
 
-## Audit a run and compare a project
+## Trace evidence
 
-Use this source checkout for the new audit features. The published v0.7.0 wheel predates them.
+**Did the fix work?** Open **Evidence** and follow the timestamps from the failed command to the correction and the passing check. In this synthetic Antigravity session, reading `out/run.log` fails and the corrected path `out/check/run.log` returns the check results. A separate API error stays visible.
 
-Open **Evidence** for source records, normalized events, visible steps, calls, results and task notices. Select a phase or read category, or click a timestamp for the underlying operation. The evidence view covers the full run. Scrubbing the timeline shows counts through the cursor. The score and token breakdown return at the end. Set an alias or copy the full session ID in Evidence. Aliases stay in this browser origin.
+```bash
+python -m agent_lens serve --file tests/fixtures/antigravity-cli.jsonl --port 0
+```
 
-For an example, run `python -m agent_lens serve --file examples/series-before-1.jsonl --project examples/context-project --port 0`. Open **AI review → Project**. Select both `series-before-*.jsonl` files, then both `series-after-*.jsonl` files in corresponding order. Review the file-specific and tool-specific rule suggestions. Local AI prioritization is optional.
+<p align="center"><img src="docs/evidence.png" alt="Antigravity trace with six calls, six results, two background notices and links from a missing file error to its verification" width="100%"></p>
+
+- **Reconcile the counts.** One record can contain multiple events. The timeline groups paired results and background completions with the original call. Expand unmatched records to inspect missing evidence.
+- **Find the work.** Filter by phase or read category. Check the direct file operations and inferred shell targets separately. Of 45 seconds in this example, 10 are covered by measured tool activity. The remaining 35 are unclassified.
+- **Check the scope.** Evidence covers the whole session. During replay the overview follows the cursor. Return to the end to see the full score and token breakdown.
+
+## Compare project sessions
+
+**Does the same problem keep coming back?** Select two or more distinct sessions from one project. Agent Lens groups recurring failed retries and repeated reads, links each finding to session and step numbers, and suggests specific `AGENTS.md` edits. You can ask a local model to prioritize the anonymous findings.
+
+```bash
+python -m agent_lens serve --file examples/series-before-1.jsonl --project examples/context-project --port 0
+```
+
+Open **AI review → Project · compare sessions**. Choose both `series-before-*.jsonl` files as the baseline and both `series-after-*.jsonl` files as follow-ups. Check the order, then click **Analyze selected sessions**.
+
+<p align="center"><img src="docs/project-review.png" alt="Two matched pairs show tool calls falling from 12 to 6, two passing checks in each group and suggested rules for exec_command and src/router.py" width="100%"></p>
+
+In these four synthetic sessions, tool calls fall from **12 to 6**. Same-text rereads and failed retries each fall from **2 to 0**. Both pairs repeat and pass the same checks. The comparison describes the selected runs. It cannot establish that a rule change caused the difference.
+
+<details>
+<summary>Run the project comparison in a terminal</summary>
 
 ```bash
 python -m agent_lens project-review --project examples/context-project --before examples/series-before-1.jsonl examples/series-before-2.jsonl --after examples/series-after-1.jsonl examples/series-after-2.jsonl
 ```
 
-Match equivalent tasks in list order. Each pair must repeat the successful baseline test commands and pass every observed follow-up check. Fewer calls alone cannot establish improvement. These four synthetic sessions reduce equal-text rereads and unchanged failed retries from two each to zero, with two matching checks. This comparison is descriptive. Add `--after-project` to compare current rule trees or `--ai-model MODEL` to ask a local model to prioritize the anonymized groups. See [metric definitions and limitations](docs/audit.md#english).
+Omit `--after` to look for recurring problems first. For a comparison, pair equivalent tasks in list order. Each follow-up must repeat the successful baseline checks and pass all observed checks. A baseline without a passing check cannot qualify. Use `--after-project` for a second rules directory or `--ai-model MODEL` for local prioritization. See [metric definitions and limitations](docs/audit.md#english).
+
+</details>
 
 ## Compare an AGENTS.md revision
 
@@ -164,7 +189,7 @@ Open `review.html` offline to review the replay, summary, recommendations and co
 | Cline | VS Code global storage or `~/.cline/data/tasks` | UI messages, API history, tools, paths and errors |
 | OpenCode | Local data, config and cache directories | JSONL sessions with prompts, tools, results and timing |
 
-The session picker uses local file metadata and indexes, including Codex’s session index and read-only thread metadata, and Claude Code’s session index. It parses a log when selected. Missing titles fall back to IDs or file names. Missing models appear as **Not recorded**.
+The session picker uses local file metadata and indexes, including Codex’s session index and read-only thread metadata, and Claude Code’s session index. It parses a log when selected. Untitled sessions show a short ID. In **Evidence**, copy the full ID or set a local alias. Aliases stay in this browser at the same host and port. Missing models appear as **Not recorded**.
 
 ## Evaluate and iterate
 
@@ -177,10 +202,11 @@ The 16 deterministic cases cover both walkthroughs, useful rereads, failed retri
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>
 
-- **Review score.** Subtract 60 times the failed group fraction and 40 times the failed retry fraction from 100, then round. Later failures in an identical sequence enter only the retry term. Tool volume, rereads and API errors have no penalty.
+- **Review score.** Subtract 60 times the failed group fraction and 40 times the failed retry fraction from 100, then round. Later failures in an identical sequence enter only the retry term. Tool volume, rereads and API errors have no penalty. When there are no known outcomes, the dashboard shows a dash. Reanalyze older logs with v0.8.0 before comparing scores.
 - **Failure signals.** Status, exit codes and output patterns help locate problems. A passing rerun may be essential. Check the actual result before judging task success. Elapsed time includes idle periods.
-- **Rereads.** Each further read of a normalized path in a session counts. One step can reread several files. Agent Lens recognizes file tools and commands such as `Get-Content`, `cat` and `sed`. It skips explicit failures and paths mentioned only in passing. Dynamic paths, wildcards and reads inside scripts may be missed.
+- **Rereads.** Each further read of a normalized path in a session counts. One step can reread several files. Agent Lens recognizes file tools and commands such as `Get-Content`, `cat` and `sed`. It skips explicit failures and paths mentioned only in passing. A continuation, an overlapping range and a check after an edit have different labels. Identical output alone cannot establish waste. Dynamic paths, wildcards and reads inside scripts may be missed.
 - **Codex tokens.** Agent Lens counts increases in `token_usage_record` thread totals, including context compaction. It falls back to usage deduplicated by response ID. Older `token_count` logs use changes in cumulative totals or individual increments.
+- **Antigravity tokens.** Each planner response contributes once. Separately logged checkpoint usage is included. Missing cache counts stay unknown. The log may leave the relationship between cached and input tokens unspecified.
 
 </details>
 
