@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .analyze import analyze
 from .schema import dump_events, load_events
+from .discover import discover, latest
 
 
 def _root() -> Path:
@@ -38,10 +39,19 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0 if result['passed'] else 1
 
 
+def cmd_discover(args: argparse.Namespace) -> int:
+    rows = [{'path': str(x.path), 'harness': x.harness, 'size': x.size, 'mtime': x.mtime} for x in discover(args.home, args.limit)]
+    print(json.dumps(rows, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from .server import serve
-    path = Path(args.file) if args.file else _root() / 'examples' / 'demo.jsonl'
-    url = serve(path, args.project, args.port, open_browser=not args.no_open)
+    candidate = latest() if not args.file else None
+    path = Path(args.file) if args.file else (candidate.path if candidate else _root() / 'examples' / 'demo.jsonl')
+    if candidate:
+        print(f'Auto-discovered {candidate.harness} trace: {candidate.path}')
+    url = serve(path, args.project or Path.cwd(), args.port, open_browser=not args.no_open)
     print(f"Agent Lens running at {url}")
     return 0
 
@@ -51,6 +61,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('analyze', help='analyze a JSONL trace')
     p.add_argument('file'); p.add_argument('--project', help='project root containing AGENTS.md'); p.add_argument('--source', default='auto'); p.add_argument('--normalized'); p.add_argument('--json', action='store_true'); p.set_defaults(func=cmd_analyze)
+    p = sub.add_parser('discover', help='find local agent JSONL traces')
+    p.add_argument('--home'); p.add_argument('--limit', type=int, default=40); p.set_defaults(func=cmd_discover)
     p = sub.add_parser('serve', help='open the local visual dashboard')
     p.add_argument('--file'); p.add_argument('--project'); p.add_argument('--port', type=int, default=8765); p.add_argument('--no-open', action='store_true'); p.set_defaults(func=cmd_serve)
     p = sub.add_parser('eval', help='run the built-in quality checks')
@@ -64,5 +76,8 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == '__main__':
     sys.exit(main())
+
+
+
 
 
