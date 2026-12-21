@@ -275,7 +275,12 @@ footer .icon { width: 14px; }
 .tabs button { font-weight: 600; font-size: 14px; padding: 17px 2px 15px; border-radius: 0; color: var(--soft); border-bottom: 3px solid transparent; margin-bottom: -1px; }
 .tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: currentColor; }
 .tabs button:hover { color: var(--accent); }
-.toolbar { gap: 12px; padding: 13px 20px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+.toolbar { position: sticky; top: 0; z-index: 2; background: var(--paper); gap: 12px; padding: 13px 20px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+.timeline-actions { display: flex; flex: 1 1 275px; justify-content: flex-end; align-items: center; gap: 9px; }
+#collapse-all { flex: none; height: 34px; padding: 0 10px; gap: 6px; font-size: 13px; color: var(--accent); background: var(--tint); border: 1px solid transparent; }
+#collapse-all .icon { width: 16px; height: 16px; }
+#collapse-all:hover:enabled { border-color: currentColor; }
+#collapse-all:disabled { color: var(--muted); background: var(--quiet); border-color: var(--rule); }
 .filters { gap: 3px; flex-wrap: wrap; }
 .filters button { padding: 6px 10px; border-radius: 7px; gap: 6px; color: var(--soft); font-size: 13px; }
 .filters button b { font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -291,6 +296,8 @@ footer .icon { width: 14px; }
 #narrow { color: var(--accent); background: var(--tint); font-size: 14px; padding-inline: 22px; gap: 5px; }
 #events, #files, #flow { max-height: max(410px, 72vh); overflow: auto; scrollbar-width: thin; border-radius: 0 0 16px 16px; }
 .event { --band: color-mix(in srgb, var(--color) 10%, var(--paper)); }
+/* collapseAll anchors the first visible step in the list, not the outer page. */
+#events { overflow-anchor: none; }
 #events.compact-list { max-height: none; }
 .event + .event { border-top: 1px solid var(--rule); }
 .row {
@@ -534,6 +541,8 @@ dialog pre { background: var(--quiet); }
   .tabs .icon { width: 15px; }
   .tabs button:last-child i { display: none; }
   .toolbar { gap: 9px; padding: 10px; }
+  .timeline-actions { gap: 6px; }
+  #collapse-all { padding-inline: 7px; font-size: 12px; gap: 4px; }
   .filters { gap: 2px; width: 100%; }
   .filters button { padding: 5px 7px; gap: 4px; font-size: 12px; }
   .filters button b { font-size: 11px; }

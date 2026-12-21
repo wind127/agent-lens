@@ -34,5 +34,17 @@ jobs:
           node --check agent_lens/web/review.js
       - name: Test timeline grouping, replay and filters
         run: node --test tests/review.test.js
+      - name: Test Collapse all in Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.60.0
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node --test tests/dashboard.browser.cjs
       - name: Compile package
         run: python -m compileall -q agent_lens
+      - name: Verify demo and evaluations outside the checkout
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP"
+          python -m venv wheel-check
+          wheel-check/bin/python -m pip install --no-index --no-deps dist/agent_lens-*.whl
+          wheel-check/bin/agent-lens analyze "$(wheel-check/bin/agent-lens sample)" --json
+          wheel-check/bin/agent-lens eval

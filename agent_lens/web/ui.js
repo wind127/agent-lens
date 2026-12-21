@@ -1,6 +1,7 @@
 /* All icons are local and use the surrounding control's foreground color. */
 const UI = (() => {
   const paths = {
+    collapse: 'M6 3l6 6 6-6M6 21l6-6 6 6',
     refresh: 'M20 5v5h-5m-11 9v-5h5M5 9a7.5 7.5 0 0 1 14.7 1M19 15A7.5 7.5 0 0 1 4.3 14',
     lock: 'M6 10h12a2 2 0 012 2v7a2 2 0 01-2 2H6a2 2 0 01-2-2v-7a2 2 0 012-2Zm2 0V7a4 4 0 018 0v3m-4 4v3',
     info: 'M22 12a10 10 0 11-20 0 10 10 0 0120 0ZM12 11v5m0-9v.4',
@@ -64,13 +65,14 @@ const UI = (() => {
     speed: ['Playback speed', '回放速度'], seek: ['Replay position', '回放进度'],
     messages: ['Messages', '消息'], reads: ['File reads', '读取文件'], writes: ['File writes', '写入文件'],
     commands: ['Commands', '执行命令'], errors: ['Errors', '异常'], tools: ['Tools', '工具调用'],
-    health: ['Review score', '规则评分'], success: ['Error-free records', '无异常记录占比'], calls: ['Tool calls', '工具调用'],
+    health: ['Review score', '运行评分'], success: ['Error-free records', '无异常记录占比'], calls: ['Tool calls', '工具调用'],
     files: ['Read/write paths', '读写文件路径'], failures: ['Failure signals', '失败信号'], repeat: ['Rereads', '重复读取'],
     paths: ['Top file paths', '常用文件路径'], allFiles: ['View all file paths', '查看全部文件路径'],
     read: ['read', '读'], write: ['write', '写'], mention: ['mention', '提及'],
     scoreInfo: ['How the score works', '评分说明'], review: ['Review first', '优先检查'],
     views: ['Run views', '查看方式'], timeline: ['Timeline', '时间线'], filesTab: ['Files', '文件'], flow: ['Flow', '流程'],
     steps: ['All steps', '执行步骤'], failed: ['Failed', '失败'], repeatTab: ['Reread steps', '重读步骤'],
+    collapseAll: ['Collapse all', '全部收起'],
     rereadFlag: ['Reread', '重复读取'],
     system: ['System', '系统记录'], search: ['Search steps or paths', '搜索步骤或文件路径'],
     prev: ['Previous page', '上一页'], next: ['Next page', '下一页'], close: ['Close', '关闭'],

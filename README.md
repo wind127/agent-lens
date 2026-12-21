@@ -1,25 +1,20 @@
-# ✦ Agent Lens
+# Agent Lens
 
-**English** · [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md) · [v0.5.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.5.0) · [Quick start](#start-in-under-a-minute) · [Compare two runs](#compare-an-agentsmd-revision)
 
-> **What did your coding agent read, change and run?** Replay a session locally, jump to the command that failed and see which files the agent kept reopening.
+**What did your coding agent read, change and run?** Replay a session on your machine. Follow a failed command back to the file the agent reopened, then check whether the fix passed the same test.
 
-[![Local-first](https://img.shields.io/badge/privacy-local--first-c9f56d?style=flat-square&labelColor=11151a&color=c9f56d)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-76e6d0?style=flat-square&labelColor=11151a)](LICENSE) [![MIT](https://img.shields.io/badge/license-MIT-8d9794?style=flat-square&labelColor=11151a)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
+[![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
-<p align="center"><img src="docs/dashboard.png" alt="Agent Lens shows a failed auth test, a second read of src/auth.py, an edit and a passing test" width="100%"></p>
+<p align="center"><img src="docs/dashboard.png" alt="The Agent Lens timeline shows a failed auth test at 4 seconds, a second read of src/auth.py, a patch and a passing test at 8 seconds" width="100%"></p>
 
-<p align="center">
-  <a href="#start-in-under-a-minute">Start in under a minute</a> ·
-  <a href="#what-you-can-review">What you can review</a> ·
-  <a href="#supported-harnesses">Supported harnesses</a> ·
-  <a href="#privacy">Privacy</a>
-</p>
+**Why read `src/auth.py` twice?** In this example, a request without a token gets HTTP 200. At **4 s**, the test expects 401 and fails. At **5 s**, the agent checks the guard again, patches it at **7 s** and runs the same test at **8 s**. It passes. The second read helped explain the failure.
 
-Agent Lens helps developers review runs from **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. If you maintain `AGENTS.md`, compare two runs to see whether a shorter set of instructions reduced repeated work. Your prompts, code and tool output stay on your machine.
+Agent Lens works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. Use it to review a change before merging or to check whether trimming your team's `AGENTS.md` reduced repeated work.
 
 ## Start in under a minute
 
-Requires Python 3.10 or newer. There is no database, account or Docker setup.
+Python 3.10+ is the only runtime requirement. No account, database or Docker setup.
 
 ```bash
 git clone https://github.com/wind127/agent-lens
@@ -27,21 +22,48 @@ cd agent-lens
 python -m agent_lens serve
 ```
 
-Open the printed local URL. Agent Lens checks common local session roots first. If no trace is found, it opens the included demo trace so the first screen is useful immediately.
+The dashboard opens on your machine. It looks for local sessions and falls back to the bundled demo. If the default port is in use, add `--port 0` to pick a free port. Use **简体中文** in the header to switch languages.
 
-Choose an **Agent** and click **Session** to search by name, model, file name or ID. Each tab remembers your last selection per agent and defaults to the most recently updated trace for a new agent. **Refresh** rescans the list and reloads the selected file. Switching does not affect other tabs.
-
-The picker uses file metadata and local indexes, including the Codex session index, read-only thread metadata and Claude Code's session index. It parses a transcript when selected. Missing titles fall back to a session ID or file name. Missing models appear as “Not recorded”.
-
-Choose **Open trace** or drop a UTF-8 JSONL, NDJSON, JSON or Cursor TXT file onto the page. Files up to 64 MiB are parsed in memory on the local server for that tab. Use `--file` for larger traces. The `AGENTS.md` tab always refers to the project selected at startup.
-
-### Give the setup to a coding agent
+**One-line prompt for your coding agent**
 
 ```text
-Clone https://github.com/wind127/agent-lens, cd into it, run `python -m agent_lens serve --no-open`, then tell me the local URL.
+Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --no-open --port 0` inside it and give me the local URL.
 ```
 
+<details>
+<summary>Install the v0.5.0 wheel without Git</summary>
+
+```bash
+python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.5.0/agent_lens-0.5.0-py3-none-any.whl
+python -m agent_lens serve
+```
+
+The [release](https://github.com/wind127/agent-lens/releases/tag/v0.5.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
+
+</details>
+
+## What you can review
+
+Run the example in the screenshot from the repository root.
+
+```bash
+python -m agent_lens serve --file examples/rollout-auth.jsonl --project examples/project --port 0
+```
+
+1. **Find a session.** Select an **Agent**, then **Session**. Choose **All agents** to search across local sessions by title, model, file name or ID. Results depend on your local logs. Keep the example selected for this walkthrough. Each tab remembers the last session you selected for each agent. **Refresh** rescans the list and reloads the selected log.
+2. **Inspect the failure.** Select the red mark at **4 s** in **Activity**. The **Timeline** pairs commands with results. Expand **Raw record** for the original details. Choose **System** to see setup records.
+3. **Collapse all.** Open another step, then click **Collapse all** beside the timeline search box. It closes every expanded step and nested record in one click. Your search, filters, page and replay position stay in place.
+4. **Follow a file.** Open **Files** and choose `src/auth.py` to see two reads and one change. **Flow** shows how the steps connect. Drag the replay slider or advance one step at a time.
+
+| Search across local sessions | Inspect token usage |
+| --- | --- |
+| ![A search for login finds example sessions from Codex and Claude Code](docs/session-search.png) | ![Codex reports 2,688 input tokens including 1,536 cached tokens, plus 384 output tokens](docs/token-usage.png) |
+
+Click the token count to see the breakdown. In this Codex example, **2,688 input + 384 output = 3,072 tokens**. The 1,536 cached tokens are already included in input. The numbers describe the session. They don’t tell you the cost or how many tokens a specific file used.
+
 ### Inspect a specific run
+
+Use **Open trace** or drop a UTF-8 JSONL, NDJSON, JSON or Cursor TXT file onto the dashboard. The local server parses files up to 64 MiB in memory for the current tab. For larger files use `--file`. The **AGENTS.md** view always uses the project you selected at startup.
 
 ```bash
 python -m agent_lens discover
@@ -49,188 +71,77 @@ python -m agent_lens analyze path/to/session.jsonl --project path/to/repo
 python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
 ```
 
-## What you can review
-
-Try the run shown above with `python -m agent_lens serve --file examples/demo.jsonl --project examples/project`. Click the red mark at **4 s** to see why the test failed. Select `src/auth.py` to inspect both reads and the edit, then check the passing rerun at **8 s**.
-
-| View | Review question | Output |
-| --- | --- | --- |
-| **Activity** | Where did the run go wrong? | Select a mark to inspect a step or a group of nearby steps. Drag the slider to replay part of the run. |
-| **Timeline** | What did a command return? | Search steps, open paired inputs and outputs, or select **System** to inspect setup records. |
-| **Files** | Which files did the agent revisit? | Select a path to see detected reads and writes in order. |
-| **Flow** | How did a request lead to a change? | Follow the connected steps and open any node for details. |
-| **AGENTS.md** | Which instruction files need attention? | Compare line counts, sizes, structure and focus scores. |
-| **Review score** | Which steps deserve a closer look? | Jump to failure signals and rereads, or filter by tool or path. |
-| **Eval harness** | Did a parser or analyzer change regress? | Deterministic JSON cases for smoke checks |
-
-## Supported harnesses
-
-| Harness | Local input | Coverage |
-| --- | --- | --- |
-| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | Session metadata, tool calls, outputs, patches, MCP calls and token counts |
-| Claude Code | `~/.claude/projects/<project-slug>/<session-uuid>.jsonl` | Content blocks, tool pairing, durations, usage and subagent metadata |
-| Antigravity | `~/.gemini/antigravity*/brain/<conversation-id>/.system_generated/logs/` | Planner, file, command, web-search and error records |
-| Cursor | `~/.cursor/projects` | JSONL and text transcripts with normalized effects |
-| Cline | VS Code global storage or `~/.cline/data/tasks` | UI messages, API history, tools, paths and errors |
-| OpenCode | Local data, config and cache directories | JSONL sessions with prompts, tools, results and timing |
-
-New harnesses can be added through adapters without changing the dashboard.
-
-## Who this is for
-
-- **AI-assisted developers** who need to verify what an agent actually read, ran and changed.
-- **Teams maintaining `AGENTS.md`** who want evidence about context bloat, repeated reads and noisy rules.
-- **Agent-framework builders** who need a small, adapter-friendly event schema and deterministic smoke evals.
-- **Reviewers and educators** who want a replayable artifact instead of a terminal scrollback.
-
-## About | 关于
-
-Agent Lens is a local-first visual debugger and evaluation surface for coding agents. It helps developers inspect the evidence behind an agent's answer, compare runs and reduce instruction overhead. Prompts, source code and tool output stay on the user's machine. | Agent Lens 是面向 coding agent 的本地优先可视化调试与评测工具。它帮助开发者查看 Agent 答案背后的证据、比较不同运行结果，并减少工程规则带来的上下文负担。Prompt、源代码和工具输出都留在本机。
-
-## Why this exists
-
-An agent can say “done” while the useful evidence is scattered across JSONL transcripts, shell output and changed files. Existing observability platforms are strong for instrumented applications. Coding agents add a different shape with local file effects, long tool-heavy runs, subagents and instruction files.
-
-Agent Lens answers four review questions in one local dashboard.
-
-1. What did the agent do, in order?
-2. Which tools and files dominated the run?
-3. Where did it fail, retry or reread the same context?
-4. Is the project instruction surface becoming a liability?
-
-This repository is intentionally local-first. The server binds to `127.0.0.1`, reads files on demand and sends no telemetry.
-
-`discover` prints the newest local candidates and their harness guess. Use `--normalized ... --json` with `analyze` when another tool needs the normalized event stream.
-
-## Canonical event shape
-
-```json
-{"id":"e42","session_id":"run-7","ts":"2026-12-21T02:00:04Z","kind":"shell","name":"pytest","tool":"pytest","path":"","status":"ok","duration_ms":880,"tokens_in":0,"tokens_out":0,"input":{"command":"pytest -q"},"output":"1 passed","parent_id":"","source":"codex","metadata":{}}
-```
-
-Supported kinds include `prompt`, `assistant`, `tool_call`, `tool_result`, `file_read`, `file_write`, `shell`, `error` and `subagent`.
-
-### Antigravity transcript adapter
-
-Agent Lens reads the plain-text Antigravity brain transcript and prefers `transcript_full.jsonl` when it is available.
-
-```text
-~/.gemini/antigravity*/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl
-~/.gemini/antigravity*/brain/<conversation-id>/.system_generated/logs/transcript.jsonl
-```
-
-The adapter normalizes `USER_INPUT`, `PLANNER_RESPONSE`, `VIEW_FILE`, `LIST_DIRECTORY`, `CODE_ACTION`, `RUN_COMMAND`, `SEARCH_WEB`, `SYSTEM_MESSAGE` and `ERROR_MESSAGE`. It strips Antigravity metadata wrappers from user prompts, preserves typed tool arguments, captures file and command effects and keeps token counts when the transcript provides them. Opaque SQLite and protobuf conversation stores remain out of scope. The path and vocabulary are consistent with the plain-text formats documented by [aicoder-session-viewer](https://github.com/seastart/aicoder-session-viewer) and [claudescope](https://github.com/vladar107/claudescope).
-
-### Codex transcript adapter
-
-Codex CLI rollout files are discovered under `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. The adapter handles `session_meta`, `turn_context`, `event_msg` and `response_item` records, including `function_call`, `function_call_output`, `custom_tool_call`, `patch_apply_end`, `mcp_tool_call_end`, `web_search_end`, token counts and task completion. Calls and outputs are joined by `call_id`, while opaque reasoning payloads stay attached as local metadata. The observed shape is cross-checked against the [Codex Session JSONL format notes](https://github.com/simonholm/codex-session-tools/blob/main/docs/session-format.md).
-
-### Claude Code transcript adapter
-
-Claude Code sessions are discovered under `~/.claude/projects/<project-slug>/<session-uuid>.jsonl`. The adapter understands the one-line-per-content-block format, pairs `assistant` `tool_use` blocks with `user` `tool_result` blocks by `tool_use_id`, keeps `toolUseResult` duration metadata and deduplicates repeated per-request usage. Subagent sidechains remain marked in event metadata. The observed shape is cross-checked against the [Claude Code transcript schema](https://github.com/markmdev/claude-skills/blob/main/transcript-parser/references/transcript-schema.md) and [tool invocation reference](https://github.com/frederick-douglas-pearce/claude-code-sessions/blob/main/reference/tool-invocation.md).
-
-### Cursor, Cline and OpenCode adapters
-
-Cursor JSONL and text transcripts are discovered under `~/.cursor/projects`. Cline task files are read from `ui_messages.json` or `api_conversation_history.json` under its VS Code global storage or `~/.cline/data/tasks`. OpenCode JSONL session logs are discovered under its local data, config and cache directories. Each adapter keeps prompts, assistant text, tool calls, results, paths, errors and timing as normalized evidence. Opaque databases and encrypted stores remain out of scope.
-
 ### Replay a real run
 
-Replay the actual event order and timestamp gaps in a terminal, or open the dashboard replay bar for play, pause, step, reset and speed control.
-
 ```bash
-python -m agent_lens replay ~/.codex/sessions/2026/12/21/rollout-example.jsonl --speed 10
+python -m agent_lens replay path/to/session.jsonl --speed 10
 python -m agent_lens replay path/to/session.jsonl --speed 0 --json
-python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
 ```
 
-The local server exposes the same timing metadata at `/api/replay`. Long gaps are capped in the terminal command so an idle period cannot block a review indefinitely.
+The terminal replay follows the recorded order and caps long pauses. Use `--speed 0` to skip waits. Add `--normalized events.jsonl --json` to `analyze` to save the normalized stream and print a JSON summary.
 
-### Compare an AGENTS.md revision
+## Compare an AGENTS.md revision
 
-Use separate project roots for the before and after instruction files. The comparison reports run score, failures, event and token deltas, plus the change in AGENTS.md bytes, lines, headings, bullets and focus score.
+Keep the task, model and code as similar as possible. Save the logs and project folders from both runs, then compare them. Try the included pair first.
 
 ```bash
-python -m agent_lens compare before.jsonl after.jsonl \
-  --before-project path/to/before-project \
-  --after-project path/to/after-project \
-  --json
+python -m agent_lens compare examples/revisions/before.jsonl examples/revisions/after.jsonl --before-project examples/revisions/before-project --after-project examples/revisions/after-project
 ```
+
+| Example | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Review score | 83 | 100 | +17 |
+| Failure signals | 1 | 0 | −1 |
+
+The revised `AGENTS.md` is **7 lines and 242 bytes shorter**. The comparison also tracks headings, bullets, focus score and token counts. A single pair of runs can highlight a difference. Repeat the task before attributing the change to your instructions.
 
 ### Export a shareable HTML report
 
-Create one static file containing the replay timeline, run summary, recommendations and optional before/after `AGENTS.md` comparison. It has no CDN, server or telemetry dependency.
-
 ```bash
-python -m agent_lens report examples/revisions/after.jsonl --output review.html \
-  --before examples/revisions/before.jsonl \
-  --before-project examples/revisions/before-project \
-  --after-project examples/revisions/after-project
+python -m agent_lens report examples/revisions/after.jsonl --output review.html --before examples/revisions/before.jsonl --before-project examples/revisions/before-project --after-project examples/revisions/after-project
 ```
 
-Open `review.html` locally or attach a redacted copy to a code review.
+Open `review.html` offline to review the replay, summary, recommendations and comparison. Omit the before/after options for a single run. Check and redact sensitive content before sharing.
+
+## Supported harnesses
+
+| Agent | Local input | What the adapter reads |
+| --- | --- | --- |
+| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | Session metadata, calls, results, patches, MCP calls and token counts |
+| Claude Code | `~/.claude/projects/<project-slug>/<session-uuid>.jsonl` | Content blocks, paired tools, durations, usage and subagent metadata |
+| Antigravity | `~/.gemini/antigravity*/brain/<conversation-id>/.system_generated/logs/` | Planner, file, command, web search and error records |
+| Cursor | `~/.cursor/projects` | JSONL and text transcripts, including file operations |
+| Cline | VS Code global storage or `~/.cline/data/tasks` | UI messages, API history, tools, paths and errors |
+| OpenCode | Local data, config and cache directories | JSONL sessions with prompts, tools, results and timing |
+
+The session picker uses local file metadata and indexes, including Codex’s session index and read-only thread metadata, and Claude Code’s session index. It parses a log when selected. Missing titles fall back to IDs or file names. Missing models appear as **Not recorded**.
 
 ## Evaluate and iterate
-
-Run the built-in deterministic suite.
 
 ```bash
 python -m agent_lens eval
 ```
 
-The 0–100 run score starts with the percentage of records without a failure signal, including system records. Each extra read of a file costs 2.5 points (up to 22). Each use of a tool after its second call costs 1.5 points (up to 18). The dashboard shows the whole-run score during replay, while the timeline follows the playback position.
+The 11 deterministic cases include both versions of the walkthrough. Use the results to check parser and scoring changes.
 
-Click the **token count** to see the input and output breakdown. Codex thread counters in `token_usage_record` include context compaction. Agent Lens counts increases in these counters, falling back to individual usage deduplicated by response ID. Older logs use differences between cumulative `token_count` snapshots or the individual increments. Cached Codex input is already included in input.
+<details>
+<summary>How to interpret the score, rereads and token counts</summary>
 
-**Rereads** count each additional read of a normalized path within the same session. A single step can contain several rereads. File tools and recognizable commands such as `Get-Content`, `cat` and `sed` supply the evidence. Explicit failures and incidental path mentions are excluded. Dynamic paths, wildcards and reads inside scripts may be missed. Elapsed time includes idle intervals. Failure signals use status, exit codes and output patterns and cannot establish task success.
+- **Review score.** The starting value is the percentage of all records without a failure signal, including system records. Each extra read of a path costs 2.5 points (up to 22). Each call to the same tool after the second costs 1.5 points (up to 18). The 0–100 score covers the entire run during replay. The `AGENTS.md` focus score is separate.
+- **Failure signals.** Status, exit codes and output patterns help locate problems. A passing rerun may be essential. Check the actual result before judging task success. Elapsed time includes idle periods.
+- **Rereads.** Each further read of a normalized path in a session counts. One step can reread several files. Agent Lens recognizes file tools and commands such as `Get-Content`, `cat` and `sed`. It skips explicit failures and paths mentioned only in passing. Dynamic paths, wildcards and reads inside scripts may be missed.
+- **Codex tokens.** Agent Lens counts increases in `token_usage_record` thread totals, including context compaction. It falls back to usage deduplicated by response ID. Older `token_count` logs use changes in cumulative totals or individual increments.
 
-Use the score to decide where to look. A repeated test may be exactly what you wanted. The `AGENTS.md` focus score and suggestions about verification are separate from the run score.
-
-## Architecture
-
-```text
-raw JSONL ──> adapters / normalizer ──> agent-lens/0.1 events
-                                      ├─> analyzer ──> summary + recommendations
-                                      └─> local HTTP server ──> static dashboard
-```
-
-The first implementation uses Python standard library only. That keeps installation small and makes the project easy to embed in CI or wrap around a new harness.
-
-## Research notes
-
-The initial feature decisions were informed by active open-source projects checked on **2026-12-21**. GitHub star counts and update dates below are a snapshot and will change over time.
-
-| Project | Stars at research time | Useful idea we borrowed | Boundary |
-| --- | ---: | --- | --- |
-| [Langfuse](https://github.com/langfuse/langfuse) | 38.9k | Open observability plus evals | Primarily application instrumentation |
-| [AgentOps](https://github.com/AgentOps-AI/agentops) | 6.0k | Agent monitoring and benchmarking | SDK-oriented workflows |
-| [claude-tap](https://github.com/liaohch3/claude-tap) | 3.3k | Local trace capture across many CLIs | Focuses on API traffic and request diffs |
-| [AgentSight](https://github.com/eunomia-bpf/agentsight) | 838 | System-level effects without SDK changes | eBPF and process-level scope |
-| [agent-profiler](https://github.com/DevonPeroutky/agent-profiler) | 16 | Tool leaderboard and context pressure | Harness transcript viewer |
-| [cctrace](https://github.com/androidZzT/cctrace) | 11 | Waterfall timeline and replayable JSONL | Claude Code and Codex wrapper |
-| [tracebench](https://github.com/Skandesh/tracebench) | 3 | Cross-harness local index | Pre-1.0, heavier indexed stack |
-
-Agent Lens combines the most relevant pieces for a narrow review loop. It keeps raw evidence visible, adds an `AGENTS.md` audit and exposes a deterministic evaluation seam from the start.
+</details>
 
 ## Privacy
 
-Everything runs on your machine. The default server listens on `127.0.0.1`. The project does not include an analytics SDK or a hosted collector. Treat trace files like source code because they may contain prompts, secrets or proprietary output. Redact before sharing.
+The server listens on `127.0.0.1`. Agent Lens sends no telemetry and keeps your logs local. Logs and exported reports may contain prompts, credentials, source code or tool output. Inspect them before sharing.
 
-## Roadmap
+## About | 关于
 
-- [x] Native discovery for common Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode roots
-- [x] Dedicated Codex and Claude Code transcript adapters
-- [x] Antigravity transcript adapter
-- [x] Cursor, Cline and OpenCode adapters
-- [x] Side-by-side before/after comparison for an `AGENTS.md` revision
-- [x] Timestamp-aware replay for real Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode logs
-- [x] Export a self-contained HTML review artifact
-- [x] GitHub Actions smoke checks for tests, evals and frontend syntax
-- [ ] Optional process and file-system correlation on Linux
+Replay coding agent sessions locally, inspect tools and file access, and compare `AGENTS.md` revisions.
 
-## Contributing
+在本机回放 AI 编程助手的执行过程，查看工具调用和文件读写，对比 `AGENTS.md` 修改前后的效果。
 
-Open an issue with a small redacted trace, expected normalized events and the user decision the view should support. Keep adapters deterministic and include an eval case for parser changes.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+[Adapter reference and research notes](docs/reference.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

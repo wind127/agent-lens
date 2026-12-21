@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 · 2026-12-21
 
 - Rebuilt the local dashboard around the activity chart, a searchable timeline, file counts, connected steps and an `AGENTS.md` audit. The interface supports English, Simplified Chinese, light and dark themes.
 - Added in-memory file opening and drag and drop in the active tab. Tool calls and results appear together, with system records and full details available on demand.
 - Fixed misleading failure counts from prompt and setup text, missing timestamps in replay and horizontal overflow from long log entries.
+- Added a searchable session picker with per-tab Agent selection, model labels and manual refresh.
+- Added a breakdown of input, output and cached tokens. Codex usage reconciliation now handles repeated snapshots and context compaction.
+- Linked repeated reads to specific steps across file tools and recognized shell commands. Failed reads and incidental path mentions are excluded.
+- Added **Collapse all** to close open steps and nested records together while keeping the current filters, replay position and page.
+- Bundled the example traces and evaluation data with the Python wheel. Added English and Simplified Chinese walkthroughs and a browser regression test.
 
 ## 0.4.0 · 2026-12-21
 
