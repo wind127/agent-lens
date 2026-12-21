@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 · 2026-12-21
+
+- Added dedicated Cursor, Cline and OpenCode adapters with native discovery roots and redacted real-format fixtures.
+- Added a self-contained HTML report export with timestamp-aware replay, recommendations and optional before/after `AGENTS.md` comparison.
+- Added CLI coverage and documentation for report sharing and all six supported harness families.
+
 ## 0.3.0 · 2026-12-21
 
 - Added dedicated Codex rollout and Claude Code transcript adapters with tool-call pairing, duration metadata and token de-duplication.

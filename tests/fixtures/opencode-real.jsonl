@@ -1,0 +1,5 @@
+{"ts":"2026-12-21T03:10:00Z","sessionID":"oc-1","kind":"user-text","text":"Fix the auth test"}
+{"ts":"2026-12-21T03:10:01Z","sessionID":"oc-1","kind":"thinking","text":"Inspecting the auth module"}
+{"ts":"2026-12-21T03:10:02Z","sessionID":"oc-1","kind":"tool-call","tool":"read","status":"completed","input":{"path":"src/auth.py"},"output":"read 1 file","duration":120}
+{"ts":"2026-12-21T03:10:03Z","sessionID":"oc-1","kind":"llm-text","text":"I found the issue."}
+{"ts":"2026-12-21T03:10:04Z","sessionID":"oc-1","kind":"step-finish","duration":400,"usage":{"input_tokens":20,"output_tokens":10}}

@@ -1,5 +1,7 @@
 # ✦ Agent Lens
 
+**English** · [简体中文](README.zh-CN.md)
+
 > **Mission control for coding agents.** Turn Codex, Claude Code, Antigravity and other agent runs into an evidence trail you can inspect, compare and improve.
 
 [![Local-first](https://img.shields.io/badge/privacy-local--first-c9f56d?style=flat-square&labelColor=11151a&color=c9f56d)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-76e6d0?style=flat-square&labelColor=11151a)](LICENSE) [![MIT](https://img.shields.io/badge/license-MIT-8d9794?style=flat-square&labelColor=11151a)](LICENSE)
@@ -73,7 +75,7 @@ python -m agent_lens analyze path/to/session.jsonl --normalized .agent-lens/norm
 python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
 ```
 
-`discover` prints the newest local candidates and their harness guess. The parser accepts the canonical schema below and uses dedicated adapters for Codex, Claude Code and Antigravity. New harnesses can be added without changing the UI.
+`discover` prints the newest local candidates and their harness guess. The parser accepts the canonical schema below and uses dedicated adapters for Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode. New harnesses can be added without changing the UI.
 
 ## Canonical event shape
 
@@ -102,6 +104,10 @@ Codex CLI rollout files are discovered under `~/.codex/sessions/YYYY/MM/DD/rollo
 
 Claude Code sessions are discovered under `~/.claude/projects/<project-slug>/<session-uuid>.jsonl`. The adapter understands the one-line-per-content-block format, pairs `assistant` `tool_use` blocks with `user` `tool_result` blocks by `tool_use_id`, keeps `toolUseResult` duration metadata and deduplicates repeated per-request usage. Subagent sidechains remain marked in event metadata. The observed shape is cross-checked against the [Claude Code transcript schema](https://github.com/markmdev/claude-skills/blob/main/transcript-parser/references/transcript-schema.md) and [tool invocation reference](https://github.com/frederick-douglas-pearce/claude-code-sessions/blob/main/reference/tool-invocation.md).
 
+### Cursor, Cline and OpenCode adapters
+
+Cursor JSONL and text transcripts are discovered under `~/.cursor/projects`. Cline task files are read from `ui_messages.json` or `api_conversation_history.json` under its VS Code global storage or `~/.cline/data/tasks`. OpenCode JSONL session logs are discovered under its local data, config and cache directories. Each adapter keeps prompts, assistant text, tool calls, results, paths, errors and timing as normalized evidence. Opaque databases and encrypted stores remain out of scope.
+
 ### Replay a real run
 
 Replay the actual event order and timestamp gaps in a terminal, or open the dashboard replay bar for play, pause, step, reset and speed control.
@@ -124,6 +130,19 @@ python -m agent_lens compare before.jsonl after.jsonl \
   --after-project path/to/after-project \
   --json
 ```
+
+### Export a shareable HTML report
+
+Create one static file containing the replay timeline, run summary, recommendations and optional before/after `AGENTS.md` comparison. It has no CDN, server or telemetry dependency.
+
+```bash
+python -m agent_lens report examples/revisions/after.jsonl --output review.html \
+  --before examples/revisions/before.jsonl \
+  --before-project examples/revisions/before-project \
+  --after-project examples/revisions/after-project
+```
+
+Open `review.html` locally or attach a redacted copy to a code review.
 
 ## Evaluate and iterate
 
@@ -175,12 +194,13 @@ Everything runs on your machine. The default server listens on `127.0.0.1`. The 
 
 ## Roadmap
 
-- [x] Native discovery for common Codex, Claude Code and Antigravity roots
+- [x] Native discovery for common Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode roots
 - [x] Dedicated Codex and Claude Code transcript adapters
 - [x] Antigravity transcript adapter
+- [x] Cursor, Cline and OpenCode adapters
 - [x] Side-by-side before/after comparison for an `AGENTS.md` revision
-- [x] Timestamp-aware replay for real Codex, Claude Code and Antigravity logs
-- [ ] Export a self-contained HTML review artifact
+- [x] Timestamp-aware replay for real Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode logs
+- [x] Export a self-contained HTML review artifact
 - [x] GitHub Actions smoke checks for tests, evals and frontend syntax
 - [ ] Optional process and file-system correlation on Linux
 

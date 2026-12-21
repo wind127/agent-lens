@@ -51,6 +51,31 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(events[4].status, 'ok')
         self.assertEqual(events[5].duration_ms, 5000)
 
+    def test_cursor_jsonl_adapter_strips_query_wrapper_and_pairs_result(self):
+        events = load_events(ROOT / 'tests/fixtures/cursor-real.jsonl', 'cursor')
+        self.assertEqual(events[0].kind, 'prompt')
+        self.assertEqual(events[0].input, 'Fix the auth test')
+        self.assertEqual(events[1].kind, 'file_read')
+        self.assertEqual(events[1].parent_id, 'cu-read')
+        self.assertEqual(events[2].kind, 'tool_result')
+        self.assertEqual(events[2].tool, 'read_file')
+        self.assertEqual(events[3].kind, 'shell')
+
+    def test_cline_ui_messages_json_adapter(self):
+        events = load_events(ROOT / 'tests/fixtures/cline-real.json', 'cline')
+        self.assertEqual(events[0].kind, 'prompt')
+        self.assertEqual(events[1].kind, 'file_read')
+        self.assertEqual(events[2].kind, 'tool_result')
+        self.assertEqual(events[3].kind, 'assistant')
+
+    def test_opencode_session_logger_adapter(self):
+        events = load_events(ROOT / 'tests/fixtures/opencode-real.jsonl', 'opencode')
+        self.assertEqual(events[0].kind, 'prompt')
+        self.assertEqual(events[1].name, 'Thinking')
+        self.assertEqual(events[2].kind, 'file_read')
+        self.assertEqual(events[2].path, 'src/auth.py')
+        self.assertEqual(events[4].tokens_in, 20)
+
     def test_malformed_lines_remain_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'bad.jsonl'

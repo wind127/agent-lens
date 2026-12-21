@@ -1,0 +1,31 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from agent_lens.analyze import analyze, compare
+from agent_lens.report import export_report
+from agent_lens.schema import load_events
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ReportTests(unittest.TestCase):
+    def test_report_is_self_contained_and_contains_replay_and_compare(self):
+        before_events = load_events(ROOT / 'examples/revisions/before.jsonl')
+        after_events = load_events(ROOT / 'examples/revisions/after.jsonl')
+        comparison = compare(
+            analyze(before_events, ROOT / 'examples/revisions/before-project'),
+            analyze(after_events, ROOT / 'examples/revisions/after-project'),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            output = export_report(Path(tmp) / 'review.html', after_events, comparison['after'], comparison, 'Shareable review')
+            text = output.read_text(encoding='utf-8')
+        self.assertIn('<!doctype html>', text)
+        self.assertIn('AGENTS.md and run comparison', text)
+        self.assertIn('Replay', text)
+        self.assertIn('const rows=', text)
+        self.assertNotIn('https://fonts.', text)
+
+
+if __name__ == '__main__':
+    unittest.main()
