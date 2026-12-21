@@ -13,6 +13,7 @@ Thanks for helping make agent work easier to review.
 
 ```bash
 python -m unittest discover -s tests -v
+node --test tests/review.test.js
 python -m agent_lens eval
 python -m agent_lens compare examples/revisions/before.jsonl examples/revisions/after.jsonl --before-project examples/revisions/before-project --after-project examples/revisions/after-project
 python -m agent_lens report examples/revisions/after.jsonl --output review.html --before examples/revisions/before.jsonl --before-project examples/revisions/before-project --after-project examples/revisions/after-project

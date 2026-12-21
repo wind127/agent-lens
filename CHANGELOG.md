@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Rebuilt the local dashboard around the activity chart, a searchable timeline, file counts, connected steps and an `AGENTS.md` audit. The interface supports English, Simplified Chinese, light and dark themes.
+- Added in-memory file opening and drag and drop in the active tab. Tool calls and results appear together, with system records and full details available on demand.
+- Fixed misleading failure counts from prompt and setup text, missing timestamps in replay and horizontal overflow from long log entries.
+
 ## 0.4.0 · 2026-12-21
 
 - Added dedicated Cursor, Cline and OpenCode adapters with native discovery roots and redacted real-format fixtures.

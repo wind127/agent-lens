@@ -5,7 +5,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, TextIO
 
 KINDS = {"prompt", "assistant", "tool_call", "tool_result", "file_read", "file_write", "shell", "error", "subagent", "unknown"}
 ANTIGRAVITY_TYPES = {"USER_INPUT", "PLANNER_RESPONSE", "VIEW_FILE", "LIST_DIRECTORY", "CODE_ACTION", "RUN_COMMAND", "SEARCH_WEB", "SYSTEM_MESSAGE", "ERROR_MESSAGE", "GENERIC"}
@@ -40,11 +40,13 @@ class Event:
 
 def _iso(value: Any) -> str:
     if isinstance(value, (int, float)):
-        n = float(value) / (1000 if value > 10_000_000_000 else 1)
-        return datetime.fromtimestamp(n, tz=timezone.utc).isoformat()
-    if isinstance(value, str) and value:
-        return value
-    return datetime.now(timezone.utc).isoformat()
+        try:
+            n = float(value) / (1000 if value > 10_000_000_000 else 1)
+            return datetime.fromtimestamp(n, tz=timezone.utc).isoformat()
+        except (ValueError, OverflowError, OSError):
+            return ""
+    # Missing times must not shift the rest of a replay to today's date.
+    return value if isinstance(value, str) else ""
 
 
 def _text(value: Any) -> str:
@@ -80,7 +82,7 @@ def _number(value: Any, default: int = 0) -> int:
         if isinstance(value, bool):
             return int(value)
         return int(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -122,22 +124,44 @@ def _status(value: Any, default: str = "") -> str:
     return raw or default
 
 
-def _error_signal(value: Any) -> bool:
+def execution_failed(value: Any) -> bool | None:
+    """An explicit tool error or exit code takes precedence over free text."""
     if isinstance(value, dict):
-        if value.get("is_error") is True or value.get("isError") is True:
+        if value.get("is_error") is True or value.get("isError") is True or value.get("success") is False:
             return True
-        for key in ("error", "exception", "stderr"):
+        for key in ("exit_code", "exitCode", "returncode"):
+            if key in value and value[key] is not None:
+                return _number(value[key]) != 0
+    if isinstance(value, str):
+        exit_code = re.search(r"(?im)^\s*(?:process exited with code|exit code:?)\s+(-?\d+)\s*$", value)
+        if exit_code:
+            return bool(exit_code.group(1).lstrip('-0'))
+    return None
+
+
+def error_signal(value: Any) -> bool:
+    """Look for failure evidence in a result, not mentions in an instruction."""
+    outcome = execution_failed(value)
+    if outcome is not None:
+        return outcome
+    if isinstance(value, dict):
+        for key in ("error", "exception"):
             if value.get(key) not in (None, "", False, [], {}):
                 return True
-        return any(_error_signal(item) for key, item in value.items() if key not in {"is_error", "isError"})
+        return any(error_signal(value[k]) for k in ("result", "output", "text", "content", "stderr") if k in value)
     if isinstance(value, list):
-        return any(_error_signal(item) for item in value)
+        return any(error_signal(item) for item in value)
     if isinstance(value, str):
-        return bool(re.search(r"\b(error|failed|failure|exception|traceback)\b", value.lower()))
+        return bool(re.search(
+            r"(?im)^\s*(?:error\b|failed\b|failure\b|exception\b|script failed\b|traceback \(most recent|fatal:)"
+            r"|\b[1-9]\d* (?:failed|errors?)\b", value
+        ))
     return False
 
 
 def _path_from(value: Any) -> str:
+    if isinstance(value, list):
+        return next((path for item in value if (path := _path_from(item))), "")
     if isinstance(value, dict):
         for key in ("path", "file_path", "filePath", "filename", "file", "target", "relative_path", "cwd"):
             if value.get(key):
@@ -348,8 +372,8 @@ def normalize_codex(raw: dict[str, Any], index: int, session_id: str = "session"
             call_id = str(_first(payload, "call_id", "callId", default=""))
             name = str(context.get("codex_calls", {}).get(call_id, item_type.replace("_output", "")))
             output = _first(payload, "output", "result", default="")
-            status = "error" if isinstance(output, dict) and (output.get("error") or output.get("is_error")) else "ok"
-            return [Event(base, sid, ts, "tool_result", name, name, status, _path_from(output), 0, 0, 0, "", output, call_id, "codex", {**meta, "record_role": item_type})]
+            status = _status(payload.get("status")) or ("error" if error_signal(output) else "ok")
+            return [Event(base, sid, ts, "tool_result", name, name, status, output=output, parent_id=call_id, source="codex", metadata={**meta, "record_role": item_type})]
         if item_type in {"message", "reasoning"}:
             role = str(payload.get("role", "assistant"))
             blocks = _codex_message_blocks(payload.get("content", payload.get("summary", "")))
@@ -487,7 +511,7 @@ def normalize_cursor(raw: dict[str, Any], index: int, session_id: str = "session
             call_id = str(_first(block, "tool_use_id", "toolUseId", "call_id", "callId", default=""))
             name = str(context.get("cursor_calls", {}).get(call_id, "tool result"))
             result = _first(block, "content", "output", "result", default="")
-            error = bool(block.get("is_error") or block.get("isError") or _error_signal(result))
+            error = bool(block.get("is_error") or block.get("isError") or error_signal(result))
             events.append(Event(f"{base}-{offset}", sid, ts, "tool_result", name, name, "error" if error else "ok", _path_from(result), _number(block.get("duration_ms", block.get("duration", 0))), 0, 0, block, result, call_id, "cursor", {**meta, "block_type": block_type}))
         else:
             text = _strip_cursor_query(_content_text(block.get("text", block.get("content", ""))))
@@ -535,7 +559,7 @@ def normalize_cline(raw: dict[str, Any], index: int, session_id: str = "session"
         payload = parsed
         call_id = str(_first(raw, "call_id", "callId", "tool_use_id", default=""))
         name = str(context.get("cline_calls", {}).get(call_id, "tool result"))
-        error = _error_signal(payload) or bool(raw.get("is_error") or raw.get("isError"))
+        error = error_signal(payload) or bool(raw.get("is_error") or raw.get("isError"))
         return [Event(base, sid, ts, "tool_result", name, name, "error" if error else "ok", _path_from(payload), _number(_first(raw, "duration_ms", "duration", default=0)), input=raw, output=payload, parent_id=call_id, source="cline", metadata=meta)]
     if ask in {"api_req_failed", "error"} or say in {"api_req_failed", "error"} or raw.get("error"):
         return [Event(base, sid, ts, "error", "Cline error", "error", input=text, output=raw.get("error", text), source="cline", metadata=meta)]
@@ -568,7 +592,7 @@ def normalize_opencode(raw: dict[str, Any], index: int, session_id: str = "sessi
         payload = _first(raw, "input", "arguments", "args", "parameters", default={})
         name = str(_first(raw, "tool", "name", "tool_name", default="tool"))
         status = _status(raw.get("status"))
-        if status == "error" or _error_signal(raw.get("output")):
+        if status == "error" or (not status and error_signal(raw.get("output"))):
             status = "error"
         return [Event(base, sid, ts, _tool_kind(name, payload), name, name, status, _path_from(payload), _number(_first(raw, "duration", "duration_ms", default=0)), _number(raw.get("tokens_in")), _number(raw.get("tokens_out")), payload, raw.get("output", ""), str(raw.get("call_id", "")), "opencode", metadata=meta)]
     if kind in {"subtask", "agent-switch"}:
@@ -602,13 +626,13 @@ def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_
         data = dict(raw)
         data.setdefault("id", f"e{index:05d}")
         data.setdefault("session_id", session_id)
-        data["ts"] = _iso(data.get("ts"))
+        data["ts"] = _first(raw, "ts", "timestamp", "created_at", "time")
         data.setdefault("source", source)
         return [Event(
             id=str(data.get("id", f"e{index:05d}")), session_id=str(data.get("session_id", session_id)), ts=_iso(data.get("ts")),
             kind=str(data.get("kind", "unknown")), name=str(data.get("name", "")), tool=str(data.get("tool", "")),
-            status=str(data.get("status", "")), path=str(data.get("path", "")), duration_ms=int(data.get("duration_ms", 0) or 0),
-            tokens_in=int(data.get("tokens_in", 0) or 0), tokens_out=int(data.get("tokens_out", 0) or 0),
+            status=str(data.get("status", "")), path=str(data.get("path", "")), duration_ms=_number(data.get("duration_ms")),
+            tokens_in=_number(data.get("tokens_in")), tokens_out=_number(data.get("tokens_out")),
             input=data.get("input", ""), output=data.get("output", ""), parent_id=str(data.get("parent_id", "")),
             source=str(data.get("source", source)), metadata=data.get("metadata", {}) or {}
         )]
@@ -625,9 +649,9 @@ def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_
     payload = _first(raw, "input", "arguments", "args", "parameters", "content", "message", "data", default="")
     output = _first(raw, "output", "result", "response", "text", default="")
     status = str(_first(raw, "status", "state", default=""))
-    duration = int(_first(raw, "duration_ms", "duration", "latency_ms", default=0) or 0)
-    tin = int(_first(raw, "tokens_in", "input_tokens", default=0) or 0)
-    tout = int(_first(raw, "tokens_out", "output_tokens", default=0) or 0)
+    duration = _number(_first(raw, "duration_ms", "duration", "latency_ms"))
+    tin = _number(_first(raw, "tokens_in", "input_tokens"))
+    tout = _number(_first(raw, "tokens_out", "output_tokens"))
 
     message = raw.get("message") if isinstance(raw.get("message"), dict) else {}
     content = message.get("content", raw.get("content"))
@@ -648,7 +672,7 @@ def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_
         return events or [Event(f"e{index:05d}", sid, ts, "assistant", "Assistant", output=_text(output or content), source=source)]
     if typ in {"tool_result", "tool_response", "function_call_output"}:
         name = tool or "tool result"
-        return [Event(f"e{index:05d}", sid, ts, "tool_result", name, name, status or "ok", _path_from(payload), duration, tin, tout, payload, output, source=source)]
+        return [Event(f"e{index:05d}", sid, ts, "tool_result", name, name, status or ("error" if error_signal(output) else "ok"), _path_from(payload), duration, tin, tout, payload, output, source=source)]
     if typ in {"function_call", "tool_call", "command_execution", "shell_command", "file_change", "tool"} or tool:
         name = tool or str(_first(raw, "operation", "action", default=typ or "tool"))
         kind = _tool_kind(name, payload)
@@ -656,7 +680,7 @@ def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_
             kind = "file_write"
         return [Event(f"e{index:05d}", sid, ts, kind, name, name, status or ("error" if raw.get("error") else ""), _path_from(payload) or _path_from(raw), duration, tin, tout, payload, output or raw.get("error", ""), source=source)]
     if typ in {"error", "exception", "failed"} or raw.get("error"):
-        return [Event(f"e{index:05d}", sid, ts, "error", "Error", status or "error", input=payload, output=output or raw.get("error", ""), source=source)]
+        return [Event(f"e{index:05d}", sid, ts, "error", "Error", status=status or "error", input=payload, output=output or raw.get("error", ""), source=source)]
     text = _text(_first(raw, "text", "content", "message", "body", default=""))
     kind = "prompt" if typ in {"input", "request"} else "unknown"
     return [Event(f"e{index:05d}", sid, ts, kind, typ or "Event", status=status, input=text, output=_text(output), source=source)]
@@ -681,6 +705,12 @@ def _infer_source(path: Path) -> str:
 
 def load_events(path: str | Path, source: str = "auto") -> list[Event]:
     path = Path(path)
+    with path.open("r", encoding="utf-8-sig") as stream:
+        return read_events(stream, path, source)
+
+
+def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]:
+    """Read an open stream. The path is only a hint for the adapter and session."""
     inferred = source if source != "auto" else _infer_source(path)
     fallback_session = _antigravity_session_id(path, path.stem) if inferred == "antigravity" else path.stem
     events: list[Event] = []
@@ -694,7 +724,8 @@ def load_events(path: str | Path, source: str = "auto") -> list[Event]:
             if current:
                 rows.append({"role": current_role or "assistant", "message": {"role": current_role or "assistant", "content": "\n".join(current)}})
                 current = []
-        for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        for line in stream:
+            line = line.rstrip('\r\n')
             marker = re.match(r"^\s*(user|assistant|system)\s*:\s*(.*)$", line, re.IGNORECASE)
             if marker:
                 flush(); current_role = marker.group(1).lower(); current = [marker.group(2)]
@@ -704,32 +735,30 @@ def load_events(path: str | Path, source: str = "auto") -> list[Event]:
         for i, raw in enumerate(rows):
             events.extend(normalize_cursor(raw, i, fallback_session, context))
         return events
-    if path.suffix.lower() == ".json" or path.name.lower() in {"ui_messages.json", "api_conversation_history.json"}:
-        try:
-            parsed = json.loads(path.read_text(encoding="utf-8-sig"))
-            records = parsed if isinstance(parsed, list) else [parsed]
-        except (OSError, json.JSONDecodeError):
-            records = []
-        for i, raw in enumerate(records):
-            if not isinstance(raw, dict):
-                continue
-            raw_session = str(raw.get("session_id", raw.get("sessionId", raw.get("taskId", context.get("session_id", fallback_session)))))
-            events.extend(normalize(raw, i, inferred, raw_session, context))
-        return events
-    with path.open("r", encoding="utf-8-sig") as fh:
-        for i, line in enumerate(fh):
-            line = line.strip()
-            if not line:
+
+    def records():
+        if path.suffix.lower() == ".json":
+            try:
+                value = json.load(stream)
+            except json.JSONDecodeError as exc:
+                yield 0, exc.doc
+                return
+            yield from enumerate(value if isinstance(value, list) else [value])
+            return
+        for i, line in enumerate(stream):
+            if not line.strip():
                 continue
             try:
-                raw = json.loads(line)
+                yield i, json.loads(line)
             except json.JSONDecodeError:
-                events.append(Event(f"e{i:05d}", fallback_session, datetime.now(timezone.utc).isoformat(), "unknown", "Unparsed line", output=line, source=inferred))
-                continue
-            if not isinstance(raw, dict):
-                continue
-            raw_session = str(raw.get("session_id", raw.get("sessionId", raw.get("conversation_id", context.get("session_id", fallback_session)))))
-            events.extend(normalize(raw, i, inferred, raw_session, context))
+                yield i, line.strip()
+
+    for i, raw in records():
+        if not isinstance(raw, dict):
+            events.append(Event(f"e{i:05d}", fallback_session, "", "unknown", "Unparsed line", output=raw, source=inferred))
+            continue
+        raw_session = str(_first(raw, "session_id", "sessionId", "taskId", "conversation_id", default=context.get("session_id", fallback_session)))
+        events.extend(normalize(raw, i, inferred, raw_session, context))
     return events
 
 

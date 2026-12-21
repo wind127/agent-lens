@@ -96,8 +96,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     path = Path(args.file) if args.file else (candidate.path if candidate else _root() / 'examples' / 'demo.jsonl')
     if candidate:
         print(f'Auto-discovered {candidate.harness} trace: {candidate.path}')
-    url = serve(path, args.project or Path.cwd(), args.port, open_browser=not args.no_open, source=args.source)
-    print(f"Agent Lens running at {url}")
+    serve(path, args.project or Path.cwd(), args.port, open_browser=not args.no_open, source=args.source)
     return 0
 
 

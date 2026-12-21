@@ -14,7 +14,7 @@ def _timestamp_ms(value: str) -> int | None:
     try:
         parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
         return int(parsed.timestamp() * 1000)
-    except (TypeError, ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError, OSError):
         return None
 
 

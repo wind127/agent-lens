@@ -2,11 +2,11 @@
 
 [English](README.md) · **简体中文**
 
-> **Coding agent 的任务指挥台。** 把 Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode 的运行过程整理成可检查、可回放、可比较的证据链。
+> **Agent 读了哪些文件，改了什么，跑了哪些命令？** 在本机回放一次会话，直接定位失败的命令和反复读取的文件。
 
 [![本地优先](https://img.shields.io/badge/privacy-local--first-c9f56d?style=flat-square&labelColor=11151a&color=c9f56d)](#隐私) [![Python](https://img.shields.io/badge/python-3.10%2B-76e6d0?style=flat-square&labelColor=11151a)](LICENSE) [![MIT](https://img.shields.io/badge/license-MIT-8d9794?style=flat-square&labelColor=11151a)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
-<p align="center"><img src="docs/demo.svg" alt="Agent Lens dashboard preview" width="100%"></p>
+<p align="center"><img src="docs/dashboard.zh-CN.png" alt="Agent Lens 显示鉴权测试失败、再次读取 src/auth.py、修改文件和复测通过的过程" width="100%"></p>
 
 <p align="center">
   <a href="#一分钟启动">一分钟启动</a> ·
@@ -15,9 +15,7 @@
   <a href="#隐私">隐私</a>
 </p>
 
-Agent Lens 是面向 coding agent 的本地优先可视化调试与评测工具。它帮助你回答一个实际问题：**Agent 的结论有哪些证据支持？**
-
-它读取本地 trace，统一不同 harness 的事件格式，并把文件、工具、命令、失败、重试和规则负担放进可回放的视图。Prompt、源代码和工具输出都留在本机。
+Agent Lens 帮助开发者复核 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode** 的执行过程。维护 `AGENTS.md` 时，可以对比精简规则前后的两次运行，看看重复操作有没有减少。提示词、代码和工具输出都留在本机。
 
 ## 一分钟启动
 
@@ -30,6 +28,8 @@ python -m agent_lens serve
 ```
 
 打开终端打印的本地 URL。Agent Lens 会先检查常见的本地会话目录。找不到 trace 时，它会自动打开内置示例，让第一屏马上可用。
+
+点击右上角的 **简体中文** 切换语言。用 **打开日志** 或直接拖入 UTF-8 编码的 JSONL、NDJSON、JSON 或 Cursor TXT 文件。64 MiB 以内的文件由本地服务在内存中解析，只影响当前标签页。更大的文件请用 `--file` 打开。`AGENTS.md` 视图始终对应启动时指定的项目。
 
 ### 交给 coding agent 执行
 
@@ -47,14 +47,17 @@ python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
 
 ## 你可以复核什么
 
+运行 `python -m agent_lens serve --file examples/demo.jsonl --project examples/project` 即可重现上图。点击 **第 4 秒** 的红色标记查看测试失败原因，再点 `src/auth.py` 查看两次读取和一次修改，最后检查 **第 8 秒** 的复测结果。
+
 | 视图 | 复核问题 | 输出内容 |
 | --- | --- | --- |
-| **Timeline** | 运行按什么顺序发生？ | 统一后的事件、工具、路径、状态和时间 |
-| **Flow** | 意图怎样变成了结果？ | 覆盖上下文、执行、影响和反馈的证据图 |
-| **AGENTS.md audit** | 项目规则是否越来越嘈杂？ | 文件大小、行数、结构和聚焦分数 |
-| **Run health** | 哪些地方浪费了时间？ | 失败、重复读取、重试和工具排行 |
-| **Recommendations** | 下一步该改什么？ | 绑定实际证据的改进建议 |
-| **Eval harness** | 解析器或分析器是否回归？ | 可重复的 JSON 冒烟用例 |
+| **执行轨迹** | 从哪一步开始出错？ | 点击彩色标记查看单个步骤或相邻的一组操作，拖动进度条回放。 |
+| **时间线** | 命令返回了什么？ | 搜索步骤，展开成对的输入和输出，切到「系统记录」查看会话配置。 |
+| **文件** | 哪些文件被反复读取？ | 点击路径，按顺序查看读取、写入和其他提及该路径的步骤。 |
+| **流程** | 从用户请求到修改代码经历了什么？ | 沿箭头查看操作顺序，点击节点打开详情。 |
+| **AGENTS.md** | 哪些规则文件需要精简？ | 对照行数、大小、结构和聚焦评分。 |
+| **运行健康度** | 哪些步骤值得优先复查？ | 直接定位失败和重复读取，或按工具和路径筛选。 |
+| **评测** | 解析器或分析器有没有引入回归？ | 可重复运行的 JSON 测试用例。 |
 
 ## 支持的 harness
 
@@ -102,7 +105,9 @@ python -m agent_lens report after.jsonl --output review.html \
 python -m agent_lens eval
 ```
 
-内置分析器根据成功比例、错误记录、重复读取、疑似重试循环、`AGENTS.md` 和验证步骤等可观察信号给出 0 到 100 的复核分数。它是评审辅助，不代表模型智能程度。
+运行评分范围为 0 到 100 分，基础分是全部记录中未出现失败信号的百分比，分母包含系统记录。同一文件每多读一次扣 2.5 分，最多扣 22 分。同一工具从第三次调用起，每次扣 1.5 分，最多扣 18 分。回放时，评分始终按整份日志计算，时间线随进度更新。
+
+分数帮助你决定先查哪里。例如，修改代码后重新运行测试通常很有必要。`AGENTS.md` 聚焦评分和验证建议单独展示，不计入运行评分。
 
 ## 隐私
 
