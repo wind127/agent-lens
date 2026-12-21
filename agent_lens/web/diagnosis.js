@@ -419,7 +419,7 @@ const Diagnosis = (() => {
     }
     const list = el('div');
     list.id = 'audit-list';
-    container.replaceChildren(overview(report), controls(report), list);
+    container.replaceChildren(overview(report), controls(report), projectReview(), list);
     renderList(report);
   }
 

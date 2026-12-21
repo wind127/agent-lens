@@ -36,6 +36,8 @@ function evidenceLink(i, title) {
 
 function projectBinding(container) {
   const project = summary.project_option;
+  if (summary.trace.session_root) container.append(el('p','muted',
+    dual('Session directory · path comparison only · ','会话工作目录 · 仅用于路径比对 · ')+summary.trace.session_root));
   container.append(el('p', 'muted', summary.project_bound ?
     dual('Bound rules · current disk snapshot, not historical · ','已绑定规则 · 当前磁盘快照，历史版本未知 · ') + project :
     dual('Unbound. Trace paths never load local rules.','未关联项目。日志中的路径不会触发本机规则读取。')));
@@ -138,4 +140,75 @@ function evidenceView() {
   for(const r of s.usage_rows) row(tokens,evidenceLink(r.index),r.role,
     [r.missing.includes('input_tokens')?'—':r.input,r.missing.includes('output_tokens')?'—':r.output,r.read??'—',r.write??'—'].join(' / '));
   tokens.prepend(el('p','muted',[t('input'),t('output'),t('cacheRead'),t('cacheWrite')].join(' / ')));
+}
+
+function projectReview() {
+  const panel=el('details','ledger-group');
+  panel.id='project-review';
+  panel.append(el('summary','',dual('Project · compare sessions','项目分析 · 对比多次会话')));
+  if (!summary.project_option) {
+    panel.append(el('p','muted',dual('Select a trusted root at startup with --project.','启动时用 --project 指定可信项目。')));
+    return panel;
+  }
+  panel.append(el('p','muted',dual('Choose at least two runs of this project. Optional follow-ups pair in listed order. Use matching tasks and checks. ',
+    '选择本项目至少两条会话。可选的优化后会话按列表顺序一一配对，请确保任务与验证条件一致。')+summary.project_option));
+  const inputs = {};
+  for (const stage of ['before','after']) {
+    const field=el('label','ledger-row',stage==='before'?dual('Baseline','优化前'):dual('Follow-ups','优化后'));
+    const input=inputs[stage]=el('input');
+    input.type='file'; input.multiple=true; input.accept='.jsonl,.json,.txt,.ndjson'; input.id='series-'+stage;
+    const filenames=el('small','muted');
+    input.onchange=()=>{filenames.textContent=Array.from(input.files,f=>f.name).join(' · ');out.replaceChildren();};
+    field.append(input,filenames);
+    panel.append(field);
+  }
+  const out=el('div','series-output');
+  const run=button('link',async()=>{
+    run.disabled=true;
+    out.replaceChildren();
+    try {
+      const payload={};
+      for (const [stage,input] of Object.entries(inputs)) {
+        payload[stage]=await Promise.all(Array.from(input.files,async f=>({name:f.name,body:await f.text()})));
+      }
+      const post=async (path,data)=>{
+        const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+        if(!response.ok) throw new Error();
+        return response.json();
+      };
+      const {groups,evaluation:v,ai}=await post('cohort',payload);
+      const metrics={sessions:dual('Sessions','会话'),calls:t('calls'),same_text:reasonText('same_text'),
+        retries:dual('Failed retries','连续重试失败'),failures:t('failures'),verified:dual('Passing checks','通过的验证')};
+      for (const [k,label] of Object.entries(metrics)) {
+        out.append(el('div','ledger-row',label+' · '+v.before[k]+(v.after?' → '+v.after[k]:'') ));
+      }
+      if(v.after) out.append(el('b','',dual('Matched checks','验证一致的配对')+' '+v.matched_checks+'/'+v.pairs.length+
+        (v.comparable?dual(' · descriptive only',' · 仅作描述性对比'):dual(' · not comparable',' · 不具备可比性'))));
+      if (!groups.length) out.append(el('p','muted',dual('No recurring signal in this sample.','样本中未发现跨会话重复信号。')));
+      for (const g of groups) {
+        out.append(el('h3','',g.id+' · '+g.target+' · '+g.evidence.length+(v.after?' → '+g.after_sessions:'')),
+          el('p','','AGENTS.md · '+g.rule[lang]),el('small','muted',g.evidence.map(r=>'S'+r.session+' #'+r.indices.join(', #')).join(' · ')));
+      }
+      if(groups.length) {
+        const note=el('p','muted',dual('Only counts and anonymous signal IDs go to the local model. ','本地模型仅接收统计和匿名信号。')+ai.endpoint);
+        const ask=button('link',async()=>{
+          ask.disabled=true;
+          try {
+            const data={ticket:ai.ticket,lang};
+            const model=ai.model || (await post('ai/models',data)).models[0];
+            const result=await post('ai/review',{...data,model});
+            const a=result.advice[0];
+            note.textContent=[result.model,a.id,a.reason,a.change,a.verify].join(' · ');
+          } catch {note.textContent=dual('Local model unavailable. Evidence retained.','本地模型分析未完成，已保留统计证据。');}
+          finally {ask.disabled=false;}
+        },dual('Ask local AI to prioritize','用本地 AI 选出优先改动'));
+        out.append(note,ask);
+      }
+    } catch {out.textContent=dual('Check session identities, matching group sizes and the 64 MiB limit.',
+      '请核对会话是否重复、前后组数量是否一致、总请求是否超过 64 MiB。');}
+    finally {run.disabled=false;}
+  },dual('Analyze selected sessions','分析所选会话'));
+  run.id='series-run';
+  panel.append(run,out);
+  return panel;
 }

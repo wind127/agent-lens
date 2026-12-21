@@ -25,8 +25,10 @@ def _packet(report):
     for finding in report['findings']:
         facts.append({'id': finding['id'], 'signal': finding['code'], 'count': finding['count'],
                       'steps': [i + 1 for i in finding['indices']], 'rules': finding['rule_ids']})
+        if 'sessions' in finding:
+            facts[-1]['sessions'] = finding['sessions']
     steps = report['chain']
-    return {'metrics': report['metrics'], 'project_status': report['project_status'],
+    return {**({'cohort':report['cohort']} if 'cohort' in report else {}), 'metrics': report['metrics'], 'project_status': report['project_status'],
             'session_status': report['session_status'], 'partial_scan': report['partial'],
             'signals': facts, 'other_signals': report['omitted'],
             'sampled': len(steps) < report['metrics']['calls'], 'steps': steps}
@@ -85,6 +87,9 @@ def prompt(packet, lang='en', *, structured=False, selecting=False):
         '# denotes a record and S a session. Within a session, equal C numbers identify equal requests and F numbers identify files. '
         'R identifies a rule file and line.'
     )
+    if 'cohort' in packet:
+        start = ('为同一项目的多个会话提出一条具体 AGENTS.md 规则。信号统计受影响会话数。比较配对验证结果，不能推断因果。'
+                 if zh else 'Propose one precise AGENTS.md rule for this project. Signals count affected sessions. Compare matched checks without inferring causality.')
     meta = {k: v for k, v in packet.items() if k not in ('signals', 'steps', 'excerpts')}
     lines = [start, json.dumps(meta, separators=(',', ':'))]
     if packet['steps']:
@@ -92,6 +97,16 @@ def prompt(packet, lang='en', *, structured=False, selecting=False):
         lines.extend(_step(step) for step in packet['steps'])
     for fact in packet['signals']:
         refs = [f'#{i}' for i in fact['steps']] + fact['rules']
+        if 'sessions' in fact:
+            lines.append(f"{fact['id']} {fact['signal']} · sessions {fact['sessions']}")
+            example = {
+                'failed_retry': ('相同命令失败后原样重试仍然失败。建议规则为先分析退出码并修正失败条件，再允许重试一次。复验时比较失败重试次数和测试通过情况。',
+                                 'An unchanged command failed again. Inspect the exit code and change the failing condition before one retry. Compare failed retries and passing tests.'),
+                'redundant_read': ('同一请求返回相同文本，中间没有修改记录。建议优先复用已读取的片段，修改后允许复核。对比相同文本复读次数及测试通过情况。',
+                                   'Equal reads returned identical text without a recorded edit. Reuse known ranges but allow post-edit checks. Compare equal returns and passing tests.'),
+            }
+            lines.append(example[fact['signal']][0 if zh else 1])
+            continue
         text = wording(fact['signal'], fact['count'])[lang]
         lines.append(f"\n{fact['id']} {' '.join(refs)} · {text['title']}\n{text['observation']}")
         if not selecting:
