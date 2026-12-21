@@ -1,0 +1,7 @@
+{"timestamp":"2026-12-21T04:00:00Z","type":"session_meta","payload":{"id":"codex-real-1","cwd":"/workspace/demo","cli_version":"0.1.0"}}
+{"timestamp":"2026-12-21T04:00:01Z","type":"event_msg","payload":{"type":"user_message","message":"Fix the auth test and keep the patch small."}}
+{"timestamp":"2026-12-21T04:00:02Z","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"cat src/auth.py\"}","call_id":"call-read"}}
+{"timestamp":"2026-12-21T04:00:03Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call-read","output":"return token"}}
+{"timestamp":"2026-12-21T04:00:04Z","type":"event_msg","payload":{"type":"patch_apply_end","call_id":"call-edit","success":true,"changes":[{"path":"src/auth.py"}],"stdout":"Applied patch"}}
+{"timestamp":"2026-12-21T04:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":120,"output_tokens":30}}}}
+{"timestamp":"2026-12-21T04:00:06Z","type":"event_msg","payload":{"type":"task_complete","duration_ms":6000,"last_agent_message":"Auth test fixed."}}

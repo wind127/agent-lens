@@ -51,12 +51,28 @@ def _event_text(e: Event) -> str:
     return ' '.join(pieces).lower()
 
 
+def _failure_signal(value: Any) -> bool:
+    if isinstance(value, dict):
+        if value.get('is_error') is True or value.get('isError') is True:
+            return True
+        for key in ('error', 'exception', 'stderr'):
+            candidate = value.get(key)
+            if candidate not in (None, '', False, [], {}):
+                return True
+        return any(_failure_signal(item) for key, item in value.items() if key not in {'is_error', 'isError'})
+    if isinstance(value, list):
+        return any(_failure_signal(item) for item in value)
+    if isinstance(value, str):
+        return bool(re.search(r'\b(error|failed|failure|exception|traceback)\b', value.lower()))
+    return False
+
+
 def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> dict[str, Any]:
     events = list(events)
     tools = Counter(e.tool or e.name for e in events if e.kind in {'tool_call','file_read','file_write','shell','subagent'} and (e.tool or e.name))
     files = Counter(e.path for e in events if e.path)
     kinds = Counter(e.kind for e in events)
-    failures = [e for e in events if e.kind == 'error' or str(e.status).lower() in {'error','failed','failure'} or 'error' in _event_text(e)]
+    failures = [e for e in events if e.kind == 'error' or str(e.status).lower() in {'error','failed','failure'} or _failure_signal(e.input) or _failure_signal(e.output)]
     reads = [e for e in events if e.kind == 'file_read']
     writes = [e for e in events if e.kind == 'file_write']
     shells = [e for e in events if e.kind == 'shell']
@@ -105,7 +121,28 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
     delta = {k: after.get(k, 0) - before.get(k, 0) for k in keys}
     delta['score_delta'] = delta['rationality_score']
     delta['fewer_events'] = delta['events'] < 0
-    return {'before': before, 'after': after, 'delta': delta}
+    before_agents = _agents_rollup(before)
+    after_agents = _agents_rollup(after)
+    agent_delta = {key: after_agents[key] - before_agents[key] for key in ('files', 'bytes', 'lines', 'headings', 'bullets', 'focus_score')}
+    delta['agents_md'] = agent_delta
+    return {
+        'before': before,
+        'after': after,
+        'delta': delta,
+        'agents_md': {'before': before_agents, 'after': after_agents, 'delta': agent_delta},
+    }
+
+
+def _agents_rollup(summary: dict[str, Any]) -> dict[str, Any]:
+    entries = summary.get('agents_md') or []
+    return {
+        'files': len(entries),
+        'bytes': sum(int(item.get('bytes', 0) or 0) for item in entries),
+        'lines': sum(int(item.get('lines', 0) or 0) for item in entries),
+        'headings': sum(int(item.get('headings', 0) or 0) for item in entries),
+        'bullets': sum(int(item.get('bullets', 0) or 0) for item in entries),
+        'focus_score': round(sum(float(item.get('score', 0) or 0) for item in entries) / len(entries), 2) if entries else 0,
+    }
 
 
 def write_report(summary: dict[str, Any], path: str | Path) -> None:

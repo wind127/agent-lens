@@ -1,0 +1,7 @@
+{"type":"user","session_id":"revision-demo","message":{"role":"user","content":"Fix the auth test."}}
+{"type":"assistant","session_id":"revision-demo","message":{"role":"assistant","content":[{"type":"tool_use","id":"read-1","name":"Read","input":{"file_path":"src/auth.py"}}]}}
+{"type":"user","session_id":"revision-demo","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"read-1","content":"auth code"}]}}
+{"type":"assistant","session_id":"revision-demo","message":{"role":"assistant","content":[{"type":"tool_use","id":"read-2","name":"Read","input":{"file_path":"src/auth.py"}}]}}
+{"type":"user","session_id":"revision-demo","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"read-2","content":"auth code"}]}}
+{"type":"assistant","session_id":"revision-demo","message":{"role":"assistant","content":[{"type":"tool_use","id":"bash-1","name":"Bash","input":{"command":"pytest -q"}}]}}
+{"type":"user","session_id":"revision-demo","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"bash-1","content":"1 failed","is_error":true}]}}

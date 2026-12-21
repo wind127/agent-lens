@@ -6,9 +6,10 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from .analyze import analyze
+from .analyze import analyze, compare
 from .schema import dump_events, load_events
 from .discover import discover, latest
+from .replay import replay_json, replay_terminal
 
 
 def _root() -> Path:
@@ -39,6 +40,34 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0 if result['passed'] else 1
 
 
+def cmd_compare(args: argparse.Namespace) -> int:
+    before_events = load_events(args.before, args.before_source)
+    after_events = load_events(args.after, args.after_source)
+    before_summary = analyze(before_events, args.before_project or args.project)
+    after_summary = analyze(after_events, args.after_project or args.project)
+    result = compare(before_summary, after_summary)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        delta = result['delta']
+        agents = result['agents_md']['delta']
+        print(f"Agent Lens · before {before_summary['rationality_score']}/100 → after {after_summary['rationality_score']}/100 ({delta['score_delta']:+d})")
+        print(f"Events: {before_summary['events']} → {after_summary['events']} · failures: {before_summary['failures']} → {after_summary['failures']} · tokens: {before_summary['tokens']} → {after_summary['tokens']}")
+        print(f"AGENTS.md: {agents['lines']:+d} lines · {agents['bytes']:+d} bytes · focus {agents['focus_score']:+.2f}")
+        for rec in after_summary['recommendations']:
+            print(f"- [{rec['severity']}] {rec['title']}: {rec['detail']}")
+    return 0
+
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    events = load_events(args.file, args.source)
+    if args.json:
+        print(replay_json(events))
+    else:
+        replay_terminal(events, speed=args.speed, max_gap=args.max_gap)
+    return 0
+
+
 def cmd_discover(args: argparse.Namespace) -> int:
     rows = [{'path': str(x.path), 'harness': x.harness, 'size': x.size, 'mtime': x.mtime} for x in discover(args.home, args.limit)]
     print(json.dumps(rows, ensure_ascii=False, indent=2))
@@ -51,7 +80,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     path = Path(args.file) if args.file else (candidate.path if candidate else _root() / 'examples' / 'demo.jsonl')
     if candidate:
         print(f'Auto-discovered {candidate.harness} trace: {candidate.path}')
-    url = serve(path, args.project or Path.cwd(), args.port, open_browser=not args.no_open)
+    url = serve(path, args.project or Path.cwd(), args.port, open_browser=not args.no_open, source=args.source)
     print(f"Agent Lens running at {url}")
     return 0
 
@@ -64,9 +93,26 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser('discover', help='find local agent JSONL traces')
     p.add_argument('--home'); p.add_argument('--limit', type=int, default=40); p.set_defaults(func=cmd_discover)
     p = sub.add_parser('serve', help='open the local visual dashboard')
-    p.add_argument('--file'); p.add_argument('--project'); p.add_argument('--port', type=int, default=8765); p.add_argument('--no-open', action='store_true'); p.set_defaults(func=cmd_serve)
+    p.add_argument('--file'); p.add_argument('--project'); p.add_argument('--source', default='auto'); p.add_argument('--port', type=int, default=8765); p.add_argument('--no-open', action='store_true'); p.set_defaults(func=cmd_serve)
     p = sub.add_parser('eval', help='run the built-in quality checks')
     p.add_argument('--cases', default=str(_root() / 'evals' / 'cases.json')); p.set_defaults(func=cmd_eval)
+    p = sub.add_parser('compare', help='compare two runs and their AGENTS.md revisions')
+    p.add_argument('before', help='before JSONL trace')
+    p.add_argument('after', help='after JSONL trace')
+    p.add_argument('--project', help='shared project root containing AGENTS.md')
+    p.add_argument('--before-project', help='project root or AGENTS.md used for the before run')
+    p.add_argument('--after-project', help='project root or AGENTS.md used for the after run')
+    p.add_argument('--before-source', default='auto')
+    p.add_argument('--after-source', default='auto')
+    p.add_argument('--json', action='store_true')
+    p.set_defaults(func=cmd_compare)
+    p = sub.add_parser('replay', help='replay a real JSONL trace with timestamp-aware pacing')
+    p.add_argument('file')
+    p.add_argument('--source', default='auto')
+    p.add_argument('--speed', type=float, default=10.0, help='playback multiplier, use 0 for no waiting')
+    p.add_argument('--max-gap', type=float, default=5.0, help='maximum wait between events in seconds')
+    p.add_argument('--json', action='store_true', help='print replay timing metadata as JSON')
+    p.set_defaults(func=cmd_replay)
     p = sub.add_parser('sample', help='print the sample trace path'); p.set_defaults(func=lambda _: (print(_root() / 'examples' / 'demo.jsonl') or 0))
     args = parser.parse_args(argv)
     try:

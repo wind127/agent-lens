@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 · 2026-12-21
+
+- Added dedicated Codex rollout and Claude Code transcript adapters with tool-call pairing, duration metadata and token de-duplication.
+- Added timestamp-aware replay in the CLI and local dashboard, including play, pause, step, reset and speed controls.
+- Added `agent-lens compare` for before/after run evaluation and AGENTS.md size, structure and focus deltas.
+- Added redacted real-format fixtures and a deterministic AGENTS.md revision evaluation case.
+
 ## 0.2.0 · 2026-12-21
 
 - Added a dedicated Antigravity transcript adapter for `USER_INPUT`, `PLANNER_RESPONSE`, file actions, command actions, sub-agent reports and error steps.
