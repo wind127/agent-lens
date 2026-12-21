@@ -12,7 +12,10 @@ class CompareTests(unittest.TestCase):
         before = analyze(load_events(ROOT / 'examples/revisions/before.jsonl'), ROOT / 'examples/revisions/before-project')
         after = analyze(load_events(ROOT / 'examples/revisions/after.jsonl'), ROOT / 'examples/revisions/after-project')
         result = compare(before, after)
-        self.assertEqual(result['delta']['score_delta'], 17)
+        # One resolved tool failure removed. An equal read is not a proven waste.
+        self.assertEqual(before['score_parts']['incidents'], 1)
+        self.assertEqual(before['score_parts']['retry_cost'], 0)
+        self.assertEqual(result['delta']['score_delta'], 10)
         self.assertEqual(result['delta']['failures'], -1)
         self.assertEqual(result['agents_md']['delta']['lines'], -7)
         self.assertEqual(result['agents_md']['delta']['bytes'], -242)

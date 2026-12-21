@@ -70,13 +70,14 @@ def _operands(name, args, variables):
         yield value
 
 
-def _shell(command, cwd, *, nested=False):
+def _shell(command, cwd, *, nested=False, writes=None):
     if not isinstance(command, str):
         return
     # Do not tokenize scripts piped via here-strings or here-docs as shell commands.
     command = re.split(r"""(?m)^\s*@['"]\s*$|<<-?\s*['"]?\w+""", command, maxsplit=1)[0]
     variables = {}
     words = []
+    redirect = False
     for match in _SHELL.finditer(command + '\n'):
         token = match[0]
         if token.isdigit() and command[match.end():match.end()+1] == '>':
@@ -86,8 +87,14 @@ def _shell(command, cwd, *, nested=False):
         if token not in (';', '|', '&', '\n', '(', ')', '<', '>'):
             if token.startswith(("'", '"')):
                 token = token[1:-1]
+            if redirect and writes is not None:
+                if path := _path(token, cwd):
+                    writes.append(path)
+                redirect = False
+                continue
             words.append(token.replace('\\ ', ' '))
             continue
+        redirect = token == '>'
         if not words:
             continue
         if len(words) >= 3 and words[1] == '=':
@@ -104,7 +111,13 @@ def _shell(command, cwd, *, nested=False):
             cwd = _path(variables.get(args[-1], args[-1]), cwd, directory=True) or cwd
         elif not nested and name in ('sh', 'bash', 'zsh', 'pwsh', 'powershell'):
             if len(args) >= 2 and args[-2].lower() in ('-c', '-lc', '-command'):
-                yield from _shell(args[-1], cwd, nested=True)
+                yield from _shell(args[-1], cwd, nested=True, writes=writes)
+        elif name in ('set-content','add-content','out-file','tee') and writes is not None:
+            flags = [a.lower() for a in args]
+            index = next((flags.index(k)+1 for k in ('-path','-literalpath','-filepath') if k in flags), 0)
+            if index < len(args) and not args[index].startswith('-'):
+                if path := _path(variables.get(args[index], args[index]), cwd):
+                    writes.append(path)
         elif name in _READERS:
             for arg in _operands(name, args, variables):
                 if path := _path(arg, cwd):
@@ -183,7 +196,7 @@ def literal_exec_command(code: str) -> str:
 def _command(payload):
     cmd = payload
     if isinstance(payload, dict):
-        cmd = payload.get('cmd') or payload.get('command') or payload.get('shell_command')
+        cmd = payload.get('CommandLine') or payload.get('cmd') or payload.get('command') or payload.get('shell_command')
     if isinstance(cmd, list) and cmd and all(isinstance(w, str) for w in cmd):
         if len(cmd) >= 3 and cmd[-2].lower() in ('-c', '-lc', '-command'):
             return cmd[-1]
@@ -202,7 +215,7 @@ def _direct(event):
     if isinstance(payload, dict):
         if (name in ('rg', 'grep') or 'search' in name) and not posixpath.splitext(event.path)[1]:
             return []
-        for key in ('paths', 'files', 'file_paths', 'path', 'file_path', 'filePath', 'filename', 'file', 'target', 'relative_path'):
+        for key in ('paths', 'Paths', 'files', 'file_paths', 'Path', 'AbsolutePath', 'TargetFile', 'path', 'file_path', 'filePath', 'filename', 'file', 'relative_path'):
             if payload.get(key):
                 value = payload[key]
                 return value if isinstance(value, list) else [value]
@@ -211,7 +224,7 @@ def _direct(event):
         if payload.get('cwd') == event.path or 'search' in name or name in ('grep', 'rg'):
             return []
     if isinstance(payload, str) and 'patch' in name:
-        return _PATCH.findall(payload) or [event.path]
+        return _PATCH.findall(payload)
     return [event.path]
 
 
@@ -234,8 +247,7 @@ def annotate_file_access(events: Iterable[Event]) -> None:
             continue
         reads = e.metadata['read_paths'] = []
         writes = e.metadata['write_paths'] = []
-        if e.status in ('pending', 'running') or is_failure(e) or (sid, e.parent_id) in failed:
-            continue
+        excluded = e.status in ('pending', 'running','cancelled','canceled') or is_failure(e) or (sid, e.parent_id) in failed
         cwd = directories.get(sid, '')
         if isinstance(e.input, dict):
             directory = e.input.get('workdir') or e.input.get('cwd')
@@ -243,8 +255,16 @@ def annotate_file_access(events: Iterable[Event]) -> None:
         name = (e.tool or e.name).lower()
         if e.kind in ('file_read', 'file_write') or name in ('read_file', 'read', 'view_file', 'write_file', 'write'):
             paths = writes if e.kind == 'file_write' or name in ('write_file', 'write') else reads
-            paths.extend(p for name in _direct(e) if (p := _path(name, cwd)))
+            original = [v for v in _direct(e) if _path(v, cwd)]
+            e.metadata['display_paths'] = original
+            paths.extend(_path(v, cwd) for v in original)
+            if e.source == 'antigravity':
+                e.path = original[0] if original else ''
         elif name in ('exec', 'functions.exec') and isinstance(e.input, str) and ('tools.' in e.input or 'load(' in e.input):
             _javascript(e.input, cwd, stores[sid], reads, writes)
         elif e.kind == 'shell' or isinstance(e.input, dict):
-            reads.extend(_shell(_command(e.input), cwd))
+            reads.extend(_shell(_command(e.input), cwd, writes=writes))
+        e.metadata.update(attempt_reads=list(reads), attempt_writes=list(writes))
+        if excluded:
+            reads.clear()
+            writes.clear()
