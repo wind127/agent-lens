@@ -1,6 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-  <rect width="40" height="40" rx="12" fill="#00796d"/>
-  <path fill="none" stroke="white" stroke-width="3.1" stroke-linecap="round" d="M22.8 9.6A10.4 10.4 0 1 0 28 16.3M26 26l5.4 5.4"/>
-  <path d="M12.8 20h3.3l2.1-5.1L21 23l1.8-3H26" stroke="#9affe1" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
-  <circle cx="27.7" cy="10" r="2.7" fill="#9affe1"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#9892ff"/><stop offset=".43" stop-color="#7158ed"/><stop offset="1" stop-color="#4935b6"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#glass)" d="M33.3 27.8l8 7.9a4 4 0 0 1-5.6 5.6l-7.9-8a17 17 0 1 1 5.5-5.5Z"/>
+  <circle cx="18.9" cy="18.9" r="12.7" fill="#201c61"/>
+  <path fill="#fff" d="M18.8 8c.76 7.7 2.9 10.1 10.5 10.8-7.6.9-9.8 3-10.5 10.7-.9-7.7-3-9.8-10.6-10.7C15.8 18.1 18 15.7 18.8 8Z"/>
+  <path fill="#6cf5df" stroke="#6cf5df" stroke-linejoin="round" d="m32.3 2 1.3 4.1 4.2 1.4-4.2 1.4-1.3 4.1-1.4-4.1-4.2-1.4 4.2-1.4Z"/>
 </svg>

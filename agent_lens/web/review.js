@@ -127,12 +127,13 @@ const Review = (() => {
 
   function fileStats(rows, cursor) {
     const files = new Map();
-    for (const e of rows.slice(0, cursor)) {
-      const paths = access(e);
+    for (let index = 0; index < cursor && index < rows.length; index++) {
+      const paths = access(rows[index]);
       for (const kind of ['reads', 'writes']) {
         for (const path of paths[kind]) {
           if (!files.has(path)) files.set(path, {path, reads: 0, writes: 0, hits: 0});
           const file = files.get(path);
+          file.lastIndex = index;
           file.hits++;
           file[kind]++;
         }
@@ -141,14 +142,66 @@ const Review = (() => {
     return [...files.values()].sort((a, b) => b.hits - a.hits);
   }
 
+  // Keep the clock separate from the monotonic replay offsets. Missing records
+  // may share an offset with a neighbor, but they have no time of their own.
+  function instantOf(value) {
+    if (typeof value !== 'string') return null;
+    const parts = /^(\d{4})-(\d\d)-(\d\d)[T ]\d\d:\d\d/.exec(value);
+    if (!parts) return null;
+    const [, year, month, day] = parts;
+    if (+month < 1 || +month > 12 || +day < 1 || +day > new Date(Date.UTC(+year, +month, 0)).getUTCDate()) return null;
+    const instant = Date.parse(value.replace(' ', 'T'));
+    return Number.isFinite(instant) ? instant : null;
+  }
+
+  const pad = n => String(n).padStart(2, '0');
+  function clockParts(instant, utc, precise = false) {
+    if (instant == null || !Number.isFinite(instant)) return null;
+    const date = new Date(instant);
+    const offset = utc ? 0 : -date.getTimezoneOffset();
+    // Get the offset for this instant, not today's offset. Runs can span DST.
+    const iso = new Date(instant + offset * 60000).toISOString();
+    const zone = utc ? 'UTC' : 'UTC' + (offset < 0 ? '-' : '+') +
+      pad(Math.floor(Math.abs(offset) / 60)) + ':' + pad(Math.abs(offset) % 60);
+    return {date: iso.slice(0, 10), text: iso.slice(11, precise ? 23 : 19), zone};
+  }
+
+  function timeAxis(review, width, utc) {
+    const {start, duration, rows} = review;
+    if (!rows.length) return [];
+    if (start == null) {
+      const steps = Math.min(rows.length - 1, 6, Math.max(1, Math.floor(width / 86)));
+      return Array.from({length: steps + 1}, (_, i) => ({
+        text: '#' + (1 + Math.round((rows.length - 1) * i / (steps || 1))),
+      }));
+    }
+    if (!duration) return [clockParts(start, utc, start % 1000 !== 0)];
+    const precise = duration < 1000;
+    const space = precise ? 140 : 106;
+    let divisions = Math.min(6, Math.max(1, Math.floor(width / space)));
+    // Prefer whole-second ticks for short sessions like the nine-second demo.
+    if (duration < 60000) {
+      divisions = Math.min(divisions, Math.floor(duration / (precise ? 1 : 1000)));
+      if (!precise && duration % 1000 === 0) {
+        const equal = [6, 5, 4, 3, 2].find(n => n <= divisions && duration % (1000 * n) === 0);
+        if (equal) divisions = equal;
+      }
+    }
+    return Array.from({length: divisions + 1}, (_, i) =>
+      clockParts(start + Math.round(duration * i / divisions), utc, precise));
+  }
+
   function build(rows, summary) {
     const failed = Array.isArray(summary.failure_indices) ? new Set(summary.failure_indices) : null;
     const pending = new Map(), reads = new Map(), messages = new Map();
     const steps = [], system = [], checkpoints = [];
+    let start = null;
     rows.forEach((e, index) => {
+      const instant = instantOf(e.ts);
+      if (start == null && instant != null) start = instant - (e.offset_ms || 0);
       const problem = failed ? failed.has(index) : failure(e);
       const step = {
-        index, event: e, failed: problem, lane: lanes[e.kind] || 'system',
+        index, event: e, instant, failed: problem, lane: lanes[e.kind] || 'system',
         text: description(e), offset: e.offset_ms || 0, repeat: false,
         files: access(e), repeatedPaths: [],
       };
@@ -201,7 +254,7 @@ const Review = (() => {
     });
     if (!checkpoints.length) system.forEach(s => checkpoints.push(s.index));
     const duration = rows.at(-1)?.offset_ms || 0;
-    return {rows, steps, system, checkpoints, duration, timed: duration >= 100, reads};
+    return {rows, steps, system, checkpoints, start, duration, timed: duration > 0, reads};
   }
 
   function visible(step, cursor) {
@@ -234,30 +287,46 @@ const Review = (() => {
     });
   }
 
-  // Clamp nearby points into a single clickable group on narrow or very busy tracks.
+  // Keep each clickable group at least 25 px wide. Busy lanes use four narrow
+  // bars per group, so gaps stay visible without requiring pin-point clicks.
   function tracks(review, width) {
     const out = new Map();
     const events = review.steps.length ? review.steps : review.system;
     const scale = review.timed ? review.duration : Math.max(1, review.rows.length - 1);
     const spacing = 25 / Math.max(1, width);
     for (const s of events) {
-      if (!out.has(s.lane)) out.set(s.lane, {count: 0, marks: []});
+      if (!out.has(s.lane)) out.set(s.lane, {count: 0, peak: 0, marks: []});
+      out.get(s.lane).count++;
+    }
+    for (const line of out.values()) {
+      if (line.count > Math.max(6, width / 46)) line.slots = Math.max(1, Math.floor(width / 25));
+    }
+    for (const s of events) {
       const line = out.get(s.lane);
-      line.count++;
       const pos = (review.timed ? s.offset : s.index) / scale;
-      const last = line.marks.at(-1);
-      const failed = s.failed || s.result?.failed;
-      if (last && pos - last.pos < spacing) {
-        last.items.push(s);
-        if (failed && !last.failed) { last.focus = s; last.failed = true; }
-      } else {
-        line.marks.push({pos, items: [s], focus: s, failed});
+      const slot = line.slots && Math.min(line.slots - 1, Math.floor(pos * line.slots));
+      let mark = line.marks.at(-1);
+      const failed = Boolean(s.failed || s.result?.failed);
+      if (!mark || (line.slots ? mark.slot !== slot : pos - mark.pos >= spacing)) {
+        mark = {pos: line.slots ? slot / line.slots : pos, slot, focus: s, items: [], failed: false};
+        if (line.slots) mark.bins = Array.from({length: 4}, () => ({count: 0, failed: false, repeat: false}));
+        line.marks.push(mark);
+      }
+      if (!mark.failed && (failed || (s.repeat && !mark.focus.repeat))) mark.focus = s;
+      mark.items.push(s);
+      mark.failed ||= failed;
+      if (line.slots) {
+        const bin = mark.bins[Math.min(3, Math.floor((pos * line.slots - slot) * 4))];
+        bin.count++;
+        bin.failed ||= failed;
+        bin.repeat ||= s.repeat;
+        line.peak = Math.max(line.peak, bin.count);
       }
     }
     return out;
   }
 
-  return {build, select, visible, tracks, fileStats, resultPreview, preview, shortPath, commandText, outputText};
+  return {build, select, visible, tracks, timeAxis, clockParts, instantOf, fileStats, resultPreview, preview, shortPath, commandText, outputText};
 })();
 
 if (typeof module !== 'undefined') module.exports = Review;

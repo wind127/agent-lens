@@ -1,14 +1,14 @@
 # Agent Lens
 
-**English** · [简体中文](README.zh-CN.md) · [v0.5.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.5.0) · [Quick start](#start-in-under-a-minute) · [Compare two runs](#compare-an-agentsmd-revision)
+**English** · [简体中文](README.zh-CN.md) · [v0.6.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.6.0) · [Quick start](#start-in-under-a-minute) · [Compare two runs](#compare-an-agentsmd-revision)
 
 **What did your coding agent read, change and run?** Replay a session on your machine. Follow a failed command back to the file the agent reopened, then check whether the fix passed the same test.
 
 [![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
-<p align="center"><img src="docs/dashboard.png" alt="The Agent Lens timeline shows a failed auth test at 4 seconds, a second read of src/auth.py, a patch and a passing test at 8 seconds" width="100%"></p>
+<p align="center"><img src="docs/dashboard.png" alt="Agent Lens shows the auth test failing at 16:00:04, a second read of src/auth.py, a patch and a passing test at 16:00:08 (UTC+08:00)" width="100%"></p>
 
-**Why read `src/auth.py` twice?** In this example, a request without a token gets HTTP 200. At **4 s**, the test expects 401 and fails. At **5 s**, the agent checks the guard again, patches it at **7 s** and runs the same test at **8 s**. It passes. The second read helped explain the failure.
+**Why read `src/auth.py` twice?** At **16:00:04**, the auth test fails. A request without a token gets HTTP 200 when the test expects 401. The agent checks the guard again at **16:00:05**, patches it at **16:00:07** and reruns the same test at **16:00:08**. It passes.
 
 Agent Lens works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. Use it to review a change before merging or to check whether trimming your team's `AGENTS.md` reduced repeated work.
 
@@ -31,14 +31,14 @@ Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --n
 ```
 
 <details>
-<summary>Install the v0.5.0 wheel without Git</summary>
+<summary>Install the v0.6.0 wheel without Git</summary>
 
 ```bash
-python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.5.0/agent_lens-0.5.0-py3-none-any.whl
+python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.6.0/agent_lens-0.6.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-The [release](https://github.com/wind127/agent-lens/releases/tag/v0.5.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
+The [release](https://github.com/wind127/agent-lens/releases/tag/v0.6.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
 
 </details>
 
@@ -50,10 +50,12 @@ Run the example in the screenshot from the repository root.
 python -m agent_lens serve --file examples/rollout-auth.jsonl --project examples/project --port 0
 ```
 
-1. **Find a session.** Select an **Agent**, then **Session**. Choose **All agents** to search across local sessions by title, model, file name or ID. Results depend on your local logs. Keep the example selected for this walkthrough. Each tab remembers the last session you selected for each agent. **Refresh** rescans the list and reloads the selected log.
-2. **Inspect the failure.** Select the red mark at **4 s** in **Activity**. The **Timeline** pairs commands with results. Expand **Raw record** for the original details. Choose **System** to see setup records.
+1. **Find a session.** Click the session title at the top. Choose **All agents** to search local logs by title, model, file name or ID. Keep the example selected for this walkthrough. Each browser tab remembers your last session for each agent. **Refresh** rescans the list and reloads the selected log.
+2. **Inspect the failure.** Select the red cross in **Activity**. The **Timeline** pairs commands with results. Expand **Raw record** for the original details. Choose **System** to see setup records.
 3. **Collapse all.** Open another step, then click **Collapse all** beside the timeline search box. It closes every expanded step and nested record in one click. Your search, filters, page and replay position stay in place.
-4. **Follow a file.** Open **Files** and choose `src/auth.py` to see two reads and one change. **Flow** shows how the steps connect. Drag the replay slider or advance one step at a time.
+4. **Follow a file.** Open **Files** and choose `src/auth.py` to see two reads and one change. Drag the slider to see the **Last access** time change as you replay. **Flow** shows how the steps connect.
+
+**Match the replay to your logs.** The clock uses your browser’s local time by default (UTC+08:00 in the screenshot). Click the time zone beside the date to switch to UTC. Runs that cross midnight show dates on the axis. Records without timestamps show their sequence numbers. In busy sessions, hover over a group of bars to see its time range and click to inspect the steps.
 
 | Search across local sessions | Inspect token usage |
 | --- | --- |

@@ -34,7 +34,7 @@ jobs:
           node --check agent_lens/web/review.js
       - name: Test timeline grouping, replay and filters
         run: node --test tests/review.test.js
-      - name: Test Collapse all in Chrome
+      - name: Test replay clocks and dashboard interactions in Chrome
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.60.0
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node --test tests/dashboard.browser.cjs

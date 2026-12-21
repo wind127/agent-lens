@@ -14,6 +14,7 @@ if (['zh', 'zh-CN', 'en'].includes(requestedLang)) {
   history.replaceState(null, '', url);
 }
 let dark = localStorage.getItem('agent-lens-theme') === 'dark';
+let utc = localStorage.getItem('agent-lens-zone') === 'utc';
 let review = Review.build([], {}), summary = {};
 let view = 'timeline', filter = 'actions', scope = null, page = 0, expanded = null;
 let cursor = 0, playing = false, timer, request, tipTimer, seekPosition = null;
@@ -57,22 +58,62 @@ function button(cls, action, ...children) {
   return node;
 }
 
-function duration(ms) {
+function duration(ms, compact = false) {
   if (ms < 1000) return Math.round(ms) + ' ms';
   if (ms < 60000) return +(ms / 1000).toFixed(2) + ' s';
-  return clock(ms);
+  const seconds = Math.floor(ms / 1000);
+  const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  const units = lang === 'zh' && !compact ? ['小时', '分', '秒'] : ['h', 'm', 's'];
+  return parts.map((n, i) => n ? n + units[i] : '').filter(Boolean).join(compact ? '' : ' ');
 }
 
-function clock(ms) {
-  const seconds = Math.floor(ms / 1000);
-  const parts = [Math.floor(seconds / 60) % 60, seconds % 60];
-  if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
-  return parts.map(n => String(n).padStart(2, '0')).join(':');
+function wallClock(instant, precise = review.duration < 1000 && (review.timed || instant % 1000 !== 0)) {
+  return Review.clockParts(instant, utc, precise);
+}
+
+function fullTime(part) {
+  return [part.date, part.text, part.zone].join(' ');
 }
 
 function when(step) {
-  if (review.timed && review.duration < 1000) return duration(step.offset);
-  return review.timed ? clock(step.offset) : '#' + (step.index + 1);
+  const part = wallClock(step.instant);
+  return part ? fullTime(part) : '#' + (step.index + 1) + ' · ' + t('noTimestamp');
+}
+
+function markTime(items) {
+  const first = items[0], last = items.at(-1);
+  if (first === last) return when(first);
+  if (first.instant == null || last.instant == null) return '#' + (first.index + 1) + ' – #' + (last.index + 1);
+  const a = wallClock(first.instant), b = wallClock(last.instant);
+  if (a.date !== b.date || a.zone !== b.zone) return fullTime(a) + ' – ' + fullTime(b);
+  if (a.text === b.text) return fullTime(a);
+  return a.date + ' ' + a.text + ' – ' + b.text + ' ' + a.zone;
+}
+
+// Render times in place on zone changes so expanded raw records stay open.
+function renderStamp(node) {
+  const ms = Number(node.dataset.instant);
+  const full = node.classList.contains('full-time');
+  const part = full ? wallClock(ms, ms % 1000 !== 0) : wallClock(ms);
+  node.title = fullTime(part);
+  node.textContent = full ? node.title : part.text;
+  if (full || review.start == null) return;
+  const start = wallClock(review.start), end = wallClock(review.start + review.duration);
+  if (start.date !== end.date || start.date !== part.date) node.append(el('small', '', part.date.slice(5)));
+  if (start.zone !== end.zone) node.append(el('small', '', part.zone));
+}
+
+function timestamp(step, full = false) {
+  if (step.instant == null) {
+    const missing = el('span', 'time', '#' + (step.index + 1));
+    missing.title = t('noTimestamp');
+    return missing;
+  }
+  const stamp = el('time', full ? 'full-time' : 'time');
+  stamp.dateTime = new Date(step.instant).toISOString();
+  stamp.dataset.instant = step.instant;
+  renderStamp(stamp);
+  return stamp;
 }
 
 function subject(step) {
@@ -205,7 +246,7 @@ function header() {
   $('#session-select').disabled = !sessions.length;
   $('#agent-select').disabled = !sessions.length;
   text('#trace-name', info.title || info.name || t('trace'));
-  $('#session-select').title = [info.title, info.session_id, info.name].filter(Boolean).join('\n');
+  $('#session-select').title = [t('chooseSession'), info.title, info.session_id, info.name].filter(Boolean).join('\n');
   text('#model-name', info.model || t('unavailable'));
   $('#model-name').title = $('#model-name').textContent;
   text('#duration', review.timed ? duration(review.duration) : t('untimed'));
@@ -224,7 +265,6 @@ function overview() {
   const repeated = review.steps.filter(s => s.repeat);
   const failed = Review.select(review, total(), 'failed');
   text('#score-value', score ?? '—');
-  $('#arc').setAttribute('stroke-dasharray', (score || 0) + ' 100');
   $('.dial').dataset.state = score == null ? 'empty' : score >= 80 ? 'good' : score >= 60 ? 'warn' : 'bad';
   text('#success-ratio', hasSteps ? +(summary.success_ratio * 100).toFixed(1) + '%' : '—');
   text('#file-count', count(summary.files.length));
@@ -240,7 +280,9 @@ function overview() {
   findings.replaceChildren();
   function finding(s, type, name, detail) {
     const copy = el('span', 'finding-text');
-    copy.append(el('strong', '', name), el('span', 'clamp', detail));
+    const heading = el('strong', '', name);
+    heading.append(timestamp(s));
+    copy.append(heading, el('span', 'clamp', detail));
     const jump = button('finding ' + type, () => jumpTo(s), icon(type), copy, icon('right'));
     findings.append(jump);
   }
@@ -314,11 +356,19 @@ function linkStep(node, index) {
   for (const type of ['pointerleave', 'blur']) node.addEventListener(type, () => highlightStep(expanded));
 }
 
-function showTip(mark, step, size) {
+function showTip(mark, step, items) {
   const tip = $('#tip');
   hideTip();
-  tip.replaceChildren(el('b', '', when(step) + '  ' + t(step.event.kind) + (size > 1 ? '  ×' + size : '')),
-    el('span', 'clamp', subject(step)));
+  const countText = items.length > 1 ? t(step.lane) + ' × ' + count(items.length) : t(step.event.kind);
+  tip.replaceChildren(el('b', '', markTime(items)), el('span', '', countText));
+  if (items.length > 1) {
+    const failed = items.filter(s => s.failed || s.result?.failed).length;
+    const repeated = items.filter(s => s.repeat).length;
+    if (failed) tip.append(el('span', 'multiple', '   ' + t('failed') + ' ' + count(failed)));
+    if (repeated) tip.append(el('span', 'multiple', '   ' + t('repeatTab') + ' ' + count(repeated)));
+  }
+  const focusTime = items.length > 1 ? wallClock(step.instant) : null;
+  tip.append(el('span', 'clamp', (focusTime ? focusTime.text + ' · ' : '') + subject(step)));
   tip.hidden = false;
   const rect = $('.activity').getBoundingClientRect(), point = mark.getBoundingClientRect();
   const left = point.left - rect.left + point.width / 2 - tip.offsetWidth / 2;
@@ -327,23 +377,59 @@ function showTip(mark, step, size) {
   tipTimer = setTimeout(hideTip, 5000);
 }
 
+function drawAxis(width) {
+  const axis = Review.timeAxis(review, width, utc);
+  const crossDay = axis[0]?.date !== axis.at(-1)?.date;
+  const offsetChange = axis[0]?.zone !== axis.at(-1)?.zone;
+  const ticks = $('#ticks');
+  $('.activity').style.setProperty('--grid', 100 / Math.max(1, axis.length - 1) + '%');
+  ticks.replaceChildren();
+  for (const part of axis) {
+    const tick = el('span', '', part.text);
+    if (part.date) tick.title = fullTime(part);
+    if (crossDay) tick.append(el('small', '', part.date.slice(5)));
+    if (offsetChange) tick.append(el('small', '', part.zone));
+    ticks.append(tick);
+  }
+  $('#zone-toggle').hidden = review.start == null;
+  label($('#zone-toggle'), t(utc ? 'toLocal' : 'toUTC'));
+  $('#axis-date').hidden = review.start == null;
+  $('.axis-context').hidden = review.start == null;
+}
+
+// A single path shows chronological order only when every mark is unambiguous.
+// On dense traces the lane counts and clickable clusters take over.
+function drawRoute(tracks, width) {
+  const path = $('#route path');
+  path.removeAttribute('d');
+  if (review.steps.length < 2 || review.steps.length > Math.min(24, width / 26)) return;
+  const points = [];
+  const lanes = laneOrder.filter(key => tracks.has(key));
+  for (const [index, key] of lanes.entries()) {
+    for (const mark of tracks.get(key).marks) {
+      if (mark.bins || mark.items.length > 1) return;
+      points.push({index: mark.focus.index, x: mark.pos * 1000, y: 300 * (index + .5) / lanes.length});
+    }
+  }
+  points.sort((a, b) => a.index - b.index);
+  let d = 'M' + points[0].x + ' ' + points[0].y;
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1], next = points[i];
+    const middle = (prev.x + next.x) / 2;
+    d += ' C' + middle + ' ' + prev.y + ' ' + middle + ' ' + next.y + ' ' + next.x + ' ' + next.y;
+  }
+  path.setAttribute('d', d);
+}
+
 function chart() {
   hideTip();
+  hideGuide();
   const box = $('#lanes'), width = $('.scale').clientWidth;
   const tracks = Review.tracks(review, width);
   marksByStep.clear();
   box.replaceChildren();
-  const divisions = width < 290 ? 3 : width < 530 ? 4 : 6;
-  $('.activity').style.setProperty('--grid', 100 / divisions + '%');
-  const ticks = $('#ticks');
-  ticks.replaceChildren();
-  for (let i = 0; i <= divisions; i++) {
-    const elapsed = review.duration * i / divisions;
-    const time = review.duration < 60000 ? +(elapsed / 1000).toFixed(2) + 's' : clock(elapsed);
-    const step = Math.round((total() - 1) * i / divisions) + 1;
-    const showStep = !i || total() > divisions || (i === divisions && total() > 1);
-    ticks.append(el('span', '', !total() ? '' : review.timed ? time : showStep ? '#' + step : ''));
-  }
+  drawAxis(width);
+  drawRoute(tracks, width);
   if (!tracks.size) box.append(el('p', 'empty', t('empty')));
   for (const key of laneOrder) {
     const track = tracks.get(key);
@@ -353,7 +439,7 @@ function chart() {
     const caption = el('div', 'lane-name');
     caption.append(icon(key === 'errors' ? 'fail' : key), el('span', '', t(key)), el('b', '', count(track.count)));
     const rail = el('div', 'rail');
-    for (const [i, {pos, focus, failed, items}] of track.marks.entries()) {
+    for (const [i, {pos, focus, failed, items, bins}] of track.marks.entries()) {
       const mark = button('mark' + (failed ? ' bad' : ''), () => {
         hideTip();
         if (items.length === 1) jumpTo(focus);
@@ -361,22 +447,36 @@ function chart() {
       });
       mark.style.left = (100 * pos) + '%';
       mark.dataset.index = focus.index;
+      mark.dataset.first = items[0].index;
       for (const item of items) marksByStep.set(item.index, mark);
       const ms = focus.event.duration_ms || focus.result?.event.duration_ms;
       const stop = track.marks[i + 1]?.pos;
       const available = (stop == null ? 1 : stop - 17 / width) - pos;
       const max = Math.min(available * 100, ms / review.duration * 100);
-      if (items.length > 1) {
+      if (bins) {
+        mark.classList.add('density');
+        mark.style.width = 100 / track.slots + '%';
+        for (const bin of bins) {
+          const bar = el('span', bin.failed ? 'bad' : bin.repeat ? 'again' : '');
+          if (bin.count) {
+            bar.style.height = (7 + 16 * Math.sqrt(bin.count / Math.max(4, track.peak))) + 'px';
+          }
+          mark.append(bar);
+        }
+      } else if (items.length > 1) {
         mark.classList.add('cluster');
         mark.textContent = items.length > 99 ? '99+' : items.length;
-      } else if (ms && review.timed && max * width >= 1800 && focus.lane !== 'messages') {
+      } else if (ms && review.timed && max * width >= 2100 && focus.lane !== 'messages') {
         mark.classList.add('span');
         mark.style.setProperty('--span', max + '%');
       }
-      if (failed && items.length === 1) mark.append(icon('close'));
-      label(mark, [when(focus), t(key), failed ? t('failed') : '', items.length > 1 ? count(items.length) : subject(focus)].join(' '));
+      const reread = items.some(s => s.repeat);
+      if (!bins && reread && !failed) mark.classList.add('again');
+      if (!bins && items.length === 1) mark.append(icon(failed ? 'close' : reread ? 'repeat' : iconFor(focus)));
+      label(mark, [markTime(items), t(key), failed ? t('failed') : reread ? t('rereadFlag') : '',
+        items.length > 1 ? count(items.length) : subject(focus)].join(' '));
       mark.removeAttribute('title');
-      for (const type of ['pointerenter', 'focus']) mark.addEventListener(type, () => showTip(mark, focus, items.length));
+      for (const type of ['pointerenter', 'focus']) mark.addEventListener(type, () => showTip(mark, focus, items));
       for (const type of ['pointerleave', 'blur']) mark.addEventListener(type, hideTip);
       rail.append(mark);
     }
@@ -397,14 +497,37 @@ function updateControls() {
   slider.value = value;
   slider.step = 1;
   $$('.playback button, .playback select, #replay-scrubber').forEach(n => { n.disabled = !total(); });
-  const time = max < 1000 ? duration : clock;
-  text('#replay-status', review.timed ? time(value) + ' / ' + time(max) : cursor + ' / ' + max);
-  slider.setAttribute('aria-valuetext', $('#replay-status').textContent);
+  const instant = review.start == null ? null : review.start + (review.timed ? value : 0);
+  const time = wallClock(instant);
+  text('#axis-date', time?.date || '');
+  text('#zone-toggle span', time?.zone || '');
+  text('#replay-status', time ? time.text : cursor + ' / ' + total());
+  slider.setAttribute('aria-valuetext', time ? fullTime(time) : $('#replay-status').textContent);
+  $('.position').title = time ? fullTime(time) : t('untimed');
+  $('#playhead').hidden = !total();
   $('.activity').style.setProperty('--progress', (max ? value / max * 100 : 0) + '%');
   $$('.mark').forEach(mark => {
-    mark.classList.toggle('future', Number(mark.dataset.index) >= cursor);
-    mark.classList.toggle('now', !isFull() && Number(mark.dataset.index) === cursor - 1);
+    mark.classList.toggle('future', Number(mark.dataset.first) >= cursor);
+    mark.classList.toggle('now', !isFull() && mark === marksByStep.get(cursor - 1));
   });
+}
+
+function hideGuide() {
+  $('#seek-tip').hidden = true;
+  $('#guide').hidden = true;
+}
+
+function previewPosition(event) {
+  if (!total()) return;
+  const rect = $('.scale').getBoundingClientRect();
+  const x = Math.min(rect.width, Math.max(0, event.clientX - rect.left));
+  const position = x / rect.width;
+  const time = review.start == null ? null : wallClock(review.start + Math.round(position * review.duration), true);
+  const tip = $('#seek-tip');
+  tip.textContent = time ? time.date.slice(5) + '  ' + time.text : '#' + Math.max(1, Math.round(position * total()));
+  $('#guide').style.left = x + 'px';
+  tip.hidden = $('#guide').hidden = false;
+  tip.style.left = Math.max(0, Math.min(rect.width - tip.offsetWidth, x - tip.offsetWidth / 2)) + 'px';
 }
 
 function pause() {
@@ -551,7 +674,8 @@ function detailPane(s) {
   const pane = el('div', 'detail');
   const e = s.event;
   const facts = el('div', 'facts');
-  for (const value of [e.ts, Object.hasOwn(harness, e.source) ? harness[e.source] : '', e.tool, s.ms ? duration(s.ms) : '']) {
+  facts.append(timestamp(s, true));
+  for (const value of [Object.hasOwn(harness, e.source) ? harness[e.source] : '', e.tool, s.ms ? duration(s.ms) : '']) {
     if (value) facts.append(el('span', '', value));
   }
   pane.append(facts);
@@ -619,8 +743,8 @@ function eventRow(s) {
       copy.append(el('span', 'result-line', reason));
     }
   }
-  head.append(el('span', 'time', when(s)), action, copy, rowStatus(s),
-    el('span', 'time took', s.ms ? duration(s.ms) : ''), icon('right'));
+  head.append(timestamp(s), action, copy, rowStatus(s),
+    el('span', 'time took', s.ms ? duration(s.ms, true) : ''), icon('right'));
   details.append(head);
   const open = () => {
     if (!details.querySelector('.detail')) details.append(detailPane(s));
@@ -710,7 +834,7 @@ function filesView() {
   const container = $('#files');
   container.scrollTop = 0;
   const head = el('div', 'file-row columns');
-  for (const field of ['file', 'readCount', 'writeCount', 'hits']) head.append(el('span', '', t(field)));
+  for (const field of ['file', 'readCount', 'writeCount', 'hits', 'lastAccess']) head.append(el('span', '', t(field)));
   container.replaceChildren(head);
   if (!list.length) container.append(el('p', 'empty', t('noFiles')));
   for (const f of paginate(list)) {
@@ -719,7 +843,9 @@ function filesView() {
     file.append(icon('reads'), el('span', 'clamp', Review.shortPath(f.path)));
     row.title = f.path.slice(0, 512);
     const reads = el('b', f.reads > 1 ? 'multiple' : '', f.reads);
-    row.append(file, reads, el('b', '', f.writes), el('b', '', f.hits), icon('right'));
+    const last = el('span', 'last-access');
+    last.append(el('span', '', t('lastAccess')), timestamp({index: f.lastIndex, instant: Review.instantOf(review.rows[f.lastIndex].ts)}));
+    row.append(file, reads, el('b', '', f.writes), el('b', '', f.hits), last, icon('right'));
     container.append(row);
   }
 }
@@ -741,7 +867,7 @@ function flowView(follow) {
     node.dataset.lane = s.lane;
     if (s.failed) node.classList.add('problem');
     const head = el('span', 'node-title');
-    head.append(icon(iconFor(s)), el('b', '', t(s.event.kind)), el('span', 'time', when(s)));
+    head.append(icon(iconFor(s)), el('b', '', t(s.event.kind)), timestamp(s));
     const title = el('span', 'clamp', subject(s));
     node.append(head, title);
     const flags = rowStatus(s);
@@ -822,6 +948,7 @@ function render() {
 
 function init(rows, data) {
   review = Review.build(rows, data);
+  $('#events').classList.toggle('precise', review.start != null && review.duration < 1000);
   summary = data;
   const info = data.trace ||= {};
   info.source ||= rows.find(row => Object.hasOwn(harness, row.source))?.source || 'generic';
@@ -908,6 +1035,12 @@ async function load(file, key, refresh = false) {
 
 $$('[data-icon]').forEach(node => node.replaceWith(icon(node.dataset.icon)));
 $('#about').onclick = () => dialog('about');
+$('#zone-toggle').onclick = () => {
+  utc = !utc;
+  localStorage.setItem('agent-lens-zone', utc ? 'utc' : 'local');
+  chart();
+  $$('time[data-instant]').forEach(renderStamp);
+};
 $('#collapse-all').onclick = collapseAll;
 $('#token-stat').onclick = () => dialog('tokenDetails');
 $('#refresh').onclick = () => switchSession(summary.trace.key, true);
@@ -971,6 +1104,10 @@ $('#replay-step').onclick = () => {
 };
 $('#replay-reset').onclick = () => { pause(); view = 'timeline'; clearFilters(); changeCursor(0); };
 $('#replay-speed').onchange = () => { if (playing) schedule(); };
+$('#replay-scrubber').onpointermove = previewPosition;
+$('#replay-scrubber').onpointerleave = hideGuide;
+$('#replay-scrubber').onpointercancel = hideGuide;
+$('#replay-scrubber').onblur = hideGuide;
 $('#replay-scrubber').oninput = event => {
   const position = Number(event.target.value);
   pause();

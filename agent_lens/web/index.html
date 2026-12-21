@@ -14,7 +14,7 @@
 <body>
   <header class="top">
     <div class="wrap bar">
-      <div class="brand"><img src="/lens.svg" width="34" height="34" alt="">Agent Lens</div>
+      <div class="brand"><img src="/lens.svg" width="40" height="40" alt="">Agent Lens</div>
       <span class="privacy"><i data-icon="lock"></i><span data-t="private"></span></span>
       <div class="actions">
         <button id="about" class="quiet" data-label="about"><i data-icon="info"></i></button>
@@ -30,29 +30,39 @@
     <div id="loading" role="status" data-t="loading"></div>
     <div id="review" hidden>
       <div class="heading">
-        <h1 data-t="title"></h1>
-        <div class="run-data">
-          <span data-label="elapsedHint"><i data-icon="clock"></i><span id="duration"></span></span>
-          <span><i data-icon="stack"></i><span id="event-count"></span></span>
-          <button id="token-stat" aria-haspopup="dialog"><i data-icon="token"></i><span id="tokens"></span><i data-icon="info"></i></button>
+        <div class="run-context">
+          <h1>
+            <button id="session-select" aria-haspopup="dialog">
+              <span class="sr-only" data-t="session"></span>
+              <span id="trace-name" class="cut"></span><i data-icon="down"></i>
+            </button>
+          </h1>
+          <div class="run-data">
+            <span class="model-field"><i data-icon="model"></i><span class="sr-only" data-t="model"></span><b class="cut" id="model-name"></b></span>
+            <div class="run-stats">
+              <span data-label="elapsedHint"><i data-icon="clock"></i><span id="duration"></span></span>
+              <span><i data-icon="stack"></i><span id="event-count"></span></span>
+              <button id="token-stat" aria-haspopup="dialog"><i data-icon="token"></i><span id="tokens"></span><i data-icon="info"></i></button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="session-bar">
-        <label class="agent-field">
-          <span id="source">Agent</span>
-          <select id="agent-select" aria-labelledby="source"></select>
-          <i data-icon="down"></i>
-        </label>
-        <button id="session-select" aria-haspopup="dialog">
-          <span data-t="session"></span><strong id="trace-name" class="cut"></strong><i data-icon="down"></i>
-        </button>
-        <div class="model-field"><span data-t="model"></span><b class="cut" id="model-name"></b></div>
-        <button id="refresh" class="quiet" data-label="refresh"><i data-icon="refresh"></i><span data-t="refreshShort"></span></button>
+        <div class="session-bar">
+          <label class="agent-field">
+            <i data-icon="agent"></i><span id="source" class="sr-only">Agent</span>
+            <select id="agent-select" aria-labelledby="source"></select>
+            <i data-icon="down"></i>
+          </label>
+          <button id="refresh" class="quiet" data-label="refresh"><i data-icon="refresh"></i><span data-t="refreshShort"></span></button>
+        </div>
       </div>
       <div class="workspace">
         <section class="activity" aria-labelledby="activity-title">
           <div class="chart-top">
             <h2 id="activity-title"><i data-icon="activity"></i><span data-t="activity"></span></h2>
+            <div class="axis-context">
+              <span id="axis-date"></span>
+              <button id="zone-toggle" type="button" hidden><span></span><i data-icon="swap"></i></button>
+            </div>
             <div class="playback">
               <button id="replay-reset" data-label="reset"><i data-icon="rewind"></i></button>
               <button id="replay-play"></button>
@@ -66,38 +76,44 @@
               </label>
             </div>
           </div>
-          <div class="lanes" id="lanes"></div>
+          <div class="plot">
+            <div class="lanes" id="lanes"></div>
+            <svg id="route" aria-hidden="true" viewBox="0 0 1000 300" preserveAspectRatio="none">
+              <path vector-effect="non-scaling-stroke"></path>
+            </svg>
+            <div class="guides" aria-hidden="true"><i id="playhead"></i><i id="guide" hidden></i></div>
+          </div>
           <div class="scrub-line">
-            <span id="replay-status"></span>
+            <span class="position"><i data-icon="clock"></i><span id="replay-status"></span></span>
             <div class="scale">
               <input id="replay-scrubber" type="range" min="0" step="1" value="0" data-label="seek">
+              <output id="seek-tip" for="replay-scrubber" hidden></output>
               <div id="ticks" aria-hidden="true"></div>
             </div>
           </div>
           <div id="tip" role="tooltip" hidden></div>
         </section>
         <section class="card overview" aria-labelledby="health-title">
-          <div class="card-head">
-            <h2 id="health-title" data-t="health"></h2>
-            <button class="quiet" id="score-info" data-label="scoreInfo"><i data-icon="info"></i></button>
-          </div>
-          <div class="health-body">
+          <div class="sky">
+            <div class="card-head">
+              <h2 id="health-title" data-t="health"></h2>
+              <button class="quiet" id="score-info" data-label="scoreInfo"><i data-icon="info"></i></button>
+            </div>
             <div class="dial">
-              <svg viewBox="0 0 110 110" aria-hidden="true">
-                <circle cx="55" cy="55" r="49" pathLength="100"></circle>
-                <circle cx="55" cy="55" r="49" pathLength="100" id="arc"></circle>
-              </svg>
               <b id="score-value"></b><span>/ 100</span>
             </div>
+            <img src="/observatory.svg" alt="" width="320" height="160">
+          </div>
+          <div class="health-body">
             <div class="totals">
               <div><span data-t="success"></span><b id="success-ratio"></b></div>
               <div><span data-t="calls"></span><b id="tool-count"></b></div>
               <div><span data-t="files"></span><b id="file-count"></b></div>
             </div>
-          </div>
-          <div class="signals">
-            <button data-filter="failed"><i data-icon="fail"></i><span data-t="failures"></span><b id="failures"></b></button>
-            <button data-filter="repeat"><i data-icon="repeat"></i><span data-t="repeat"></span><b id="repeated-reads"></b></button>
+            <div class="signals">
+              <button data-filter="failed"><i data-icon="fail"></i><span data-t="failures"></span><b id="failures"></b></button>
+              <button data-filter="repeat"><i data-icon="repeat"></i><span data-t="repeat"></span><b id="repeated-reads"></b></button>
+            </div>
           </div>
         </section>
         <section class="card browser" id="explorer">

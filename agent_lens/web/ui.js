@@ -1,6 +1,9 @@
 /* All icons are local and use the surrounding control's foreground color. */
 const UI = (() => {
   const paths = {
+    model: 'M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3ZM8 2v2m8-2v2M8 20v2m8-2v2M2 8h2m-2 8h2m16-8h2m-2 8h2M9 9h6v6H9Z',
+    agent: 'M7 7h10a4 4 0 0 1 4 4v5a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4v-5a4 4 0 0 1 4-4Zm5 0V3h-2m-2 9v2m8-2v2M1 12v3m22-3v3',
+    swap: 'M3 8h17l-4-4M21 16H4l4 4',
     collapse: 'M6 3l6 6 6-6M6 21l6-6 6 6',
     refresh: 'M20 5v5h-5m-11 9v-5h5M5 9a7.5 7.5 0 0 1 14.7 1M19 15A7.5 7.5 0 0 1 4.3 14',
     lock: 'M6 10h12a2 2 0 012 2v7a2 2 0 01-2 2H6a2 2 0 01-2-2v-7a2 2 0 012-2Zm2 0V7a4 4 0 018 0v3m-4 4v3',
@@ -63,6 +66,8 @@ const UI = (() => {
     activity: ['Activity', '执行轨迹'], play: ['Replay', '回放'], pause: ['Pause', '暂停'],
     resume: ['Resume', '继续'], reset: ['Back to start', '回到开头'], step: ['Next step', '下一步'],
     speed: ['Playback speed', '回放速度'], seek: ['Replay position', '回放进度'],
+    toUTC: ['Show times in UTC', '切换为 UTC 时间'], toLocal: ['Show local time', '切换为本地时间'],
+    noTimestamp: ['No timestamp recorded', '未记录时间戳'],
     messages: ['Messages', '消息'], reads: ['File reads', '读取文件'], writes: ['File writes', '写入文件'],
     commands: ['Commands', '执行命令'], errors: ['Errors', '异常'], tools: ['Tools', '工具调用'],
     health: ['Review score', '运行评分'], success: ['Error-free records', '无异常记录占比'], calls: ['Tool calls', '工具调用'],
@@ -83,7 +88,7 @@ const UI = (() => {
     tool_result: ['Result', '返回结果'], subagent: ['Subagent', '子任务'], error: ['Error', '异常'],
     unknown: ['Record', '记录'], running: ['Running', '运行中'], ok: ['Passed', '通过'],
     input: ['Input', '输入'], output: ['Output', '输出'], raw: ['Raw record', '原始记录'],
-    rawResult: ['Result record', '结果记录'], source: ['Source', '来源'], elapsed: ['Elapsed', '相对时间'],
+    rawResult: ['Result record', '结果记录'], source: ['Source', '来源'],
     action: ['Action', '操作'], status: ['Status', '状态'], duration: ['Duration', '耗时'],
     session_meta: ['Session metadata', '会话信息'], turn_context: ['Turn context', '本轮上下文'],
     token_count: ['Token usage', 'Token 用量'], task_started: ['Task started', '任务开始'],
@@ -100,6 +105,7 @@ const UI = (() => {
     systemOnly: ['Only system records were found. There are no steps to score.', '这份日志仅有系统记录，暂无可评分的执行步骤。'],
     waiting: ['Start replay or skip to a step.', '点击回放或单步查看。'],
     file: ['File', '文件'], readCount: ['Reads', '读取'], writeCount: ['Writes', '写入'], hits: ['Total', '合计'],
+    lastAccess: ['Last access', '最近读写'],
     noFiles: ['No file paths were recorded.', '没有记录到文件路径。'],
     other: ['Other', '其他'], more: ['Show more', '显示更多'], less: ['Show less', '收起'],
     lines: ['Lines', '行数'], bytes: ['Bytes', '字节'], headings: ['Headings', '标题'], bullets: ['Bullets', '列表项'],

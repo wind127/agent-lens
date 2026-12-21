@@ -141,7 +141,7 @@ class DashboardServerTests(unittest.TestCase):
             page = response.read().decode("utf-8")
             self.assertNotIn("fonts.googleapis", page)
             self.assertIn('lang="en"', page)
-        for asset in ["review.js", "ui.js", "app.js", "styles.css", "lens.svg", "api/replay"]:
+        for asset in ["review.js", "ui.js", "app.js", "styles.css", "lens.svg", "observatory.svg", "api/replay"]:
             with urlopen(self.url + "/" + asset, timeout=5) as response:
                 self.assertEqual(response.status, 200)
                 self.assertNotIn("Access-Control-Allow-Origin", response.headers)
