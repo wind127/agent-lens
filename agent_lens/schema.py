@@ -11,6 +11,8 @@ KINDS = {"prompt", "assistant", "tool_call", "tool_result", "file_read", "file_w
 ANTIGRAVITY_TYPES = {"USER_INPUT", "PLANNER_RESPONSE", "VIEW_FILE", "LIST_DIRECTORY", "CODE_ACTION", "RUN_COMMAND", "SEARCH_WEB", "SYSTEM_MESSAGE", "ERROR_MESSAGE", "GENERIC"}
 CODEX_TOP_TYPES = {"session_meta", "turn_context", "event_msg", "response_item"}
 CLAUDE_TYPES = {"user", "assistant", "system", "progress", "file-history-snapshot", "queue-operation"}
+CURSOR_ROLES = {"user", "assistant", "system"}
+OPENCODE_KINDS = {"user-message", "user-text", "llm-text", "thinking", "tool-call", "subtask", "agent-switch", "step-finish", "assistant-done", "session-status", "retry"}
 
 
 @dataclass
@@ -118,6 +120,21 @@ def _status(value: Any, default: str = "") -> str:
     if raw in {"running", "started", "pending"}:
         return "running"
     return raw or default
+
+
+def _error_signal(value: Any) -> bool:
+    if isinstance(value, dict):
+        if value.get("is_error") is True or value.get("isError") is True:
+            return True
+        for key in ("error", "exception", "stderr"):
+            if value.get(key) not in (None, "", False, [], {}):
+                return True
+        return any(_error_signal(item) for key, item in value.items() if key not in {"is_error", "isError"})
+    if isinstance(value, list):
+        return any(_error_signal(item) for item in value)
+    if isinstance(value, str):
+        return bool(re.search(r"\b(error|failed|failure|exception|traceback)\b", value.lower()))
+    return False
 
 
 def _path_from(value: Any) -> str:
@@ -426,6 +443,146 @@ def normalize_claude(raw: dict[str, Any], index: int, session_id: str = "session
     return [Event(base, sid, ts, "unknown", typ or "Claude Code record", "", "", input=raw, source="claude_code", metadata=meta)]
 
 
+def _strip_cursor_query(text: str) -> str:
+    match = re.search(r"<user_query>\s*(.*?)\s*</user_query>", text, re.IGNORECASE | re.DOTALL)
+    return match.group(1).strip() if match else text.strip()
+
+
+def normalize_cursor(raw: dict[str, Any], index: int, session_id: str = "session", context: dict[str, Any] | None = None) -> list[Event]:
+    """Normalize Cursor agent-transcript JSONL records.
+
+    Cursor stores message records with a role and content blocks. The adapter
+    keeps tool calls and results as separate evidence rows and pairs them by
+    ``tool_use_id`` when the transcript provides one.
+    """
+    context = context if context is not None else {}
+    message = raw.get("message") if isinstance(raw.get("message"), dict) else raw
+    role = str(_first(message, "role", default=raw.get("role", ""))).lower()
+    sid = str(_first(raw, "session_id", "sessionId", "conversation_id", "conversationId", default=session_id))
+    ts = _iso(_first(raw, "timestamp", "ts", "created_at", "time", default=_first(message, "timestamp", "ts", default="")))
+    base = f"e{index:05d}"
+    meta = {"cursor_role": role, "record_source": raw.get("source", "")}
+    content = message.get("content", raw.get("content", ""))
+    blocks = content if isinstance(content, list) else [content]
+    events: list[Event] = []
+    for offset, block in enumerate(blocks):
+        if isinstance(block, str):
+            text = _strip_cursor_query(block)
+            if not text:
+                continue
+            kind = "prompt" if role in {"user", "human"} else "assistant"
+            events.append(Event(f"{base}-{offset}", sid, ts, kind, "User prompt" if kind == "prompt" else "Assistant", "", "ok", input=text if kind == "prompt" else "", output=text if kind != "prompt" else "", source="cursor", metadata={**meta, "block_type": "text"}))
+            continue
+        if not isinstance(block, dict):
+            continue
+        block_type = str(block.get("type", "text")).lower()
+        if block_type in {"tool_use", "tool_call", "function_call"}:
+            name = str(_first(block, "name", "tool", "tool_name", default="tool"))
+            payload = _first(block, "input", "arguments", "args", "parameters", default={})
+            call_id = str(_first(block, "id", "call_id", "callId", "tool_use_id", default=""))
+            if call_id:
+                context.setdefault("cursor_calls", {})[call_id] = name
+            events.append(Event(f"{base}-{offset}", sid, ts, _tool_kind(name, payload), name, name, _status(block.get("status")), _path_from(payload), _number(block.get("duration_ms", block.get("duration", 0))), 0, 0, payload, "", call_id, "cursor", {**meta, "block_type": block_type}))
+        elif block_type in {"tool_result", "function_call_output"}:
+            call_id = str(_first(block, "tool_use_id", "toolUseId", "call_id", "callId", default=""))
+            name = str(context.get("cursor_calls", {}).get(call_id, "tool result"))
+            result = _first(block, "content", "output", "result", default="")
+            error = bool(block.get("is_error") or block.get("isError") or _error_signal(result))
+            events.append(Event(f"{base}-{offset}", sid, ts, "tool_result", name, name, "error" if error else "ok", _path_from(result), _number(block.get("duration_ms", block.get("duration", 0))), 0, 0, block, result, call_id, "cursor", {**meta, "block_type": block_type}))
+        else:
+            text = _strip_cursor_query(_content_text(block.get("text", block.get("content", ""))))
+            if text:
+                kind = "prompt" if role in {"user", "human"} else "assistant"
+                events.append(Event(f"{base}-{offset}", sid, ts, kind, "User prompt" if kind == "prompt" else "Assistant", "", "ok", input=text if kind == "prompt" else "", output=text if kind != "prompt" else "", source="cursor", metadata={**meta, "block_type": block_type}))
+    return events or [Event(base, sid, ts, "unknown", "Cursor record", "", "", input=raw, source="cursor", metadata=meta)]
+
+
+def _cline_payload(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return value
+
+
+def normalize_cline(raw: dict[str, Any], index: int, session_id: str = "session", context: dict[str, Any] | None = None) -> list[Event]:
+    """Normalize Cline ui_messages.json and Anthropic-style task records."""
+    context = context if context is not None else {}
+    if isinstance(raw.get("message"), dict) and raw.get("role"):
+        # Cline's API conversation history has the same content-block shape as Claude.
+        return normalize_claude({**raw, "type": raw.get("role"), "sessionId": raw.get("sessionId", session_id)}, index, session_id, context)
+    typ = str(raw.get("type", "")).lower()
+    ask = str(raw.get("ask", "")).lower()
+    say = str(raw.get("say", "")).lower()
+    sid = str(_first(raw, "session_id", "sessionId", "taskId", "task_id", default=session_id))
+    ts = _iso(_first(raw, "ts", "timestamp", "created_at", "time", default=""))
+    base = f"e{index:05d}"
+    text = raw.get("text", raw.get("content", ""))
+    parsed = _cline_payload(text)
+    meta = {"cline_type": typ, "cline_ask": ask, "cline_say": say, "partial": bool(raw.get("partial", False))}
+    if ask in {"followup", "user_feedback", "new_task"} or say in {"user_feedback", "user_message"}:
+        return [Event(base, sid, ts, "prompt", "User prompt", "", "ok", input=_content_text(text), source="cline", metadata=meta)]
+    if ask in {"tool", "command", "use_mcp_server"} or say in {"tool", "command", "use_mcp_server"}:
+        payload = parsed if isinstance(parsed, dict) else {"command": text} if ask == "command" or say == "command" else {"input": text}
+        name = str(_first(payload, "tool", "name", "type", "server_name", default=ask or say or "tool"))
+        call_id = str(_first(payload, "id", "call_id", "callId", default=""))
+        if call_id:
+            context.setdefault("cline_calls", {})[call_id] = name
+        kind = _tool_kind(name, payload)
+        return [Event(base, sid, ts, kind, name, name, _status(raw.get("status")), _path_from(payload), _number(_first(raw, "duration_ms", "duration", default=0)), input=payload, source="cline", metadata=meta)]
+    if say in {"command_output", "tool_result", "browser_action_result"} or ask in {"tool_result", "command_output"}:
+        payload = parsed
+        call_id = str(_first(raw, "call_id", "callId", "tool_use_id", default=""))
+        name = str(context.get("cline_calls", {}).get(call_id, "tool result"))
+        error = _error_signal(payload) or bool(raw.get("is_error") or raw.get("isError"))
+        return [Event(base, sid, ts, "tool_result", name, name, "error" if error else "ok", _path_from(payload), _number(_first(raw, "duration_ms", "duration", default=0)), input=raw, output=payload, parent_id=call_id, source="cline", metadata=meta)]
+    if ask in {"api_req_failed", "error"} or say in {"api_req_failed", "error"} or raw.get("error"):
+        return [Event(base, sid, ts, "error", "Cline error", "error", input=text, output=raw.get("error", text), source="cline", metadata=meta)]
+    if ask in {"subagent", "new_task"} or say in {"subagent", "new_task"}:
+        return [Event(base, sid, ts, "subagent", "Sub-agent", status="ok", input=text, output=parsed, source="cline", metadata=meta)]
+    if ask in {"api_req_started", "api_req_finished"} or say in {"api_req_started", "api_req_finished"}:
+        tin, tout = _token_counts(parsed)
+        return [Event(base, sid, ts, "unknown", "API request", "", "ok", tokens_in=tin, tokens_out=tout, input=parsed, source="cline", metadata=meta)]
+    if text not in (None, ""):
+        return [Event(base, sid, ts, "assistant", "Assistant", "", "ok", output=_content_text(text), source="cline", metadata=meta)]
+    return [Event(base, sid, ts, "unknown", "Cline record", "", "", input=raw, source="cline", metadata=meta)]
+
+
+def normalize_opencode(raw: dict[str, Any], index: int, session_id: str = "session", context: dict[str, Any] | None = None) -> list[Event]:
+    """Normalize OpenCode session-logger JSONL and flat run-format records."""
+    context = context if context is not None else {}
+    kind = str(_first(raw, "kind", "type", "event", default="")).lower()
+    sid = str(_first(raw, "sessionID", "session_id", "sessionId", default=session_id))
+    ts = _iso(_first(raw, "ts", "timestamp", "created_at", "time", default=""))
+    base = f"e{index:05d}"
+    meta = {"opencode_kind": kind, "part_id": raw.get("partID", raw.get("part_id", "")), "message_id": raw.get("messageID", raw.get("message_id", ""))}
+    if kind in {"user-text", "user-message"}:
+        text = _content_text(_first(raw, "text", "content", "message", default=""))
+        return [Event(base, sid, ts, "prompt", "User prompt", "", "ok", input=text, source="opencode", metadata=meta)]
+    if kind in {"llm-text", "text", "assistant"}:
+        return [Event(base, sid, ts, "assistant", "Assistant", "", "ok", output=_content_text(_first(raw, "text", "content", "message", default="")), source="opencode", metadata=meta)]
+    if kind == "thinking":
+        return [Event(base, sid, ts, "assistant", "Thinking", "", "ok", output=_content_text(_first(raw, "text", "content", default="")), source="opencode", metadata=meta)]
+    if kind in {"tool-call", "tool_use", "tool_call"}:
+        payload = _first(raw, "input", "arguments", "args", "parameters", default={})
+        name = str(_first(raw, "tool", "name", "tool_name", default="tool"))
+        status = _status(raw.get("status"))
+        if status == "error" or _error_signal(raw.get("output")):
+            status = "error"
+        return [Event(base, sid, ts, _tool_kind(name, payload), name, name, status, _path_from(payload), _number(_first(raw, "duration", "duration_ms", default=0)), _number(raw.get("tokens_in")), _number(raw.get("tokens_out")), payload, raw.get("output", ""), str(raw.get("call_id", "")), "opencode", metadata=meta)]
+    if kind in {"subtask", "agent-switch"}:
+        return [Event(base, sid, ts, "subagent", "Sub-agent", "ok", input=raw.get("agent", raw.get("input", "")), output=raw.get("output", raw.get("text", "")), source="opencode", metadata=meta)]
+    if kind in {"step-finish", "assistant-done"}:
+        tin, tout = _token_counts(raw)
+        return [Event(base, sid, ts, "tool_result", "Step complete", status="ok", duration_ms=_number(_first(raw, "duration", "duration_ms", default=0)), tokens_in=tin, tokens_out=tout, input=raw, output=raw.get("output", ""), source="opencode", metadata=meta)]
+    if kind == "retry":
+        return [Event(base, sid, ts, "error", "Retry", "error", input=raw, output=raw.get("error", raw.get("message", "")), source="opencode", metadata=meta)]
+    if kind in {"error", "exception", "failed"} or raw.get("error"):
+        return [Event(base, sid, ts, "error", "OpenCode error", "error", input=raw, output=raw.get("error", raw.get("message", "")), source="opencode", metadata=meta)]
+    return [Event(base, sid, ts, "unknown", kind or "OpenCode event", "", _status(raw.get("status")), input=raw, source="opencode", metadata=meta)]
+
+
 def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_id: str = "session", context: dict[str, Any] | None = None) -> list[Event]:
     """Convert one raw JSON object into one or more evidence events."""
     raw_type = str(raw.get("type", "")).upper()
@@ -435,6 +592,12 @@ def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_
         return normalize_codex(raw, index, session_id, context)
     if raw_type.lower() in CLAUDE_TYPES or (source == "claude_code" and isinstance(raw.get("message"), dict) and "kind" not in raw):
         return normalize_claude(raw, index, session_id, context)
+    if source == "cursor" or (str(raw.get("role", "")).lower() in CURSOR_ROLES and isinstance(raw.get("message"), dict)):
+        return normalize_cursor(raw, index, session_id, context)
+    if source == "cline" or raw.get("ask") or raw.get("say"):
+        return normalize_cline(raw, index, session_id, context)
+    if source == "opencode" or str(raw.get("kind", "")).lower() in OPENCODE_KINDS:
+        return normalize_opencode(raw, index, session_id, context)
     if raw.get("kind") in KINDS:
         data = dict(raw)
         data.setdefault("id", f"e{index:05d}")
@@ -507,6 +670,12 @@ def _infer_source(path: Path) -> str:
         return "codex"
     if ".claude" in lowered or "claude_code" in lowered:
         return "claude_code"
+    if ".cursor" in lowered or "agent-transcripts" in lowered or "cursor" in lowered:
+        return "cursor"
+    if "saoudrizwan.claude-dev" in lowered or ".cline" in lowered or path.name.lower() in {"ui_messages.json", "api_conversation_history.json"}:
+        return "cline"
+    if ".opencode" in lowered or "opencode" in lowered:
+        return "opencode"
     return path.stem.lower()
 
 
@@ -516,6 +685,37 @@ def load_events(path: str | Path, source: str = "auto") -> list[Event]:
     fallback_session = _antigravity_session_id(path, path.stem) if inferred == "antigravity" else path.stem
     events: list[Event] = []
     context: dict[str, Any] = {}
+    if path.suffix.lower() == ".txt" and inferred == "cursor":
+        current_role = ""
+        current: list[str] = []
+        rows: list[dict[str, Any]] = []
+        def flush() -> None:
+            nonlocal current, current_role
+            if current:
+                rows.append({"role": current_role or "assistant", "message": {"role": current_role or "assistant", "content": "\n".join(current)}})
+                current = []
+        for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            marker = re.match(r"^\s*(user|assistant|system)\s*:\s*(.*)$", line, re.IGNORECASE)
+            if marker:
+                flush(); current_role = marker.group(1).lower(); current = [marker.group(2)]
+            else:
+                current.append(line)
+        flush()
+        for i, raw in enumerate(rows):
+            events.extend(normalize_cursor(raw, i, fallback_session, context))
+        return events
+    if path.suffix.lower() == ".json" or path.name.lower() in {"ui_messages.json", "api_conversation_history.json"}:
+        try:
+            parsed = json.loads(path.read_text(encoding="utf-8-sig"))
+            records = parsed if isinstance(parsed, list) else [parsed]
+        except (OSError, json.JSONDecodeError):
+            records = []
+        for i, raw in enumerate(records):
+            if not isinstance(raw, dict):
+                continue
+            raw_session = str(raw.get("session_id", raw.get("sessionId", raw.get("taskId", context.get("session_id", fallback_session)))))
+            events.extend(normalize(raw, i, inferred, raw_session, context))
+        return events
     with path.open("r", encoding="utf-8-sig") as fh:
         for i, line in enumerate(fh):
             line = line.strip()

@@ -2,7 +2,7 @@
 
 ## Deterministic suite
 
-The suite uses fixed canonical, Codex, Claude Code, Antigravity and AGENTS.md revision fixtures. It checks event counts, failure detection, repeated-read detection, timestamp replay and before/after deltas. It exists to prevent parser or visual work from silently breaking the evidence model.
+The suite uses fixed canonical, Codex, Claude Code, Antigravity, Cursor, Cline, OpenCode and AGENTS.md revision fixtures. It checks event counts, failure detection, repeated-read detection, timestamp replay and before/after deltas. It exists to prevent parser or visual work from silently breaking the evidence model.
 
 ## Review rubric
 
@@ -16,6 +16,7 @@ The suite uses fixed canonical, Codex, Claude Code, Antigravity and AGENTS.md re
 | Antigravity fidelity | User wrappers are stripped, planner tool calls are preserved and plain-text results remain visible |
 | Replay fidelity | Event order and timestamp gaps are preserved in `/api/replay` and the CLI |
 | Revision usefulness | A before/after run reports score, failures and AGENTS.md structure deltas |
+| Shareable report | A single HTML file contains replay rows and optional AGENTS.md comparison without network assets |
 
 ## Current baseline
 

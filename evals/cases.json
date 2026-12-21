@@ -1,5 +1,8 @@
 [
   {"name":"canonical demo detects repeated reads","trace":"examples/demo.jsonl","project":"examples/project","expect":{"events":8,"failures":1,"repeated_reads":[{"path":"src/auth.py","count":2}]}},
   {"name":"Antigravity transcript preserves tool and failure evidence","trace":"tests/fixtures/antigravity-transcript.jsonl","expect":{"events":7,"failures":1}},
+  {"name":"Cursor transcript preserves query and tool evidence","trace":"tests/fixtures/cursor-real.jsonl","expect":{"events":5,"failures":0}},
+  {"name":"Cline task messages preserve prompt and command evidence","trace":"tests/fixtures/cline-real.json","expect":{"events":4,"failures":0}},
+  {"name":"OpenCode session logger preserves replayable evidence","trace":"tests/fixtures/opencode-real.jsonl","expect":{"events":5,"failures":0}},
   {"name":"AGENTS.md revision reduces context while the run improves","compare":{"before_trace":"examples/revisions/before.jsonl","after_trace":"examples/revisions/after.jsonl","before_project":"examples/revisions/before-project","after_project":"examples/revisions/after-project"},"expect":{"score_delta":17,"failures":-1,"agents_md":{"lines":-7,"bytes":-242,"bullets":-5}}}
 ]

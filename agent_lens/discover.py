@@ -22,7 +22,13 @@ def _roots(home: Path) -> list[tuple[str, Path]]:
         ('antigravity', home / '.gemini' / 'antigravity-ide'),
         ('antigravity', home / '.antigravity-cli'),
         ('antigravity', home / '.antigravity'),
+        ('cursor', home / '.cursor' / 'projects'),
+        ('cline', home / '.cline' / 'data' / 'tasks'),
+        ('cline', home / '.config' / 'Code' / 'User' / 'globalStorage' / 'saoudrizwan.claude-dev' / 'tasks'),
+        ('cline', home / 'AppData' / 'Roaming' / 'Code' / 'User' / 'globalStorage' / 'saoudrizwan.claude-dev' / 'tasks'),
         ('opencode', home / '.local' / 'share' / 'opencode'),
+        ('opencode', home / '.config' / 'opencode'),
+        ('opencode', home / '.cache' / 'opencode'),
     ]
 
 
@@ -39,6 +45,14 @@ def _paths_for(harness: str, root: Path):
         for path in root.rglob('transcript*.jsonl'):
             if path not in yielded:
                 yield path
+        return
+    if harness == 'cursor':
+        yield from root.rglob('*.jsonl')
+        yield from root.rglob('*.txt')
+        return
+    if harness == 'cline':
+        for name in ('ui_messages.json', 'api_conversation_history.json'):
+            yield from root.rglob(name)
         return
     yield from root.rglob('*.jsonl')
 

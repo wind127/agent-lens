@@ -10,6 +10,7 @@ from .analyze import analyze, compare
 from .schema import dump_events, load_events
 from .discover import discover, latest
 from .replay import replay_json, replay_terminal
+from .report import export_report
 
 
 def _root() -> Path:
@@ -68,6 +69,21 @@ def cmd_replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    after_events = load_events(args.after, args.after_source)
+    after_summary = analyze(after_events, args.after_project or args.project)
+    comparison = None
+    if args.before:
+        before_events = load_events(args.before, args.before_source)
+        before_summary = analyze(before_events, args.before_project or args.project)
+        comparison = compare(before_summary, after_summary)
+    output = export_report(args.output, after_events, after_summary, comparison, args.title)
+    print(f"Wrote {output} · {len(after_events)} events · score {after_summary['rationality_score']}/100")
+    if comparison:
+        print(f"AGENTS.md lines {comparison['agents_md']['delta']['lines']:+d} · bytes {comparison['agents_md']['delta']['bytes']:+d}")
+    return 0
+
+
 def cmd_discover(args: argparse.Namespace) -> int:
     rows = [{'path': str(x.path), 'harness': x.harness, 'size': x.size, 'mtime': x.mtime} for x in discover(args.home, args.limit)]
     print(json.dumps(rows, ensure_ascii=False, indent=2))
@@ -113,6 +129,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--max-gap', type=float, default=5.0, help='maximum wait between events in seconds')
     p.add_argument('--json', action='store_true', help='print replay timing metadata as JSON')
     p.set_defaults(func=cmd_replay)
+    p = sub.add_parser('report', help='export a self-contained shareable HTML review report')
+    p.add_argument('after', help='after/current trace')
+    p.add_argument('--output', required=True, help='output .html path')
+    p.add_argument('--project', help='project root containing AGENTS.md')
+    p.add_argument('--after-project', help='project root for the after run')
+    p.add_argument('--before', help='optional before trace for a comparison section')
+    p.add_argument('--before-project', help='project root for the before run')
+    p.add_argument('--source', dest='after_source', help='adapter source for the after trace')
+    p.add_argument('--after-source', default='auto')
+    p.add_argument('--before-source', default='auto')
+    p.add_argument('--title', default='Agent Lens review')
+    p.set_defaults(func=cmd_report)
     p = sub.add_parser('sample', help='print the sample trace path'); p.set_defaults(func=lambda _: (print(_root() / 'examples' / 'demo.jsonl') or 0))
     args = parser.parse_args(argv)
     try:
