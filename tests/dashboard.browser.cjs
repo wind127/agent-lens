@@ -411,5 +411,14 @@ test('explicit multi-session cohort compares verification and repeat signals', {
   assert.match(text,/2\/2/);
   assert.match(text,/router\.py/);
   assert.match(text,/2 → 0/);
+  assert.equal(await page.locator('.series-metrics dd').count(),6);
+  assert.equal(await page.locator('.series-picker span').first().innerText(),'Choose files');
+  for (const width of [375,320]) {
+    await page.setViewportSize({width,height:860});
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
+  }
+  await page.click('#lang-toggle');
+  await page.click('#project-review summary');
+  assert.equal(await page.locator('.series-picker span').first().innerText(),'选择文件');
   assert.deepEqual(errors,[]);
 });

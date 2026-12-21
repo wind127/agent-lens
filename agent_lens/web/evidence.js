@@ -98,6 +98,7 @@ function evidenceView() {
   for (const [label,ms] of [[dual('Span','总跨度'),a.span_ms], [reasonText('tool'),a.tool_ms],
     [reasonText('turn_gap'),a.turn_gap_ms],[reasonText('retry_gap'),a.retry_gap_ms],
     [dual('Unattributed','未知间隔'),a.unknown_ms]]) metric(label,duration(ms));
+  metric(dual('Unmatched','未配对'),s.unmatched.length);
   para(dual('Tool time merges overlapping measured intervals. Gaps mark boundaries, not verified waiting or thinking.',
             '工具活动按可证实的起止区间取并集。轮次及 API 间隔不等于实际等待或思考时长。'));
   const gaps = s.intervals.filter(v => v.kind !== 'tool');
@@ -159,16 +160,23 @@ function projectReview() {
     '选择本项目至少两条会话。可选的优化后会话按列表顺序一一配对，请确保任务与验证条件一致。')+summary.project_option));
   const inputs = {};
   for (const stage of ['before','after']) {
-    const field=el('label','ledger-row',stage==='before'?dual('Baseline','优化前'):dual('Follow-ups','优化后'));
-    const input=inputs[stage]=el('input');
+    const title=stage==='before'?dual('Baseline','优化前'):dual('Follow-ups','优化后');
+    const field=el('label','ledger-row series-picker');
+    const input=inputs[stage]=el('input','sr-only');
+    label(input,title);
     input.type='file'; input.multiple=true; input.accept='.jsonl,.json,.txt,.ndjson'; input.id='series-'+stage;
-    const filenames=el('small','muted');
-    input.onchange=()=>{filenames.textContent=Array.from(input.files,f=>f.name).join(' · ');out.replaceChildren();};
-    field.append(input,filenames);
+    const empty=stage==='before'?dual('At least two sessions','至少选择两条会话'):dual('Optional','可选');
+    const filenames=el('small','muted',empty);
+    input.onchange=()=>{
+      filenames.textContent=Array.from(input.files,f=>f.name).join(' · ') || empty;
+      out.replaceChildren();
+    };
+    field.append(el('b','',title),input,el('span','',dual('Choose files','选择文件')),filenames);
     panel.append(field);
   }
   const out=el('div','series-output');
-  const run=button('link',async()=>{
+  out.setAttribute('aria-live','polite');
+  const run=button('primary',async()=>{
     run.disabled=true;
     out.replaceChildren();
     try {
@@ -184,15 +192,26 @@ function projectReview() {
       const {groups,evaluation:v,ai}=await post('cohort',payload);
       const metrics={sessions:dual('Sessions','会话'),calls:t('calls'),same_text:reasonText('same_text'),
         retries:dual('Failed retries','连续重试失败'),failures:t('failures'),verified:dual('Passing checks','通过的验证')};
-      for (const [k,label] of Object.entries(metrics)) {
-        out.append(el('div','ledger-row',label+' · '+v.before[k]+(v.after?' → '+v.after[k]:'') ));
-      }
-      if(v.after) out.append(el('b','',dual('Matched checks','验证一致的配对')+' '+v.matched_checks+'/'+v.pairs.length+
+      const heading=el('div','series-heading');
+      heading.append(el('h3','',v.after?dual('Before and after','优化前后对比'):dual('Baseline','优化前')));
+      if(v.after) heading.append(el('span','review-badge '+(v.comparable?'positive':'medium'),
+        dual('Matched checks','验证一致的配对')+' '+v.matched_checks+'/'+v.pairs.length+
         (v.comparable?dual(' · descriptive only',' · 仅作描述性对比'):dual(' · not comparable',' · 不具备可比性'))));
+      const values=el('dl','series-metrics');
+      for (const [k,name] of Object.entries(metrics)) {
+        const cell=el('div');
+        cell.append(el('dt','',name),el('dd','',String(v.before[k])+(v.after?' → '+v.after[k]:'')));
+        values.append(cell);
+      }
+      out.append(heading,values);
       if (!groups.length) out.append(el('p','muted',dual('No recurring signal in this sample.','样本中未发现跨会话重复信号。')));
       for (const g of groups) {
-        out.append(el('h3','',g.id+' · '+g.target+' · '+g.evidence.length+(v.after?' → '+g.after_sessions:'')),
-          el('p','','AGENTS.md · '+g.rule[lang]),el('small','muted',g.evidence.map(r=>'S'+r.session+' #'+r.indices.join(', #')).join(' · ')));
+        const line=el('div','series-heading');
+        line.append(el('h3','',g.id+' · '+g.target),el('span','review-badge info',
+          dual('Affected sessions','涉及会话')+' '+g.evidence.length+(v.after?' → '+g.after_sessions:'')));
+        const rule=el('p','series-rule');
+        rule.append(el('b','','AGENTS.md · '),g.rule[lang]);
+        out.append(line,rule,el('small','muted',g.evidence.map(r=>'S'+r.session+' #'+r.indices.join(', #')).join(' · ')));
       }
       if(groups.length) {
         const note=el('p','muted',dual('Only counts and anonymous signal IDs go to the local model. ','本地模型仅接收统计和匿名信号。')+ai.endpoint);

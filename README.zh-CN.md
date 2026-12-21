@@ -1,6 +1,6 @@
 # Agent Lens
 
-[English](README.md) · **简体中文** · [v0.7.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.7.0) · [一分钟启动](#一分钟启动) · [AI 分析](#ai-分析) · [对比两次运行](#对比-agentsmd-修改前后的效果)
+[English](README.md) · **简体中文** · [v0.8.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.8.0) · [一分钟启动](#一分钟启动) · [AI 分析](#ai-分析) · [统计证据](#统计证据) · [多会话分析](#项目级多会话分析)
 
 **AI 编程助手读了哪些文件，改了什么，跑过哪些命令？** 在本机回放会话，从失败的命令追到助手重新打开的文件，再看它改完代码后，有没有用同一个测试验证修复。
 
@@ -10,7 +10,7 @@
 
 **为什么要读两次 `src/auth.py`？** **16:00:04**，鉴权测试失败。请求没带令牌，服务本应返回 401，却返回了 HTTP 200。助手在 **16:00:05** 重新检查鉴权逻辑，**16:00:07** 修改代码，**16:00:08** 再次运行同一个测试，这次通过了。
 
-Agent Lens 支持 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode**。合并代码前，你可以复核助手的操作。维护团队的 `AGENTS.md` 时，也可以对照两次运行，看看精简规则后重复工作有没有减少。
+Agent Lens 支持 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode**。合并代码前，可以先确认助手验证了什么。维护团队的 `AGENTS.md` 时，可以跨会话找出反复出现的问题，看看精简规则后，重复工作是否减少、原有检查是否仍然通过。
 
 ## 一分钟启动
 
@@ -31,14 +31,14 @@ python -m agent_lens serve
 ```
 
 <details>
-<summary>不用 Git，直接安装 v0.7.0 的 wheel 包</summary>
+<summary>不用 Git，直接安装 v0.8.0 的 wheel 包</summary>
 
 ```bash
-python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.7.0/agent_lens-0.7.0-py3-none-any.whl
+python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.8.0/agent_lens-0.8.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.7.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
+[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.8.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
 
 </details>
 
@@ -80,7 +80,7 @@ python -m agent_lens replay path/to/session.jsonl --speed 10
 python -m agent_lens replay path/to/session.jsonl --speed 0 --json
 ```
 
-终端按日志记录的顺序回放，过长的停顿会缩短。用 `--speed 0` 跳过等待。给 `analyze` 加上 `--normalized events.jsonl --json`，即可保存标准化事件并输出 JSON 摘要。
+终端按日志中的操作时间回放，时间缺失时保留原记录顺序，过长的停顿会缩短。用 `--speed 0` 跳过等待。给 `analyze` 加上 `--normalized events.jsonl --json`，即可保存标准化事件并输出 JSON 摘要。
 
 ## AI 分析
 
@@ -116,19 +116,44 @@ python -m agent_lens diagnose examples/context-review.jsonl --project examples/c
 
 </details>
 
-## 追查单次会话，评测整个项目
+## 统计证据
 
-新版审计功能需在当前源码工作树中使用，已发布的 v0.7.0 安装包尚未包含这些改动。
-
-打开 **统计证据**，分别查看原始记录、展开事件、可见步骤、工具调用、结果与后台通知。选择阶段或回读分类可筛选时间线，点击时间可定位原操作。统计证据覆盖全会话，拖动时间线时概览只统计到游标，回到末尾再显示完整评分和 Token。统计证据页还可以复制完整会话 ID、设置本机别名。别名只保存在当前浏览器来源下。
-
-运行 `python -m agent_lens serve --file examples/series-before-1.jsonl --project examples/context-project --port 0`，进入 **AI 分析 → 项目分析**。在优化前、优化后分别选择两份 `series-before-*.jsonl` 和两份 `series-after-*.jsonl`，检查文件与工具对应的规则建议。需要时可让本地模型选出优先改动。
+**失败之后，助手修好了吗？** 在 **统计证据** 中点击时间，依次查看失败命令、修正操作和验证结果。下面的 Antigravity 合成会话里，助手读不到 `out/run.log`，改用 `out/check/run.log` 后成功取得检查结果。另一次 API 异常仍然保留，便于单独排查。
 
 ```bash
-python -m agent_lens project-review --project examples/context-project --before examples/series-before-1.jsonl examples/series-before-2.jsonl --after examples/series-after-1.jsonl examples/series-after-2.jsonl
+python -m agent_lens serve --file tests/fixtures/antigravity-cli.jsonl --port 0
 ```
 
-请按列表顺序配对同类任务。每一对都需要复跑优化前通过的同名测试命令，并通过优化后观察到的所有检查。仅凭调用次数减少无法判断效果。四份合成样例中，相同文本复读和原样重试失败分别从 2 次降到 0 次，两对验证均通过。这个结果只描述样例。可用 `--after-project` 比较两份规则目录，或用 `--ai-model 模型名 --lang zh` 让本地模型根据匿名信号选出优先改动。详见[指标定义与限制](docs/audit.md#简体中文)。
+<p align="center"><img src="docs/evidence.zh-CN.png" alt="Antigravity 会话的 6 次调用、6 条结果、2 条后台通知，以及从文件缺失到复验成功的时间链接" width="100%"></p>
+
+- **核对数量。** 一条原始记录可能包含多个事件。时间线把已配对的返回结果和后台完成通知归入对应调用。展开「未配对」可以查看缺少关联证据的记录。
+- **定位操作。** 按阶段或读取类型筛选时间线，分别核对文件工具的读写和根据命令推断的路径。示例总跨度为 45 秒，其中有明确起止时间的工具活动占 10 秒，其余 35 秒归为未知间隔。
+- **确认统计范围。** 统计证据覆盖完整会话。拖动回放进度条时，概览只统计到当前位置。回到末尾可查看完整评分和 Token 明细。
+
+## 项目级多会话分析
+
+**哪些问题在不同会话里反复出现？** 选择同一项目的至少两条独立会话。Agent Lens 会归纳反复出现的失败重试和重复读取，标出会话与步骤编号，并为具体工具和文件给出 `AGENTS.md` 修改建议。还可以让本地模型根据匿名信号选出优先改动。
+
+```bash
+python -m agent_lens serve --file examples/series-before-1.jsonl --project examples/context-project --port 0
+```
+
+打开 **AI 分析 → 项目分析 · 对比多次会话**。在「优化前」选择两份 `series-before-*.jsonl`，在「优化后」选择两份 `series-after-*.jsonl`。核对列表顺序后，点击 **分析所选会话**。
+
+<p align="center"><img src="docs/project-review.zh-CN.png" alt="两对会话的工具调用从 12 次降至 6 次，前后各通过两项检查，并给出针对 exec_command 和 src/router.py 的规则建议" width="100%"></p>
+
+这四份合成样例中，工具调用从 **12 次降至 6 次**，返回相同文本的重读和原样重试失败都从 **2 次降至 0 次**。两对会话都复跑并通过了相同的检查。这个结果只描述所选样本，无法单独证明变化由规则修改引起。
+
+<details>
+<summary>用命令行对比多次会话</summary>
+
+```bash
+python -m agent_lens project-review --project examples/context-project --before examples/series-before-1.jsonl examples/series-before-2.jsonl --after examples/series-after-1.jsonl examples/series-after-2.jsonl --lang zh
+```
+
+省略 `--after` 可以先查找反复出现的问题。评测时请按列表顺序配对同类任务。优化前至少要有一项通过的检查，优化后需要复跑这些检查，并通过日志里记录的全部检查。用 `--after-project` 指定另一份规则目录，或用 `--ai-model 模型名` 让本地模型排出优先级。详见[指标定义与限制](docs/audit.md#简体中文)。
+
+</details>
 
 ## 对比 AGENTS.md 修改前后的效果
 
@@ -164,7 +189,7 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 | Cline | VS Code 全局存储或 `~/.cline/data/tasks` | 界面消息、API 历史、工具、路径和错误 |
 | OpenCode | 本地数据、配置和缓存目录 | JSONL 中的提示词、工具、返回结果和时间信息 |
 
-会话列表使用本地文件信息和索引，包括 Codex 会话索引、以只读方式获取的线程信息，以及 Claude Code 会话索引。选中会话时才解析对应日志。标题缺失时显示 ID 或文件名，模型缺失时显示 **未记录**。
+会话列表使用本地文件信息和索引，包括 Codex 会话索引、以只读方式获取的线程信息，以及 Claude Code 会话索引。选中会话时才解析对应日志。未命名的会话显示短 ID，模型缺失时显示 **未记录**。在 **统计证据** 中可以复制完整 ID 或设置本机别名。别名仅保存在当前浏览器的同一主机和端口下。
 
 ## 评测与迭代
 
@@ -177,10 +202,11 @@ python -m agent_lens eval
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>
 
-- **运行评分。** 从 100 分中扣除 60 × 失败操作组占比和 40 × 连续同参重试失败占比，再取整。后续重复失败仅在第二项计入。正常工作量、复核和 API 异常不扣分。
+- **运行评分。** 从 100 分中扣除 60 × 失败操作组占比和 40 × 连续同参重试失败占比，再取整。后续重复失败仅在第二项计入。正常工作量、复核和 API 异常不扣分。缺少明确成败记录时，界面显示横线。对比历史分数前，请用 v0.8.0 重新分析旧日志。
 - **失败信号。** 状态、退出码和输出文本能帮助定位问题。修改后重新运行测试往往很有必要。判断任务是否成功，还需要核实实际结果。运行时长包含空闲时间。
-- **重复读取。** 在同一会话中，规范化后的同一路径从第二次读取起计为重读。一个步骤可能重读多个文件。Agent Lens 能识别文件工具和 `Get-Content`、`cat`、`sed` 等命令，会跳过明确失败的调用和仅在文本里提及的路径。动态路径、通配符和脚本内部的读取可能漏计。
+- **重复读取。** 在同一会话中，规范化后的同一路径从第二次读取起计为重读。一个步骤可能重读多个文件。Agent Lens 能识别文件工具和 `Get-Content`、`cat`、`sed` 等命令，会跳过明确失败的调用和仅在文本里提及的路径。分段续读、区间重叠和修改后复核会分别标注。仅凭两次返回的文本相同，无法断定存在浪费。动态路径、通配符和脚本内部的读取可能漏计。
 - **Codex 的 Token 统计。** 优先按 `token_usage_record` 的线程累计值计算增量，包含上下文压缩。缺少累计值时，按响应 ID 去重后累加。旧版 `token_count` 日志按累计值的变化或单次增量统计。
+- **Antigravity 的 Token 统计。** 每条规划响应只计一次，并计入单独记录的上下文压缩用量。日志缺失的缓存数据保留为未知。部分日志没有说明输入量是否包含缓存。
 
 </details>
 
