@@ -1,3 +1,4 @@
 [
-  {"name":"canonical demo detects repeated reads","trace":"examples/demo.jsonl","project":"examples/project","expect":{"events":8,"failures":1,"repeated_reads":[{"path":"src/auth.py","count":2}]}}
+  {"name":"canonical demo detects repeated reads","trace":"examples/demo.jsonl","project":"examples/project","expect":{"events":8,"failures":1,"repeated_reads":[{"path":"src/auth.py","count":2}]}},
+  {"name":"Antigravity transcript preserves tool and failure evidence","trace":"tests/fixtures/antigravity-transcript.jsonl","expect":{"events":7,"failures":1}}
 ]

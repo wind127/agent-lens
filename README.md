@@ -13,6 +13,13 @@
 - **Agent-framework builders** who need a small, adapter-friendly event schema and deterministic smoke evals.
 - **Reviewers and educators** who want a replayable artifact instead of a terminal scrollback.
 
+## About
+
+Agent Lens is a local-first visual debugger and evaluation surface for coding agents. It gives developers a way to inspect the evidence behind an agent's answer, compare runs and trim instruction overhead without sending prompts, source code or tool output to a hosted service.
+
+## 关于
+
+Agent Lens 是面向 coding agent 的本地优先可视化调试与评测工具。它帮助开发者查看 Agent 答案背后的证据、比较不同运行结果，并减少工程规则带来的上下文负担。Prompt、源代码和工具输出都留在本机。
 ## The problem
 
 An agent can say “done” while the useful evidence is scattered across JSONL transcripts, shell output and changed files. Existing observability platforms are strong for instrumented applications. Coding agents add a different shape with local file effects, long tool-heavy runs, subagents and instruction files.
@@ -24,7 +31,7 @@ Agent Lens answers four review questions in one local dashboard.
 3. Where did it fail, retry or reread the same context?
 4. Is the project instruction surface becoming a liability?
 
-## What ships in this first release
+## What ships in the current release
 
 | View | What you get |
 | --- | --- |
@@ -76,6 +83,16 @@ python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
 
 Supported kinds include `prompt`, `assistant`, `tool_call`, `tool_result`, `file_read`, `file_write`, `shell`, `error` and `subagent`.
 
+### Antigravity transcript adapter
+
+Agent Lens reads the plain-text Antigravity brain transcript and prefers `transcript_full.jsonl` when it is available.
+
+```text
+~/.gemini/antigravity*/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl
+~/.gemini/antigravity*/brain/<conversation-id>/.system_generated/logs/transcript.jsonl
+```
+
+The adapter normalizes `USER_INPUT`, `PLANNER_RESPONSE`, `VIEW_FILE`, `LIST_DIRECTORY`, `CODE_ACTION`, `RUN_COMMAND`, `SEARCH_WEB`, `SYSTEM_MESSAGE` and `ERROR_MESSAGE`. It strips Antigravity metadata wrappers from user prompts, preserves typed tool arguments, captures file and command effects and keeps token counts when the transcript provides them. Opaque SQLite and protobuf conversation stores remain out of scope. The path and vocabulary are consistent with the plain-text formats documented by [aicoder-session-viewer](https://github.com/seastart/aicoder-session-viewer) and [claudescope](https://github.com/vladar107/claudescope).
 ## Evaluate and iterate
 
 Run the built-in deterministic suite.
@@ -127,10 +144,10 @@ Everything runs on your machine. The default server listens on `127.0.0.1`. The 
 ## Roadmap
 
 - [x] Native discovery for common Codex, Claude Code and Antigravity roots
-- [ ] Antigravity transcript adapter
+- [x] Antigravity transcript adapter
 - [ ] Side-by-side before/after comparison for an `AGENTS.md` revision
 - [ ] Export a self-contained HTML review artifact
-- [ ] CI action that fails on configurable regressions
+- [x] GitHub Actions smoke checks for tests, evals and frontend syntax
 - [ ] Optional process and file-system correlation on Linux
 
 ## Contributing
@@ -140,5 +157,3 @@ Open an issue with a small redacted trace, expected normalized events and the us
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-

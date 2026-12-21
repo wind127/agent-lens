@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-import os
+
 
 @dataclass(frozen=True)
 class TraceCandidate:
@@ -16,10 +16,31 @@ def _roots(home: Path) -> list[tuple[str, Path]]:
     return [
         ('codex', home / '.codex' / 'sessions'),
         ('claude_code', home / '.claude' / 'projects'),
+        # Antigravity CLI and IDE keep readable mirrors under brain/<id>.
+        ('antigravity', home / '.gemini' / 'antigravity' ),
+        ('antigravity', home / '.gemini' / 'antigravity-cli'),
+        ('antigravity', home / '.gemini' / 'antigravity-ide'),
+        ('antigravity', home / '.antigravity-cli'),
         ('antigravity', home / '.antigravity'),
-        ('antigravity', home / '.gemini' / 'antigravity'),
         ('opencode', home / '.local' / 'share' / 'opencode'),
     ]
+
+
+def _paths_for(harness: str, root: Path):
+    if harness == 'antigravity':
+        # Prefer the authoritative plain-text transcript. The shorter mirror
+        # is still useful, but SQLite and protobuf state are intentionally out.
+        yielded: set[Path] = set()
+        for pattern in ('brain/*/.system_generated/logs/transcript_full.jsonl', 'brain/*/.system_generated/logs/transcript.jsonl'):
+            for path in root.glob(pattern):
+                yielded.add(path)
+                yield path
+        # Derivative CLIs may use a flatter project/session layout.
+        for path in root.rglob('transcript*.jsonl'):
+            if path not in yielded:
+                yield path
+        return
+    yield from root.rglob('*.jsonl')
 
 
 def discover(home: str | Path | None = None, limit: int = 40) -> list[TraceCandidate]:
@@ -30,21 +51,21 @@ def discover(home: str | Path | None = None, limit: int = 40) -> list[TraceCandi
         if not root.exists():
             continue
         try:
-            candidates = root.rglob('*.jsonl')
+            candidates = _paths_for(harness, root)
+            for path in candidates:
+                key = str(path.resolve())
+                if key in seen:
+                    continue
+                seen.add(key)
+                try:
+                    stat = path.stat()
+                    if stat.st_size == 0:
+                        continue
+                    found.append(TraceCandidate(path, harness, stat.st_mtime, stat.st_size))
+                except OSError:
+                    continue
         except OSError:
             continue
-        for path in candidates:
-            key = str(path.resolve())
-            if key in seen:
-                continue
-            seen.add(key)
-            try:
-                stat = path.stat()
-                if stat.st_size == 0:
-                    continue
-                found.append(TraceCandidate(path, harness, stat.st_mtime, stat.st_size))
-            except OSError:
-                continue
     found.sort(key=lambda x: x.mtime, reverse=True)
     return found[:limit]
 

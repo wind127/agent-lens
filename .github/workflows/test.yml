@@ -1,0 +1,33 @@
+name: test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Run deterministic evaluation
+        run: python -m agent_lens eval
+      - name: Check frontend JavaScript
+        run: node --check agent_lens/web/app.js
+      - name: Compile package
+        run: python -m compileall -q agent_lens

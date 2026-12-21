@@ -2,7 +2,7 @@
 
 ## Smoke suite
 
-The smoke suite uses a fixed canonical trace and checks event count, failures and repeated-read detection. It exists to prevent visual work from silently breaking the analyzer.
+The smoke suite uses fixed canonical and Antigravity transcript fixtures. It checks event counts, failure detection and repeated-read detection. It exists to prevent parser or visual work from silently breaking the evidence model.
 
 ## Review rubric
 
@@ -13,7 +13,8 @@ The smoke suite uses a fixed canonical trace and checks event count, failures an
 | Actionability | Repeated reads, failures and large instruction files produce a recommendation |
 | Privacy | Default server binds only to localhost and does not call external services |
 | Usability | Demo starts with one command and shows a useful first screen |
+| Antigravity fidelity | User wrappers are stripped, planner tool calls are preserved and plain-text results remain visible |
 
 ## Current baseline
 
-The included demo has 8 events, 1 failure record and one repeated file read. The analyzer should report a score below 100 and recommend both retry/repetition review and focused failure handling.
+The included demo has 8 events, 1 failure record and one repeated file read. The Antigravity fixture has 7 normalized events, including a file read, a shell call, an error and a sub-agent report.
