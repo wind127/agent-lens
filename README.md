@@ -76,9 +76,9 @@ New harnesses can be added through adapters without changing the dashboard.
 - **Agent-framework builders** who need a small, adapter-friendly event schema and deterministic smoke evals.
 - **Reviewers and educators** who want a replayable artifact instead of a terminal scrollback.
 
-## 关于
+## About | 关于
 
-Agent Lens 是面向 coding agent 的本地优先可视化调试与评测工具。它帮助开发者查看 Agent 答案背后的证据、比较不同运行结果，并减少工程规则带来的上下文负担。Prompt、源代码和工具输出都留在本机。
+Agent Lens is a local-first visual debugger and evaluation surface for coding agents. It helps developers inspect the evidence behind an agent's answer, compare runs and reduce instruction overhead. Prompts, source code and tool output stay on the user's machine. | Agent Lens 是面向 coding agent 的本地优先可视化调试与评测工具。它帮助开发者查看 Agent 答案背后的证据、比较不同运行结果，并减少工程规则带来的上下文负担。Prompt、源代码和工具输出都留在本机。
 
 ## Why this exists
 
