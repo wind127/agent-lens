@@ -31,8 +31,9 @@ DEMO = (DATA_ROOT / 'examples' / 'demo.jsonl').resolve()
 class Sessions:
     """Only the server can assign a file to a key. Never interpret a key as a path."""
 
-    def __init__(self, path, events, source='auto', home=None):
+    def __init__(self, path, events, source='auto', home=None, media_dir=None):
         self.home = home
+        self.media_dir = media_dir
         self.path = Path(path).resolve()
         self.source = source
         self.lock = threading.Lock()
@@ -69,7 +70,7 @@ class Sessions:
             if item is None or not is_trusted_trace(item.path, item.harness, self.home):
                 raise FileNotFoundError
             path, source = item.path, item.harness
-        events = load_events(path, source)
+        events = load_events(path, source, media_dir=self.media_dir if key=='initial' else None)
         return events, self.describe(path, events, source, key)
 
 
@@ -125,6 +126,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _snapshot(self, summary, info, samples=()):
         data = {**summary, 'trace': info}
+        if self.sessions:
+            data['project_option'] = str(self.project) if self.project else None
+            data['project_bound'] = bool(self.project and (info.get('key') == 'initial' or info.get('bound')))
         if self.reviews and 'context' in data:
             data['ai'] = self.reviews.register(data['context'], samples)
         return data
@@ -133,7 +137,11 @@ class Handler(BaseHTTPRequestHandler):
         if not any(e.name != 'Unparsed line' and (e.kind != 'unknown' or e.metadata) for e in events):
             self._send(422)
             return
-        scan = read_instructions(self.project)
+        # A different session or upload never inherits the initial session's rules.
+        bound = not self.sessions or info.get('key') == 'initial' or parse_qs(urlparse(self.path).query).get('bind') == ['1']
+        if self.sessions:
+            info['bound'] = bound
+        scan = read_instructions(self.project if bound else None)
         summary = analyze(events, scan, include_context=bool(self.reviews))
         payload = {'summary': self._snapshot(summary, info, rule_samples(scan)), 'replay': build_replay(events)}
         self._send(body=json.dumps(payload, ensure_ascii=False, allow_nan=False).encode())
@@ -239,12 +247,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, open_browser: bool = True,
-          source: str = 'auto', *, advisor: LocalModel | None = None) -> str:
+          source: str = 'auto', *, media_dir=None, advisor: LocalModel | None = None) -> str:
     class Dashboard(Handler):
         pass
 
-    Dashboard.events = load_events(trace_path, source)
-    Dashboard.sessions = Sessions(trace_path, Dashboard.events, source)
+    Dashboard.events = load_events(trace_path, source, media_dir=media_dir)
+    Dashboard.sessions = Sessions(trace_path, Dashboard.events, source, media_dir=media_dir)
     Dashboard.reviews = Reviews(advisor or LocalModel())
     scan = read_instructions(project)
     Dashboard.summary = analyze(Dashboard.events, scan, include_context=True)
@@ -263,5 +271,3 @@ def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, 
     finally:
         server.server_close()
     return url
-
-
