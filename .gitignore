@@ -7,3 +7,4 @@ dist/
 dist*/
 .agent-lens/
 .DS_Store
+build/
