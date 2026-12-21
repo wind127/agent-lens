@@ -18,6 +18,7 @@ let review = Review.build([], {}), summary = {};
 let view = 'timeline', filter = 'actions', scope = null, page = 0, expanded = null;
 let cursor = 0, playing = false, timer, request, tipTimer, seekPosition = null;
 let traceLoaded = false;
+let sessions = [], upload = null;
 const t = key => Object.hasOwn(UI.labels, key) ? UI.labels[key][lang === 'zh' ? 1 : 0] : key;
 const count = n => Number(n).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US');
 const total = () => review.rows.length;
@@ -97,6 +98,7 @@ function translate() {
   $$('[data-label]').forEach(n => label(n, t(n.dataset.label)));
   text('#lang-toggle span', lang === 'zh' ? 'English' : '简体中文');
   $('#search').placeholder = t('search');
+  $('#session-search').placeholder = t('findSession');
 }
 
 function theme() {
@@ -121,24 +123,95 @@ function dialog(kind) {
     const head = el('div', 'card-head');
     head.append(el('b', '', t('setupTitle')), copy);
     body.replaceChildren(el('p', '', t('overview')), head, code, el('p', '', t('privateNote')));
+  } else if (kind === 'tokenDetails') {
+    const usage = summary.token_usage;
+    const list = el('dl', 'usage');
+    for (const [key, value] of [['input', usage.input_tokens], ['tokenCache', usage.cached_input_tokens],
+      ['output', usage.output_tokens], ['unsplit', usage.unsplit_tokens], ['tokenTotal', summary.tokens]]) {
+      if ((key === 'tokenCache' || key === 'unsplit') && !value) continue;
+      if (!value && usage.unsplit_tokens === summary.tokens) continue;
+      list.append(el('dt', '', t(key)), el('dd', '', count(value)));
+    }
+    body.replaceChildren(list, el('p', '', t('tokenNote')));
   } else {
     body.replaceChildren(el('p', '', t('scoring')), el('p', '', t('scoreNote')));
   }
   $('#help').showModal();
 }
 
+function agentName(info) {
+  if (info.demo) return t('demo');
+  return info.agent || harness[info.source] || t('local');
+}
+
+function available() {
+  const current = summary.trace;
+  const items = sessions.filter(s => s.key !== current.key);
+  if (upload && current.key !== 'upload') items.push(upload.info);
+  items.push(current);
+  return items.sort((a, b) => b.mtime - a.mtime);
+}
+
+function agentOptions(select, all = false) {
+  const names = new Map();
+  for (const s of available()) {
+    if (!names.has(s.source)) names.set(s.source, agentName(s));
+  }
+  names.set(summary.trace.source, agentName(summary.trace));
+  select.replaceChildren();
+  if (all) select.add(new Option(t('allAgents'), ''));
+  for (const [source, name] of names) select.add(new Option(name, source));
+  select.value = summary.trace.source;
+}
+
+function showSessions() {
+  const agent = $('#picker-agent').value;
+  const query = $('#session-search').value.trim().toLowerCase();
+  const items = available().filter(s => (!agent || s.source === agent) &&
+    [s.title, s.name, s.session_id, s.model, agentName(s)].some(v => v?.toLowerCase().includes(query)));
+  const list = $('#session-options');
+  list.replaceChildren();
+  list.scrollTop = 0;
+  if (!items.length) list.append(el('p', 'empty', t('noMatch')));
+  // Limit the DOM, not the search, even for archives of thousands of runs.
+  function batch(start) {
+    for (const s of items.slice(start, start + pageSize)) {
+      const current = s.key === summary.trace.key;
+      const name = el('span', 'session-title', s.title || s.name);
+      const date = s.mtime ? new Date(s.mtime * 1000).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US') : '';
+      const meta = [agentName(s), s.model, date, s.session_id !== s.title && s.session_id].filter(Boolean);
+      const copy = el('span', 'session-copy');
+      copy.append(name, el('small', '', meta.join(' · ')));
+      const row = button('session-row', () => {
+        $('#picker').close();
+        if (!current) switchSession(s.key);
+      }, copy, icon(current ? 'check' : 'right'));
+      row.setAttribute('aria-current', current);
+      row.title = s.name;
+      list.append(row);
+    }
+    if (items.length > start + pageSize) {
+      const more = button('link', () => { more.remove(); batch(start + pageSize); }, t('more'));
+      list.append(more);
+    }
+  }
+  batch(0);
+}
+
 function header() {
-  const sources = [...new Set(review.rows.map(r => Object.hasOwn(harness, r.source) && harness[r.source]).filter(Boolean))];
-  const demo = summary.trace?.demo ?? (review.rows[0]?.session_id === 'demo' && review.rows[0]?.source === 'demo');
-  text('#source', demo ? t('demo') : sources.length === 1 ? sources[0] : t('local'));
-  text('#trace-name', summary.trace?.name || t('trace'));
-  $('#trace-name').title = $('#trace-name').textContent;
+  const info = summary.trace;
+  agentOptions($('#agent-select'));
+  text('#trace-name', info.title || info.name || t('trace'));
+  $('#session-select').title = [info.title, info.session_id, info.name].filter(Boolean).join('\n');
+  text('#model-name', info.model || t('unavailable'));
+  $('#model-name').title = $('#model-name').textContent;
   text('#duration', review.timed ? duration(review.duration) : t('untimed'));
   text('#event-count', count(total()) + ' ' + t(total() === 1 ? 'event' : 'events'));
   const paired = total() - review.steps.length - review.system.length;
   $('#event-count').title = [t('steps') + ' ' + count(review.steps.length), t('paired') + ' ' + count(paired),
     t('system') + ' ' + count(review.system.length)].join(' · ');
   $('#token-stat').hidden = !summary.tokens;
+  $('#token-stat').title = t('tokenDetails');
   text('#tokens', count(summary.tokens) + ' ' + t('tokens'));
 }
 
@@ -154,7 +227,9 @@ function overview() {
   text('#file-count', count(summary.files.length));
   text('#tool-count', count(summary.tools.reduce((n, tool) => n + tool.count, 0)));
   text('#failures', count(failed.length));
-  text('#repeated-reads', count(repeated.length));
+  const rereads = repeated.reduce((n, s) => n + s.repeatedPaths.length, 0);
+  text('#repeated-reads', count(rereads));
+  $('.signals [data-filter="repeat"]').title = t('repeatTab') + ' ' + count(repeated.length);
   $('.signals [data-filter="failed"]').disabled = !failed.length;
   $('.signals [data-filter="repeat"]').disabled = !repeated.length;
 
@@ -173,7 +248,8 @@ function overview() {
   }
   if (repeated.length) {
     const s = repeated[0];
-    finding(s, 'repeat', t('reread'), Review.shortPath(s.event.path, 38) + ' · ' + review.reads.get(s.event.path) + ' ' + t('times'));
+    const path = s.repeatedPaths[0];
+    finding(s, 'repeat', t('reread'), Review.shortPath(path, 38) + ' · ' + review.reads.get(s.event.session_id).get(path) + ' ' + t('times'));
   }
   if (!findings.childElementCount) {
     const ok = el('div', 'clear-state');
@@ -194,9 +270,7 @@ function pathList() {
       narrow('file', file.path);
     }, el('span', 'cut', Review.shortPath(file.path, 24)));
     link.title = file.path;
-    // A path in a shell command is a mention, not proof the file was read.
-    const other = file.count - file.reads - file.writes;
-    for (const [key, n] of [['read', file.reads], ['write', file.writes], ['mention', other]]) {
+    for (const [key, n] of [['read', file.reads], ['write', file.writes]]) {
       if (n) link.append(el('span', 'path-' + key, t(key) + ' ×' + count(n)));
     }
     paths.append(link);
@@ -474,10 +548,18 @@ function detailPane(s) {
   const pane = el('div', 'detail');
   const e = s.event;
   const facts = el('div', 'facts');
-  for (const value of [e.ts, Object.hasOwn(harness, e.source) ? harness[e.source] : '', e.tool, s.ms ? duration(s.ms) : '', Review.shortPath(e.path)]) {
+  for (const value of [e.ts, Object.hasOwn(harness, e.source) ? harness[e.source] : '', e.tool, s.ms ? duration(s.ms) : '']) {
     if (value) facts.append(el('span', '', value));
   }
   pane.append(facts);
+  for (const kind of ['reads', 'writes']) {
+    for (const path of new Set(s.files[kind])) {
+      const again = kind === 'reads' && s.repeatedPaths.includes(path);
+      const link = button('link file-jump', () => narrow('file', path),
+        icon(again ? 'repeat' : kind), t(again ? 'rereadFlag' : kind === 'reads' ? 'file_read' : 'file_write'), path);
+      pane.append(link);
+    }
+  }
   const cmd = e.kind === 'shell' && Review.commandText(e.input);
   for (const [name, value] of [[cmd ? 'shell' : 'input', cmd || e.input], ['output', Review.outputText(s.output)]]) {
     if (value == null || value === '') continue;
@@ -598,16 +680,7 @@ function timeline(follow) {
 }
 
 function filesView() {
-  const files = new Map();
-  for (const e of review.rows.slice(0, cursor)) {
-    if (!e.path) continue;
-    if (!files.has(e.path)) files.set(e.path, {path: e.path, reads: 0, writes: 0, hits: 0});
-    const f = files.get(e.path);
-    f.hits++;
-    if (e.kind === 'file_read') f.reads++;
-    if (e.kind === 'file_write') f.writes++;
-  }
-  const list = [...files.values()].sort((a, b) => b.hits - a.hits);
+  const list = Review.fileStats(review.rows, cursor);
   const container = $('#files');
   container.scrollTop = 0;
   const head = el('div', 'file-row columns');
@@ -724,6 +797,10 @@ function render() {
 function init(rows, data) {
   review = Review.build(rows, data);
   summary = data;
+  const info = data.trace;
+  sessionStorage.setItem('agent-lens-recent-' + info.source, info.key);
+  if (info.key === 'upload') sessionStorage.removeItem('agent-lens-session');
+  else sessionStorage.setItem('agent-lens-session', info.key);
   traceLoaded = true;
   view = 'timeline';
   cursor = total();
@@ -735,7 +812,11 @@ function init(rows, data) {
   render();
 }
 
-async function load(file) {
+function switchSession(key, refresh = false) {
+  return load(key === 'upload' ? upload.file : null, key, refresh);
+}
+
+async function load(file, key, refresh = false) {
   request?.abort();
   const controller = request = new AbortController();
   const signal = controller.signal;
@@ -744,12 +825,31 @@ async function load(file) {
   $('#loading').hidden = false;
   $('#notice').hidden = true;
   try {
+    if (!traceLoaded || refresh) {
+      const response = await fetch('/api/sessions', {signal});
+      if (!response.ok) throw new Error('catalogError');
+      sessions = await response.json();
+      if (!key && !file) {
+        const last = sessionStorage.getItem('agent-lens-session');
+        if (last && sessions.some(s => s.key === last)) key = last;
+      }
+    }
     if (file) {
       if (file.size > 64 * 1024 * 1024) throw new Error('tooLarge');
       const response = await fetch('/api/open?name=' + encodeURIComponent(file.name), {
         method: 'POST', signal, body: file, headers: {'Content-Type': 'application/octet-stream'},
       });
       if (!response.ok) throw new Error(({413: 'tooLarge', 501: 'restart', 404: 'restart'})[response.status] || 'fileError');
+      const {summary: data, replay} = await response.json();
+      if (!signal.aborted) {
+        data.trace.key = 'upload';
+        data.trace.mtime = file.lastModified / 1000;
+        upload = {file, info: data.trace};
+        init(replay, data);
+      }
+    } else if (key) {
+      const response = await fetch('/api/session?key=' + encodeURIComponent(key), {signal});
+      if (!response.ok) throw new Error('sessionError');
       const {summary: data, replay} = await response.json();
       if (!signal.aborted) init(replay, data);
     } else {
@@ -762,6 +862,11 @@ async function load(file) {
     }
   } catch (err) {
     if (signal.aborted) return;
+    if (!traceLoaded && key && !file) {
+      sessionStorage.removeItem('agent-lens-session');
+      return load();
+    }
+    if (traceLoaded) header();
     const notice = $('#notice');
     notice.dataset.t = UI.labels[err.message] ? err.message : 'loadError';
     notice.textContent = t(notice.dataset.t);
@@ -773,6 +878,24 @@ async function load(file) {
 
 $$('[data-icon]').forEach(node => node.replaceWith(icon(node.dataset.icon)));
 $('#about').onclick = () => dialog('about');
+$('#token-stat').onclick = () => dialog('tokenDetails');
+$('#refresh').onclick = () => switchSession(summary.trace.key, true);
+$('#agent-select').onchange = event => {
+  const options = available().filter(s => s.source === event.target.value);
+  const last = sessionStorage.getItem('agent-lens-recent-' + event.target.value);
+  const target = options.find(s => s.key === last) || options[0];
+  event.target.value = summary.trace.source;
+  if (target) switchSession(target.key);
+};
+$('#session-select').onclick = () => {
+  pause();
+  agentOptions($('#picker-agent'), true);
+  $('#session-search').value = '';
+  showSessions();
+  $('#picker').showModal();
+};
+$('#picker-agent').onchange = showSessions;
+$('#session-search').oninput = showSessions;
 $('#all-files').onclick = () => {
   pause();
   fullRun();

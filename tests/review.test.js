@@ -89,6 +89,21 @@ test('only later reads of the same path are marked, and scope filters use full p
   assert.equal(review.steps[0].event.path, path);
 });
 
+test('a shell step can reread multiple files, independently per session', () => {
+  const shell = (read_paths, session_id = 'one') => event('shell', {
+    path: 'incidental.md', session_id, metadata: {read_paths, write_paths: []},
+  });
+  const rows = [shell(['a', 'b']), shell(['a'], 'two'), shell(['a', 'b', 'a']),
+    event('file_read', {path: 'a', status: 'error', metadata: {read_paths: []}})];
+  const review = Review.build(rows, {});
+  assert.deepEqual(Review.select(review, 4, 'repeat').map(s => s.repeatedPaths), [['a', 'b', 'a']]);
+  assert.equal(Review.select(review, 2, 'repeat').length, 0);
+  assert.equal(Review.select(review, 4, 'actions', '', {type: 'file', value: 'b'}).length, 2);
+  assert.equal(Review.select(review, 4, 'actions', '', {type: 'file', value: 'incidental.md'}).length, 0);
+  assert.equal(Review.fileStats(rows, 1)[0].reads, 1);
+  assert.deepEqual(Review.fileStats(rows, 4).map(f => f.reads), [4, 2]);
+});
+
 test('dense tracks preserve every step and keep failures discoverable', () => {
   const rows = Array.from({length: 2500}, (_, i) => event('shell', {offset_ms: 10 * i}));
   const review = Review.build(rows, {failure_indices: [11]});

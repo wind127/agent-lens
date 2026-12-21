@@ -117,6 +117,30 @@ const Review = (() => {
     return preview(clean);
   }
 
+  // New traces carry per-invocation paths. An explicit empty list excludes
+  // failed calls. Fall back only for earlier traces with dedicated read events.
+  function access(e) {
+    const reads = e.metadata?.read_paths ?? (e.kind === 'file_read' && e.path ? [e.path] : []);
+    const writes = e.metadata?.write_paths ?? (e.kind === 'file_write' && e.path ? [e.path] : []);
+    return {reads, writes};
+  }
+
+  function fileStats(rows, cursor) {
+    const files = new Map();
+    for (const e of rows.slice(0, cursor)) {
+      const paths = access(e);
+      for (const kind of ['reads', 'writes']) {
+        for (const path of paths[kind]) {
+          if (!files.has(path)) files.set(path, {path, reads: 0, writes: 0, hits: 0});
+          const file = files.get(path);
+          file.hits++;
+          file[kind]++;
+        }
+      }
+    }
+    return [...files.values()].sort((a, b) => b.hits - a.hits);
+  }
+
   function build(rows, summary) {
     const failed = Array.isArray(summary.failure_indices) ? new Set(summary.failure_indices) : null;
     const pending = new Map(), reads = new Map(), messages = new Map();
@@ -126,6 +150,7 @@ const Review = (() => {
       const step = {
         index, event: e, failed: problem, lane: lanes[e.kind] || 'system',
         text: description(e), offset: e.offset_ms || 0, repeat: false,
+        files: access(e), repeatedPaths: [],
       };
       if (e.metadata?.record_role === 'task_complete') {
         step.lane = 'messages';
@@ -163,10 +188,13 @@ const Review = (() => {
         system.push(step);
         return;
       }
-      if (e.kind === 'file_read' && e.path) {
-        step.repeat = reads.has(e.path);
-        reads.set(e.path, (reads.get(e.path) || 0) + 1);
+      for (const path of step.files.reads) {
+        if (!reads.has(e.session_id)) reads.set(e.session_id, new Map());
+        const session = reads.get(e.session_id);
+        if (session.has(path)) step.repeatedPaths.push(path);
+        session.set(path, (session.get(path) || 0) + 1);
       }
+      step.repeat = step.repeatedPaths.length > 0;
       if (problem && step.lane === 'system') step.lane = 'errors';
       steps.push(step);
       checkpoints.push(index);
@@ -197,9 +225,10 @@ const Review = (() => {
       if (filter === 'repeat' && !s.repeat) return false;
       if (scope?.type === 'tool' && (!actions.has(s.event.kind) || (s.event.tool || s.event.name) !== scope.value)) return false;
       if (scope?.type === 'group' && !scope.value.has(s.index)) return false;
-      if (scope?.type === 'file' && s.event.path !== scope.value && result?.event.path !== scope.value) return false;
+      if (scope?.type === 'file' && !s.files.reads.includes(scope.value) && !s.files.writes.includes(scope.value)) return false;
       if (!needle) return true;
       return [s.text, s.event.name, s.event.tool, s.event.path, s.event.kind, result?.event.path,
+        ...s.files.reads, ...s.files.writes,
         asText(s.event.input), asText(s.event.output), asText(result?.event.output)]
         .some(v => v && String(v).toLowerCase().includes(needle));
     });
@@ -228,7 +257,7 @@ const Review = (() => {
     return out;
   }
 
-  return {build, select, visible, tracks, resultPreview, preview, shortPath, commandText, outputText};
+  return {build, select, visible, tracks, fileStats, resultPreview, preview, shortPath, commandText, outputText};
 })();
 
 if (typeof module !== 'undefined') module.exports = Review;
