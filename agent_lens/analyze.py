@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
-from .schema import Event
+from .schema import Event, error_signal, execution_failed
 
 
 def _short(path: str) -> str:
@@ -46,25 +46,23 @@ def _read_agents(root: str | Path | None) -> list[dict[str, Any]]:
     return out
 
 
-def _event_text(e: Event) -> str:
-    pieces = [e.name, e.tool, str(e.input), str(e.output), e.path]
-    return ' '.join(pieces).lower()
-
-
-def _failure_signal(value: Any) -> bool:
-    if isinstance(value, dict):
-        if value.get('is_error') is True or value.get('isError') is True:
+def is_failure(event: Event) -> bool:
+    """Use the same signals for the score and the clickable failed steps."""
+    status = event.status.lower()
+    if event.kind == 'error' or status in {'error', 'failed', 'failure', 'cancelled', 'canceled'}:
+        return True
+    if event.kind in {'prompt', 'assistant', 'unknown'}:
+        return False
+    if event.kind == 'tool_result' and isinstance(event.input, dict):
+        if event.input.get('is_error') is True or event.input.get('isError') is True:
             return True
-        for key in ('error', 'exception', 'stderr'):
-            candidate = value.get(key)
-            if candidate not in (None, '', False, [], {}):
-                return True
-        return any(_failure_signal(item) for key, item in value.items() if key not in {'is_error', 'isError'})
-    if isinstance(value, list):
-        return any(_failure_signal(item) for item in value)
-    if isinstance(value, str):
-        return bool(re.search(r'\b(error|failed|failure|exception|traceback)\b', value.lower()))
-    return False
+    if event.kind in {'shell', 'tool_result', 'tool_call'}:
+        outcome = execution_failed(event.output)
+        if outcome is not None:
+            return outcome
+    if status in {'ok', 'success', 'completed', 'succeeded', 'done'}:
+        return False
+    return error_signal(event.output)
 
 
 def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> dict[str, Any]:
@@ -72,11 +70,9 @@ def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> 
     tools = Counter(e.tool or e.name for e in events if e.kind in {'tool_call','file_read','file_write','shell','subagent'} and (e.tool or e.name))
     files = Counter(e.path for e in events if e.path)
     kinds = Counter(e.kind for e in events)
-    failures = [e for e in events if e.kind == 'error' or str(e.status).lower() in {'error','failed','failure'} or _failure_signal(e.input) or _failure_signal(e.output)]
-    reads = [e for e in events if e.kind == 'file_read']
-    writes = [e for e in events if e.kind == 'file_write']
-    shells = [e for e in events if e.kind == 'shell']
-    read_counts = Counter(e.path for e in reads if e.path)
+    failures = [i for i, event in enumerate(events) if is_failure(event)]
+    read_counts = Counter(e.path for e in events if e.kind == 'file_read' and e.path)
+    write_counts = Counter(e.path for e in events if e.kind == 'file_write' and e.path)
     repeated_reads = [(p, n) for p, n in read_counts.items() if n > 1]
     repeated_tools = [(name, n) for name, n in tools.items() if n >= 3]
     total_tokens = sum(e.tokens_in + e.tokens_out for e in events)
@@ -109,9 +105,9 @@ def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> 
         'schema_version': 'agent-lens/0.1',
         'events': len(events), 'sessions': len({e.session_id for e in events}),
         'kinds': dict(kinds), 'tools': [{'name': n or 'unknown', 'count': c} for n,c in tools.most_common()],
-        'files': [{'path': p, 'count': c, 'reads': sum(1 for e in reads if e.path == p), 'writes': sum(1 for e in writes if e.path == p)} for p,c in files.most_common()],
+        'files': [{'path': p, 'count': c, 'reads': read_counts[p], 'writes': write_counts[p]} for p,c in files.most_common()],
         'repeated_reads': [{'path': p, 'count': n} for p,n in sorted(repeated_reads, key=lambda x:-x[1])],
-        'failures': len(failures), 'success_ratio': round(success_ratio, 3), 'rationality_score': score,
+        'failures': len(failures), 'failure_indices': failures, 'success_ratio': round(success_ratio, 3), 'rationality_score': score,
         'tokens': total_tokens, 'output_chars': output_chars, 'agents_md': agents, 'recommendations': recommendations,
     }
 

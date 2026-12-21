@@ -2,11 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-> **Mission control for coding agents.** Turn Codex, Claude Code, Antigravity and other agent runs into an evidence trail you can inspect, compare and improve.
+> **What did your coding agent read, change and run?** Replay a session locally, jump to the command that failed and see which files the agent kept reopening.
 
 [![Local-first](https://img.shields.io/badge/privacy-local--first-c9f56d?style=flat-square&labelColor=11151a&color=c9f56d)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-76e6d0?style=flat-square&labelColor=11151a)](LICENSE) [![MIT](https://img.shields.io/badge/license-MIT-8d9794?style=flat-square&labelColor=11151a)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
-<p align="center"><img src="docs/demo.svg" alt="Agent Lens dashboard preview" width="100%"></p>
+<p align="center"><img src="docs/dashboard.png" alt="Agent Lens shows a failed auth test, a second read of src/auth.py, an edit and a passing test" width="100%"></p>
 
 <p align="center">
   <a href="#start-in-under-a-minute">Start in under a minute</a> ·
@@ -15,9 +15,7 @@
   <a href="#privacy">Privacy</a>
 </p>
 
-Agent Lens is a local-first visual debugger and evaluation surface for coding agents. It helps you answer one practical question: **what evidence supports the agent's answer?**
-
-It reads local traces, normalizes different harness formats and gives you a replayable view of files, tools, commands, failures, retries and instruction overhead. Prompts, source code and tool output stay on your machine.
+Agent Lens helps developers review runs from **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. If you maintain `AGENTS.md`, compare two runs to see whether a shorter set of instructions reduced repeated work. Your prompts, code and tool output stay on your machine.
 
 ## Start in under a minute
 
@@ -30,6 +28,8 @@ python -m agent_lens serve
 ```
 
 Open the printed local URL. Agent Lens checks common local session roots first. If no trace is found, it opens the included demo trace so the first screen is useful immediately.
+
+Choose **Open trace** or drop a UTF-8 JSONL, NDJSON, JSON or Cursor TXT file onto the page. Files up to 64 MiB are parsed in memory on the local server for that tab. Use `--file` for larger traces. The `AGENTS.md` tab always refers to the project selected at startup.
 
 ### Give the setup to a coding agent
 
@@ -47,13 +47,16 @@ python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
 
 ## What you can review
 
+Try the run shown above with `python -m agent_lens serve --file examples/demo.jsonl --project examples/project`. Click the red mark at **4 s** to see why the test failed. Select `src/auth.py` to inspect both reads and the edit, then check the passing rerun at **8 s**.
+
 | View | Review question | Output |
 | --- | --- | --- |
-| **Timeline** | What happened, and in what order? | Normalized events with tools, paths, status and timing |
-| **Flow** | How did intent become an effect? | Evidence map across context, execution, effects and feedback |
-| **AGENTS.md audit** | Is the instruction surface getting noisy? | Size, line count, structure and focus score |
-| **Run health** | Where did the run lose time or repeat work? | Failures, repeated reads, retries and tool leaderboard |
-| **Recommendations** | What should I change next? | Concrete actions tied to observed evidence |
+| **Activity** | Where did the run go wrong? | Select a mark to inspect a step or a group of nearby steps. Drag the slider to replay part of the run. |
+| **Timeline** | What did a command return? | Search steps, open paired inputs and outputs, or select **System** to inspect setup records. |
+| **Files** | Which files did the agent revisit? | Select a path to see reads, writes and other mentions in order. |
+| **Flow** | How did a request lead to a change? | Follow the connected steps and open any node for details. |
+| **AGENTS.md** | Which instruction files need attention? | Compare line counts, sizes, structure and focus scores. |
+| **Run health** | Which steps deserve a closer look? | Jump to failures and rereads, or filter by tool or path. |
 | **Eval harness** | Did a parser or analyzer change regress? | Deterministic JSON cases for smoke checks |
 
 ## Supported harnesses
@@ -170,15 +173,9 @@ Run the built-in deterministic suite.
 python -m agent_lens eval
 ```
 
-The analyzer currently scores a run from 0 to 100 using observable signals.
+The 0–100 run score starts with the percentage of records without a failure signal, including system records. Each extra read of a file costs 2.5 points (up to 22). Each use of a tool after its second call costs 1.5 points (up to 18). The dashboard shows the whole-run score during replay, while the timeline follows the playback position.
 
-- success ratio and explicit error records
-- repeated file reads
-- repeated tool calls that look like retry loops
-- presence and size of `AGENTS.md`
-- whether the trace contains an effect or verification step
-
-The score is a review aid. It is not a claim about model intelligence. A future release can add task-specific holdouts, human labels and cross-run regression reports.
+Use the score to decide where to look. A repeated test may be exactly what you wanted. The `AGENTS.md` focus score and suggestions about verification are separate from the run score.
 
 ## Architecture
 

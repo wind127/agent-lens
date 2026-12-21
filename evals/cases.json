@@ -1,5 +1,6 @@
 [
   {"name":"canonical demo detects repeated reads","trace":"examples/demo.jsonl","project":"examples/project","expect":{"events":8,"failures":1,"repeated_reads":[{"path":"src/auth.py","count":2}]}},
+  {"name":"Codex failure filters point to the nonzero exit and ignore setup and message text","trace":"tests/fixtures/codex-review.jsonl","expect":{"events":8,"failures":1,"failure_indices":[4],"success_ratio":0.875}},
   {"name":"Antigravity transcript preserves tool and failure evidence","trace":"tests/fixtures/antigravity-transcript.jsonl","expect":{"events":7,"failures":1}},
   {"name":"Cursor transcript preserves query and tool evidence","trace":"tests/fixtures/cursor-real.jsonl","expect":{"events":5,"failures":0}},
   {"name":"Cline task messages preserve prompt and command evidence","trace":"tests/fixtures/cline-real.json","expect":{"events":4,"failures":0}},

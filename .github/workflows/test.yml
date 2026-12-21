@@ -28,6 +28,11 @@ jobs:
       - name: Run deterministic evaluation
         run: python -m agent_lens eval
       - name: Check frontend JavaScript
-        run: node --check agent_lens/web/app.js
+        run: |
+          node --check agent_lens/web/app.js
+          node --check agent_lens/web/ui.js
+          node --check agent_lens/web/review.js
+      - name: Test timeline grouping, replay and filters
+        run: node --test tests/review.test.js
       - name: Compile package
         run: python -m compileall -q agent_lens
