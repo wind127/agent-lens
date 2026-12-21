@@ -1,6 +1,6 @@
 # Agent Lens
 
-**English** · [简体中文](README.zh-CN.md) · [v0.6.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.6.0) · [Quick start](#start-in-under-a-minute) · [Compare two runs](#compare-an-agentsmd-revision)
+**English** · [简体中文](README.zh-CN.md) · [v0.7.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.7.0) · [Quick start](#start-in-under-a-minute) · [AI review](#ai-review) · [Compare two runs](#compare-an-agentsmd-revision)
 
 **What did your coding agent read, change and run?** Replay a session on your machine. Follow a failed command back to the file the agent reopened, then check whether the fix passed the same test.
 
@@ -31,14 +31,14 @@ Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --n
 ```
 
 <details>
-<summary>Install the v0.6.0 wheel without Git</summary>
+<summary>Install the v0.7.0 wheel without Git</summary>
 
 ```bash
-python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.6.0/agent_lens-0.6.0-py3-none-any.whl
+python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.7.0/agent_lens-0.7.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-The [release](https://github.com/wind127/agent-lens/releases/tag/v0.6.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
+The [release](https://github.com/wind127/agent-lens/releases/tag/v0.7.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
 
 </details>
 
@@ -82,6 +82,40 @@ python -m agent_lens replay path/to/session.jsonl --speed 0 --json
 
 The terminal replay follows the recorded order and caps long pauses. Use `--speed 0` to skip waits. Add `--normalized events.jsonl --json` to `analyze` to save the normalized stream and print a JSON summary.
 
+## AI review
+
+**Was the second read useful?** Open **AI review** on the auth walkthrough. The failed test, reread, edit and passing retest form a useful sequence. In the checkout example below, two identical reads return the same text, the same test fails twice and the trace ends after an edit. Click **#5** to inspect the failure or **AGENTS.md:3** to see the broad reading rule.
+
+```bash
+python -m agent_lens serve --file examples/context-review.jsonl --project examples/context-project --port 0
+```
+
+<p align="center"><img src="docs/context-review.png" alt="Context review links a failed retry to two timed commands, identical file reads and applicable project instructions" width="100%"></p>
+
+Checks run locally over the full session and the startup project, regardless of replay position. They flag repeated output, unchanged retries, missing test evidence, broad reading rules, duplicates, conflicting test instructions and large stacks of nested instructions. A missing log entry does not prove that a check was skipped. Findings do not change the replay score.
+
+- **Without a model**, inspect the linked evidence or choose **Copy redacted prompt**. You decide where to paste it.
+- **With a local model**, choose **Find local models**, select a chat model and click **Run AI review**. In **Full review**, the model first selects a priority when there are multiple candidates. A second request asks for an action and a way to verify it. Choose a single finding such as `E3` to skip the selection step. Check the source before adopting a suggestion.
+- **To review the wording of rules**, select **Preview AGENTS.md excerpts**. Inspect the text and explicitly opt in before running the model. At most 16 lines and 1,800 characters are included.
+
+<details>
+<summary>Local model setup and command-line examples</summary>
+
+Use a trusted OpenAI-compatible chat server on this computer, such as [Ollama](https://docs.ollama.com/api/openai-compatibility), [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) or [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md). The default endpoint is `http://127.0.0.1:11434/v1`. For another port, add `--ai-base-url http://127.0.0.1:1234/v1`. Only HTTP loopback endpoints with an explicit port are accepted. No model is bundled or downloaded by Agent Lens.
+
+```bash
+python -m agent_lens diagnose --project .
+python -m agent_lens diagnose examples/context-review.jsonl --project examples/context-project --json
+python -m agent_lens diagnose examples/context-review.jsonl --project examples/context-project --focus E3 --prompt
+python -m agent_lens diagnose examples/context-review.jsonl --project examples/context-project --ai-model YOUR_MODEL_ID
+```
+
+Replace `YOUR_MODEL_ID` with the local server's model ID. Add `--lang zh` for Simplified Chinese. The CLI contacts a model only with `--ai-model`. To include original rule excerpts add `--ai-include-rules` to that command. Use `--focus E3` to review just the matching evidence. The dashboard also accepts `AGENT_LENS_AI_MODEL`. Both commands support `AGENT_LENS_AI_BASE_URL` and the optional server-side `AGENT_LENS_AI_KEY`.
+
+By default only counters, up to eight signals and a sample of actions with anonymous request and file IDs reach the model. Raw log paths, prompts, commands, outputs and original rules are excluded. The copyable prompt always uses this mode. A local server can still forward data, so check its settings first. A failed model call leaves the local findings available.
+
+</details>
+
 ## Compare an AGENTS.md revision
 
 Keep the task, model and code as similar as possible. Save the logs and project folders from both runs, then compare them. Try the included pair first.
@@ -124,7 +158,7 @@ The session picker uses local file metadata and indexes, including Codex’s ses
 python -m agent_lens eval
 ```
 
-The 11 deterministic cases include both versions of the walkthrough. Use the results to check parser and scoring changes.
+The 15 deterministic cases cover both walkthroughs, useful rereads, failed retries and the effect of a rule revision. They run without a model.
 
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>

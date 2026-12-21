@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 · 2026-12-21
+
+- Added **AI review** and `agent-lens diagnose`. Inspect repeated reads, failed retries, helpful retests and overlapping `AGENTS.md` instructions with links to replay steps and rule lines.
+- Review anonymous evidence with a local chat model or copy a redacted prompt. Preview and explicitly include rule excerpts to review their wording. Model suggestions are separate from the replay score.
+- Added a checkout walkthrough and four deterministic evaluation cases for context engineering.
+
 ## 0.6.0 · 2026-12-21
 
 - The dashboard now shows the time of day on the replay axis, timeline, flow and findings. Switch between local time and UTC without moving the replay or closing open records.

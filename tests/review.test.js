@@ -1,6 +1,16 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const { readFileSync } = require('node:fs');
 const Review = require('../agent_lens/web/review.js');
+
+test('the AI review script parses and loads before the dashboard initializes', () => {
+  execFileSync(process.execPath, ['--check', require.resolve('../agent_lens/web/diagnosis.js')]);
+  const html = readFileSync(require.resolve('../agent_lens/web/index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(match => match[1]);
+  const review = scripts.indexOf('/diagnosis.js');
+  assert.ok(review >= 0 && review < scripts.indexOf('/app.js'));
+});
 
 function event(kind, data = {}) {
   return {kind, session_id: 'one', name: kind, offset_ms: 0, source: 'codex', ...data};

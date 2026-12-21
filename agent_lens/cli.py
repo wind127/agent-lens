@@ -7,7 +7,10 @@ import webbrowser
 from pathlib import Path
 
 from . import DATA_ROOT
+from .advisor import AdvisorError, LocalModel, evidence, prompt
 from .analyze import analyze, compare
+from .context import diagnose
+from .instructions import read_instructions, rule_samples
 from .schema import dump_events, load_events
 from .discover import discover, latest
 from .replay import replay_json, replay_terminal
@@ -36,6 +39,91 @@ def cmd_eval(args: argparse.Namespace) -> int:
     result = run_evaluation(Path(args.cases))
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result['passed'] else 1
+
+
+def _model_options(parser):
+    parser.add_argument('--ai-model', help='model ID on the local chat server')
+    parser.add_argument('--ai-base-url', help='loopback OpenAI-compatible base URL (default http://127.0.0.1:11434/v1)')
+
+
+def _print_review(review, lang):
+    zh = lang == 'zh'
+    m = review['metrics']
+    print('Agent Lens · ' + ('上下文诊断' if zh else 'Context review'))
+    if zh:
+        print(f"{m['calls']} 次调用 · 读取 {m['reads']} 次 · 写入 {m['writes']} 次 · "
+              f"{m['rule_files']} 份 AGENTS.md · {review['issues']} 项待核查")
+    else:
+        print(f"{m['calls']} calls · {m['reads']} reads · {m['writes']} writes · "
+              f"{m['rule_files']} AGENTS.md files · {review['issues']} to review")
+    if m['repeated_chars']:
+        print(f"重复返回文本共 {m['repeated_chars']:,} 个字符。" if zh else
+              f"Repeated output contained {m['repeated_chars']:,} characters.")
+    if review['project_status'] in ('missing', 'not_selected'):
+        print('未找到或未选择项目规则，无法评估规则覆盖。' if zh else
+              'Project rules are missing or not selected. Instruction coverage is unknown.')
+    if review['partial']:
+        print('部分规则未能完整扫描。' if zh else 'The instruction scan is incomplete.')
+    if not m['calls']:
+        print('没有工具调用可供分析。' if zh else 'No tool calls available to review.')
+    labels = {'high': '优先检查', 'medium': '待核查', 'info': '提示', 'positive': '建议保留'}
+    for item in review['findings']:
+        refs = [f'#{i + 1}' for i in item['indices']]
+        refs += [f"{rule['file']}:{rule['line']}" for rule in item['rules']]
+        if item['path']:
+            refs.append(item['path'])
+        text = item['text'][lang]
+        severity = labels[item['severity']] if zh else item['severity']
+        print(f"\n[{item['id']} · {severity}] {text['title']}  {' · '.join(refs)}")
+        print(f"  {text['observation']}\n  → {text['action']}")
+    if review['omitted']:
+        print(f"+{review['omitted']} " + ('项未展示' if zh else 'more observations omitted'))
+    if response := review.get('ai'):
+        print(f"\nAI · {response['model']} · " + ('建议须核实' if zh else 'Verify these suggestions'))
+        for item in response['advice']:
+            verify = '复验' if zh else 'Verify'
+            ref = item['id']
+            if rule := item.get('rule'):
+                ref += f" · {rule['file']}:{rule['line']}"
+            print(f"[{ref}] {item['reason']}\n  → {item['change']}\n  {verify} · {item['verify']}")
+
+
+def cmd_diagnose(args: argparse.Namespace) -> int:
+    if not args.file and not args.project:
+        raise ValueError('Pass a trace file, --project, or both.')
+    if args.project:
+        selected = Path(args.project)
+        if not selected.is_dir() and not (selected.is_file() and selected.name.casefold() == 'agents.md'):
+            raise ValueError('Pass a project directory or an AGENTS.md file.')
+    if args.prompt and (args.ai_model or args.json):
+        raise ValueError('Use --prompt without --ai-model or --json.')
+    if args.ai_include_rules and not (args.ai_model and args.project):
+        raise ValueError('Use --ai-include-rules only with --project and --ai-model.')
+    events = load_events(args.file, args.source) if args.file else []
+    scan = read_instructions(args.project)
+    review = diagnose(events, scan)
+    if args.focus and not (args.prompt or args.ai_model):
+        raise ValueError('Use --focus with --prompt or --ai-model.')
+    if args.focus and args.focus not in {f['id'] for f in review['findings']}:
+        raise ValueError('Unknown evidence ID for this snapshot.')
+    if args.prompt:
+        print(prompt(evidence(review, args.focus), args.lang))
+        return 0
+    if args.ai_model:
+        try:
+            excerpts = rule_samples(scan) if args.ai_include_rules else ()
+            review['ai'] = LocalModel(args.ai_base_url, args.ai_model).review(
+                evidence(review, args.focus), args.lang, excerpts=excerpts)
+        except AdvisorError as exc:
+            review['ai_error'] = str(exc)
+            message = (f'本地模型分析未完成（{exc}），已保留本地检查结果。' if args.lang == 'zh' else
+                       f"Local model unavailable ({exc}). Local findings retained.")
+            print(message, file=sys.stderr)
+    if args.json:
+        print(json.dumps(review, ensure_ascii=False, indent=2))
+    else:
+        _print_review(review, args.lang)
+    return int('ai_error' in review)
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
@@ -93,7 +181,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     path = Path(args.file) if args.file else (candidate.path if candidate else DATA_ROOT / 'examples' / 'demo.jsonl')
     if candidate:
         print(f'Auto-discovered {candidate.harness} trace: {candidate.path}')
-    serve(path, args.project or Path.cwd(), args.port, open_browser=not args.no_open, source=args.source)
+    serve(path, args.project or Path.cwd(), args.port, open_browser=not args.no_open, source=args.source,
+          advisor=LocalModel(args.ai_base_url, args.ai_model))
     return 0
 
 
@@ -105,7 +194,20 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser('discover', help='find local agent JSONL traces')
     p.add_argument('--home'); p.add_argument('--limit', type=int, default=40); p.set_defaults(func=cmd_discover)
     p = sub.add_parser('serve', help='open the local visual dashboard')
+    _model_options(p)
     p.add_argument('--file'); p.add_argument('--project'); p.add_argument('--source', default='auto'); p.add_argument('--port', type=int, default=8765); p.add_argument('--no-open', action='store_true'); p.set_defaults(func=cmd_serve)
+    p = sub.add_parser('diagnose', help='review context use, tool chains and AGENTS.md with optional local AI')
+    p.add_argument('file', nargs='?', help='trace file (optional for a project-only review)')
+    p.add_argument('--project', help='project root or AGENTS.md to review')
+    p.add_argument('--source', default='auto')
+    p.add_argument('--lang', choices=('en', 'zh'), default='en')
+    p.add_argument('--json', action='store_true', help='include machine-readable evidence')
+    p.add_argument('--prompt', action='store_true', help='print an anonymous review prompt without calling a model')
+    p.add_argument('--focus', default='', metavar='E1', help='focus the prompt or local model on one evidence ID')
+    p.add_argument('--ai-include-rules', action='store_true',
+                   help='include up to 16 original AGENTS.md lines in the local model request (off by default)')
+    _model_options(p)
+    p.set_defaults(func=cmd_diagnose)
     p = sub.add_parser('eval', help='run the built-in quality checks')
     p.add_argument('--cases', default=str(DATA_ROOT / 'evals' / 'cases.json')); p.set_defaults(func=cmd_eval)
     p = sub.add_parser('compare', help='compare two runs and their AGENTS.md revisions')
@@ -141,6 +243,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
     except KeyboardInterrupt:
         return 130
 

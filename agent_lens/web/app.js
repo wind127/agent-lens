@@ -6,6 +6,11 @@ const pageSize = 60;
 const marksByStep = new Map();
 let lang = localStorage.getItem('agent-lens-lang') === 'zh' ? 'zh' : 'en';
 const url = new URL(location.href);
+let startInReview = url.searchParams.get('view') === 'diagnosis';
+if (startInReview) {
+  url.searchParams.delete('view');
+  history.replaceState(null, '', url);
+}
 const requestedLang = url.searchParams.get('lang');
 if (['zh', 'zh-CN', 'en'].includes(requestedLang)) {
   lang = requestedLang === 'en' ? 'en' : 'zh';
@@ -566,7 +571,7 @@ function schedule() {
 function togglePlayback() {
   if (playing) return pause();
   if (isFull()) cursor = 0;
-  if (view === 'agents' || filter !== 'actions' || scope || $('#search').value) {
+  if (fullTraceView() || filter !== 'actions' || scope || $('#search').value) {
     clearFilters();
     view = 'timeline';
   }
@@ -589,12 +594,19 @@ function fullRun() {
   updateControls();
 }
 
+function fullTraceView() {
+  return view === 'agents' || view === 'diagnosis';
+}
+
 function setView(key) {
   view = key;
   page = 0;
   expanded = null;
-  if (view === 'agents') pause();
+  if (fullTraceView()) pause();
   renderView();
+  if (view === 'diagnosis' && $('#explorer').getBoundingClientRect().top > window.innerHeight * .25) {
+    $('#explorer').scrollIntoView({block: 'start'});
+  }
 }
 
 function scrollToPanel(node) {
@@ -801,7 +813,7 @@ function timeline(follow) {
     if (s.repeat) counts.repeat++;
   }
   counts.system = review.system.filter(s => s.index < cursor).length;
-  for (const btn of $$('.filters button')) {
+  for (const btn of $$('#timeline [data-filter]')) {
     const key = btn.dataset.filter;
     btn.querySelector('b').textContent = count(counts[key]);
     btn.setAttribute('aria-pressed', key === filter);
@@ -897,6 +909,22 @@ function fitChains() {
   }
 }
 
+function ruleFiles() {
+  return [...summary.agents_md].sort((a, b) => b.bytes - a.bytes);
+}
+
+function showRule(ref) {
+  const index = ruleFiles().findIndex(f => f.relative === ref.file);
+  if (index < 0) return;
+  pause();
+  view = 'agents';
+  page = Math.floor(index / pageSize);
+  renderView();
+  const line = $('#rule-' + index + '-' + ref.line);
+  line?.focus({preventScroll: true});
+  line?.scrollIntoView({block: 'center'});
+}
+
 function agentsView() {
   const container = $('#agents');
   container.replaceChildren(el('h2', '', t('rules')));
@@ -905,8 +933,8 @@ function agentsView() {
     return;
   }
   container.append(el('p', 'muted', t('projectHint')));
-  const files = [...summary.agents_md].sort((a, b) => b.bytes - a.bytes);
-  for (const file of paginate(files)) {
+  const files = ruleFiles();
+  for (const [i, file] of paginate(files).entries()) {
     const item = el('div', 'rule');
     const name = el('h3');
     name.append(icon('rules'), el('span', '', Review.shortPath(file.path, 92)));
@@ -918,6 +946,13 @@ function agentsView() {
       metrics.append(metric);
     }
     item.append(name, metrics);
+    for (const ref of file.references || []) {
+      const line = el('div', 'rule-evidence');
+      line.id = 'rule-' + (page * pageSize + i) + '-' + ref.line;
+      line.tabIndex = -1;
+      line.append(el('b', '', 'L' + ref.line), el('span', '', ref.excerpt));
+      item.append(line);
+    }
     if (file.lines > 120 || file.bytes > 16000) item.append(el('p', 'multiple', t('large')));
     container.append(item);
   }
@@ -936,7 +971,7 @@ function renderView(follow = false) {
     panel.hidden = name !== view;
     panel.setAttribute('aria-labelledby', tab.id);
   }
-  ({timeline, files: filesView, flow: flowView, agents: agentsView})[view](follow);
+  ({timeline, files: filesView, flow: flowView, agents: agentsView, diagnosis: Diagnosis.render})[view](follow);
 }
 
 function render() {
@@ -950,6 +985,7 @@ function init(rows, data) {
   review = Review.build(rows, data);
   $('#events').classList.toggle('precise', review.start != null && review.duration < 1000);
   summary = data;
+  Diagnosis.reset();
   const info = data.trace ||= {};
   info.source ||= rows.find(row => Object.hasOwn(harness, row.source))?.source || 'generic';
   info.key ||= 'initial';
@@ -965,6 +1001,10 @@ function init(rows, data) {
   clearFilters();
   $('#review').hidden = false;
   render();
+  if (startInReview) {
+    startInReview = false;
+    setView('diagnosis');
+  }
 }
 
 function switchSession(key, refresh = false) {
@@ -1099,7 +1139,7 @@ $('#replay-play').onclick = togglePlayback;
 $('#replay-step').onclick = () => {
   pause();
   if (isFull()) cursor = 0;
-  if (view === 'agents' || filter !== 'actions' || scope || $('#search').value) { view = 'timeline'; clearFilters(); }
+  if (fullTraceView() || filter !== 'actions' || scope || $('#search').value) { view = 'timeline'; clearFilters(); }
   changeCursor(nextIndex());
 };
 $('#replay-reset').onclick = () => { pause(); view = 'timeline'; clearFilters(); changeCursor(0); };
@@ -1112,14 +1152,14 @@ $('#replay-scrubber').oninput = event => {
   const position = Number(event.target.value);
   pause();
   const next = review.timed ? review.rows.findIndex(r => r.offset_ms > position) : position;
-  if (view === 'agents') view = 'timeline';
+  if (fullTraceView()) view = 'timeline';
   changeCursor(!position ? 0 : next < 0 ? total() : next, position);
 };
 $('#replay-scrubber').onkeydown = event => {
   if (!['ArrowRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft'].includes(event.key)) return;
   event.preventDefault();
   pause();
-  if (view === 'agents') view = 'timeline';
+  if (fullTraceView()) view = 'timeline';
   if (['ArrowRight', 'ArrowUp'].includes(event.key)) changeCursor(nextIndex());
   else {
     const prior = review.checkpoints.filter(i => i + 1 < cursor && i !== review.checkpoints.at(-1));

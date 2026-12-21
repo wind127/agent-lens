@@ -4,16 +4,19 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
+const http = require('node:http');
 const path = require('node:path');
 const {chromium} = require('playwright-core');
 
-async function openDashboard(t, timezoneId = 'Asia/Shanghai') {
+async function openDashboard(t, timezoneId = 'Asia/Shanghai', options = {}) {
   const root = path.resolve(__dirname, '..');
   const home = path.join(__dirname, 'fixtures');
   const server = spawn('python', ['-m', 'agent_lens', 'serve', '--no-open', '--port', '0',
-    '--file', 'examples/rollout-auth.jsonl', '--project', 'examples/project'], {
+    '--file', options.file || 'examples/rollout-auth.jsonl', '--project', options.project || 'examples/project',
+    ...(options.endpoint ? ['--ai-base-url', options.endpoint] : [])], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
-    env: {...process.env, HOME: home, USERPROFILE: home, PYTHONUTF8: '1'},
+    env: {...process.env, HOME: home, USERPROFILE: home, PYTHONUTF8: '1',
+      AGENT_LENS_AI_MODEL: '', AGENT_LENS_AI_BASE_URL: '', AGENT_LENS_AI_KEY: ''},
   });
   t.after(() => server.kill());
   const [line] = await once(server.stdout, 'data');
@@ -24,8 +27,8 @@ async function openDashboard(t, timezoneId = 'Asia/Shanghai') {
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
-  await page.goto(url);
-  await page.locator('.event > summary').first().waitFor();
+  await page.goto(url + (options.query || ''));
+  await page.locator(options.query ? '#diagnosis .audit-item' : '.event > summary').first().waitFor();
   return {page, errors};
 }
 
@@ -224,5 +227,114 @@ test('clock labels disambiguate a daylight saving rollback', {timeout: 30000}, a
   assert.match(await ticks.last().innerText(), /01:30:00\s*UTC-05:00/);
   await page.click('#replay-reset');
   assert.equal(await page.locator('#zone-toggle').innerText(), 'UTC-04:00');
+  assert.deepEqual(errors, []);
+});
+
+const contextExample = {file: 'examples/context-review.jsonl', project: 'examples/context-project'};
+
+test('diagnosis links the full session to exact event times and scoped rule lines', {timeout: 45000}, async t => {
+  const {page, errors} = await openDashboard(t, 'Asia/Shanghai', contextExample);
+  const tab = page.locator('[data-view="diagnosis"]');
+  assert.equal(await page.locator('#ai-count').innerText(), '4');
+  await page.click('#replay-reset');
+  await tab.click();
+  assert.equal(await page.locator('.audit-item').count(), 4);
+  assert.equal(await page.locator('.audit-item[open]').count(), 1);
+  await page.click('#audit-expand');
+  assert.equal(await page.locator('.audit-item[open]').count(), 4);
+  await page.click('#audit-expand');
+  assert.equal(await page.locator('.audit-item[open]').count(), 0);
+  await page.click('#audit-E1 summary');
+  const link = page.locator('[data-record="5"]');
+  assert.match(await link.innerText(), /14:18:25/);
+  await link.click();
+  assert.equal(await page.locator('.event[open] .row time').innerText(), '14:18:25');
+  assert.match(await page.locator('.event[open]').innerText(), /pytest -q/);
+  await tab.click();
+  await page.locator('.audit-filters button').filter({hasText: 'Project rules'}).click();
+  assert.equal(await page.locator('.audit-item').count(), 1);
+  await page.locator('.audit-refs button').filter({hasText: 'AGENTS.md:3'}).click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'rule-0-3');
+  assert.match(await page.locator('.rule-evidence:focus').innerText(), /read every file/);
+  await tab.click();
+  await page.click('#lang-toggle');
+  assert.match(await page.locator('.audit-item').innerText(), /规则要求大范围读取/);
+  await page.click('#theme');
+  await page.click('#ai-preview');
+  await page.waitForSelector('#ai-include');
+  for (const width of [320, 375, 768, 1280]) {
+    await page.setViewportSize({width, height: 860});
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('local AI is opt-in and isolated from prompt copy, other traces and model failures', {timeout: 60000}, async t => {
+  const requests = [];
+  let responseId = 'E3';
+  const chat = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    requests.push({path: req.url, body});
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/v1/models') return res.end(JSON.stringify({data: [{id: 'example:1'}]}));
+    if (JSON.parse(body).response_format.json_schema.name === 'context_priority') {
+      const content = JSON.stringify({id: responseId});
+      return res.end(JSON.stringify({choices: [{message: {content}}]}));
+    }
+    const advice = [{id: responseId, reason: '<img src=x> repeated read', change: 'Use a narrower range',
+      verify: 'Compare the output'}];
+    res.end(JSON.stringify({choices: [{message: {content: JSON.stringify({advice})}}]}));
+  });
+  chat.listen(0, '127.0.0.1');
+  t.after(() => chat.close());
+  await once(chat, 'listening');
+  const {page, errors} = await openDashboard(t, 'Asia/Shanghai', {...contextExample,
+    endpoint: 'http://127.0.0.1:' + chat.address().port + '/v1', query: '/?lang=zh&view=diagnosis'});
+  assert.equal(await page.locator('#ai-run').innerText(), '连接本地模型');
+  await page.click('#ai-preview');
+  await page.waitForSelector('#ai-include');
+  assert.equal(await page.isChecked('#ai-include'), false);
+  // Make clipboard fallback deterministic and leave the developer's clipboard alone.
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {value: undefined}));
+  await page.click('#ai-copy');
+  const copied = await page.locator('.model-prompt').inputValue();
+  assert.match(copied, /R1:3/);
+  assert.doesNotMatch(copied, /read every file|checkout\.py|pytest -q/);
+  assert.equal(requests.length, 0);
+  await page.click('#ai-run');
+  await page.waitForSelector('#ai-model');
+  assert.equal(requests.length, 1);
+  await page.selectOption('#ai-focus', 'E3');
+  await page.click('#ai-run');
+  await page.waitForSelector('.model-note');
+  assert.match(await page.locator('.model-note').innerText(), /<img src=x>/);
+  assert.equal(await page.locator('.model-note img').count(), 0);
+  assert.equal(requests[1].path, '/v1/chat/completions');
+  assert.doesNotMatch(requests[1].body, /read every file|checkout\.py|pytest -q/);
+  assert.deepEqual(JSON.parse(requests[1].body).response_format.json_schema.schema.properties.advice.items.properties.id.enum, ['E3']);
+  await page.click('.model-note .evidence-ref');
+  assert.equal(await page.locator('#audit-E3[open]').count(), 1);
+  await page.selectOption('#ai-focus', '');
+  await page.check('#ai-include');
+  responseId = 'R1:3';
+  await page.click('#ai-run');
+  await page.waitForSelector('.model-note');
+  assert.match(requests[2].body, /read every file/);
+  assert.doesNotMatch(requests[2].body, /checkout\.py/);
+  await page.click('#ai-preview');
+  await page.click('.model-note .evidence-ref');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'sample-R1:3');
+  await page.uncheck('#ai-include');
+  responseId = 'E999';
+  await page.click('#ai-run');
+  await page.waitForSelector('.model-error');
+  assert.equal(await page.locator('.audit-item').count(), 4);
+  assert.equal(await page.locator('.model-note').count(), 0);
+  await openRows(page, [{kind: 'file_read', path: 'elsewhere.py'}]);
+  await page.click('[data-view="diagnosis"]');
+  assert.equal(await page.locator('#ai-include, .model-note, .model-error').count(), 0);
+  assert.equal(await page.locator('.audit-item').count(), 1);
+  assert.equal(requests.length, 5);
   assert.deepEqual(errors, []);
 });

@@ -1,49 +1,16 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
 from .schema import Event, error_signal, execution_failed
+from .instructions import Instructions, read_instructions
 
 
 def _short(path: str) -> str:
     return path.replace('\\', '/').split('/')[-1] if path else ''
-
-
-def _read_agents(root: str | Path | None) -> list[dict[str, Any]]:
-    if not root:
-        return []
-    root = Path(root)
-    if root.is_file():
-        candidates = [root] if root.name.lower() == 'agents.md' else []
-    else:
-        try:
-            candidates = list(root.rglob('AGENTS.md')) + list(root.rglob('agents.md'))
-        except OSError:
-            candidates = []
-    out = []
-    seen = set()
-    for path in candidates:
-        key = str(path.resolve())
-        if key in seen:
-            continue
-        seen.add(key)
-        try:
-            text = path.read_text(encoding='utf-8', errors='replace')
-            lines = text.splitlines()
-            headings = sum(1 for line in lines if re.match(r'^#{1,6}\s+', line))
-            bullets = sum(1 for line in lines if re.match(r'^\s*[-*+]\s+', line))
-            out.append({
-                'path': str(path), 'bytes': path.stat().st_size, 'lines': len(lines),
-                'headings': headings, 'bullets': bullets,
-                'score': max(0, min(100, 100 - max(0, len(lines)-80) * 0.35 - max(0, path.stat().st_size-12000) / 400)),
-            })
-        except OSError:
-            pass
-    return out
 
 
 def is_failure(event: Event) -> bool:
@@ -65,7 +32,8 @@ def is_failure(event: Event) -> bool:
     return error_signal(event.output)
 
 
-def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> dict[str, Any]:
+def analyze(events: Iterable[Event], project_root: str | Path | Instructions | None = None, *,
+            include_context: bool = False) -> dict[str, Any]:
     events = list(events)
     tools = Counter(e.tool or e.name for e in events if e.kind in {'tool_call','file_read','file_write','shell','subagent'} and (e.tool or e.name))
     kinds = Counter(e.kind for e in events)
@@ -104,7 +72,8 @@ def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> 
     duplicate_penalty = min(22, reread_count * 2.5)
     retry_penalty = min(18, sum(n - 2 for _, n in repeated_tools) * 1.5)
     score = round(max(0, min(100, 100 * success_ratio - duplicate_penalty - retry_penalty)))
-    agents = _read_agents(project_root)
+    instructions = read_instructions(project_root)
+    agents = [doc['stats'] for doc in instructions.documents]
     recommendations: list[dict[str, str]] = []
     if repeated_reads:
         p, n = sorted(repeated_reads, key=lambda x: -x[1])[0]
@@ -124,7 +93,7 @@ def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> 
         recommendations.append({'severity': 'low', 'title': '补充效果证据', 'detail': '运行中未观察到 shell 或写入动作。若这是只读任务，可忽略，否则建议加入测试或产物验证。'})
     if not recommendations:
         recommendations.append({'severity': 'low', 'title': '证据完整', 'detail': '暂未发现明显的重复、失败或上下文膨胀信号。'})
-    return {
+    result = {
         'schema_version': 'agent-lens/0.1',
         'events': len(events), 'sessions': len({e.session_id for e in events}),
         'kinds': dict(kinds), 'tools': [{'name': n or 'unknown', 'count': c} for n,c in tools.most_common()],
@@ -137,6 +106,18 @@ def analyze(events: Iterable[Event], project_root: str | Path | None = None) -> 
                         'unsplit_tokens': unsplit},
         'output_chars': output_chars, 'agents_md': agents, 'recommendations': recommendations,
     }
+    if include_context:
+        from .context import audit
+        result['context'] = audit(events, instructions, result)
+        # Only the local rule view gets the cited lines. The model receives aliases instead.
+        references = {(ref['file'], ref['line']) for finding in result['context']['findings']
+                      for ref in finding['rules']}
+        for doc in instructions.documents:
+            doc['stats']['references'] = [
+                {'line': number, 'excerpt': line.strip()[:240]}
+                for number, line in enumerate(doc['lines'], 1) if (doc['name'], number) in references]
+            doc['stats']['relative'] = doc['name']
+    return result
 
 
 def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
