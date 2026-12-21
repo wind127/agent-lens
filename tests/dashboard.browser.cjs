@@ -334,7 +334,34 @@ test('local AI is opt-in and isolated from prompt copy, other traces and model f
   await openRows(page, [{kind: 'file_read', path: 'elsewhere.py'}]);
   await page.click('[data-view="diagnosis"]');
   assert.equal(await page.locator('#ai-include, .model-note, .model-error').count(), 0);
+  // No implicit association between an uploaded trace and the launch project.
+  assert.equal(await page.locator('.audit-item').count(), 0);
+  await page.click('[data-view="agents"]');
+  await page.locator('#agents button.link').click();
+  await page.waitForFunction(() => document.querySelector('#timeline').hidden === false);
+  await page.click('[data-view="diagnosis"]');
   assert.equal(await page.locator('.audit-item').count(), 1);
   assert.equal(requests.length, 5);
   assert.deepEqual(errors, []);
+});
+
+test('CLI evidence distinguishes task output, clocks and recovery', {timeout:45000},async t=>{
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',{file:'tests/fixtures/antigravity-cli.jsonl'});
+  assert.equal(await page.innerText('#tool-count'),'6');
+  assert.equal(await page.innerText('#failures'),'2');
+  await page.click('#token-stat');
+  assert.match(await page.innerText('.usage'),/134/);
+  await page.keyboard.press('Escape');
+  await page.click('[data-view="evidence"]');
+  assert.match(await page.innerText('#evidence'),/Recovered/);
+  await page.locator('.phase-link').first().evaluate(e=>e.click());
+  assert.match(await page.innerText('#narrow'),/Phase/);
+  await page.locator('#replay-scrubber').evaluate(e=>{e.value=26000;e.dispatchEvent(new Event('input'));});
+  assert.equal(await page.innerText('#failures'),'0');
+  assert.doesNotMatch(await page.innerText('#timeline'),/FileNotFoundError|checks=4/);
+  await page.click('[data-view="files"]');
+  assert.equal(await page.innerText('.file-row:not(.columns) .last-access time >> nth=0'),'08:00:22');
+  await page.click('#zone-toggle');
+  assert.equal(await page.innerText('.file-row:not(.columns) .last-access time >> nth=0'),'00:00:22');
+  assert.deepEqual(errors,[]);
 });

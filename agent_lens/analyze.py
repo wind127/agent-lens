@@ -62,6 +62,8 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
     reread_count = sum(n - 1 for _, n in repeated_reads)
     from .evidence import collect, usage
     ledger = collect(events, set(failures))
+    from .activity import activity, recovery
+    ledger.update(activity(events, ledger), recoveries=recovery(events,ledger))
     token_usage, usage_rows = usage(events)
     output_chars = sum(len(str(e.output)) for e in events)
     completed = [c for c in ledger['calls'] if c['status'] in ('ok','error')]

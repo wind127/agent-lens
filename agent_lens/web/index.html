@@ -11,6 +11,7 @@
   <script defer src="/review.js"></script>
   <script defer src="/ui.js"></script>
   <script defer src="/diagnosis.js"></script>
+  <script defer src="/evidence.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -124,6 +125,7 @@
             <button role="tab" data-view="files"><i data-icon="files"></i><span data-t="filesTab"></span></button>
             <button role="tab" data-view="flow"><i data-icon="flow"></i><span data-t="flow"></span></button>
             <button role="tab" data-view="agents"><i data-icon="rules"></i>AGENTS.md</button>
+            <button role="tab" data-view="evidence"><i data-icon="stack"></i><span data-t="evidence"></span></button>
             <button role="tab" data-view="diagnosis"><i data-icon="assistant"></i><span data-t="aiReview"></span><b id="ai-count" hidden></b></button>
           </div>
           <div id="timeline" role="tabpanel">
@@ -147,6 +149,7 @@
           <div id="files" role="tabpanel" hidden></div>
           <div id="flow" role="tabpanel" hidden></div>
           <div id="agents" role="tabpanel" hidden></div>
+          <div id="evidence" role="tabpanel" hidden></div>
           <div id="diagnosis" role="tabpanel" hidden></div>
           <div id="pagination" hidden>
             <span aria-live="polite" id="page-info"></span>

@@ -172,15 +172,22 @@ function dialog(kind) {
   } else if (kind === 'tokenDetails') {
     const usage = summary.token_usage || {unsplit_tokens: summary.tokens};
     const list = el('dl', 'usage');
-    for (const [key, value] of [['input', usage.input_tokens], ['tokenCache', usage.cached_input_tokens],
+    for (const [key, value] of [['input', usage.input_tokens], [usage.cache_relation === 'unverified' ? 'cacheRead' : 'tokenCache', usage.cache_read_tokens ?? usage.cached_input_tokens],
+      ['cacheWrite', usage.cache_write_tokens],['planner',usage.planner_response_tokens],['checkpoint',usage.checkpoint_tokens],
       ['output', usage.output_tokens], ['unsplit', usage.unsplit_tokens], ['tokenTotal', summary.tokens]]) {
+      if (value == null && !['cacheWrite','cacheRead'].includes(key)) continue;
       if ((key === 'tokenCache' || key === 'unsplit') && !value) continue;
       if (!value && usage.unsplit_tokens === summary.tokens) continue;
-      list.append(el('dt', '', t(key)), el('dd', '', count(value)));
+      list.append(el('dt', '', t(key)), el('dd', '', value == null ? '—' : count(value)));
     }
-    body.replaceChildren(list, el('p', '', t('tokenNote')));
+    body.replaceChildren(list, el('p', '', t(usage.cache_relation==='unverified'?'uncertain':'tokenNote')));
   } else {
     body.replaceChildren(el('p', '', t('scoring')), el('p', '', t('scoreNote')));
+    const p=summary.score_parts;
+    if (p) {
+      body.append(el('p','','100 − '+p.failure_cost+' − '+p.retry_cost+' = '+summary.rationality_score+' · '+t('success')+' / '+p.denominator));
+      for (const i of p.evidence) body.append(evidenceLink(i));
+    }
   }
   $('#help').showModal();
 }
@@ -214,7 +221,7 @@ function showSessions() {
   const agent = $('#picker-agent').value;
   const query = $('#session-search').value.trim().toLowerCase();
   const items = available().filter(s => (!agent || s.source === agent) &&
-    [s.title, s.name, s.session_id, s.model, agentName(s)].some(v => v?.toLowerCase().includes(query)));
+    [sessionTitle(s),s.title, s.name, s.session_id, s.model, agentName(s)].some(v => v?.toLowerCase().includes(query)));
   const list = $('#session-options');
   list.replaceChildren();
   list.scrollTop = 0;
@@ -223,7 +230,7 @@ function showSessions() {
   function batch(start) {
     for (const s of items.slice(start, start + pageSize)) {
       const current = s.key === summary.trace.key;
-      const name = el('span', 'session-title', s.title || s.name);
+      const name = el('span', 'session-title', sessionTitle(s));
       const date = s.mtime ? new Date(s.mtime * 1000).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US') : '';
       const meta = [agentName(s), s.model, date, s.session_id !== s.title && s.session_id].filter(Boolean);
       const copy = el('span', 'session-copy');
@@ -250,7 +257,7 @@ function header() {
   $('#refresh').disabled = !sessions.length;
   $('#session-select').disabled = !sessions.length;
   $('#agent-select').disabled = !sessions.length;
-  text('#trace-name', info.title || info.name || t('trace'));
+  text('#trace-name', sessionTitle(info));
   $('#session-select').title = [t('chooseSession'), info.title, info.session_id, info.name].filter(Boolean).join('\n');
   text('#model-name', info.model || t('unavailable'));
   $('#model-name').title = $('#model-name').textContent;
@@ -265,13 +272,14 @@ function header() {
 }
 
 function overview() {
+  text('#health-title',t('health')+' · '+dual('Full run','全会话'));
   const hasSteps = review.steps.length > 0;
   const score = hasSteps ? summary.rationality_score : null;
   const repeated = review.steps.filter(s => s.repeat);
   const failed = Review.select(review, total(), 'failed');
   text('#score-value', score ?? '—');
   $('.dial').dataset.state = score == null ? 'empty' : score >= 80 ? 'good' : score >= 60 ? 'warn' : 'bad';
-  text('#success-ratio', hasSteps ? +(summary.success_ratio * 100).toFixed(1) + '%' : '—');
+  text('#success-ratio', hasSteps && summary.success_ratio!=null ? +(summary.success_ratio * 100).toFixed(1) + '%' : '—');
   text('#file-count', count(summary.files.length));
   text('#tool-count', count(summary.tools.reduce((n, tool) => n + tool.count, 0)));
   text('#failures', count(failed.length));
@@ -416,6 +424,7 @@ function drawRoute(tracks, width) {
       points.push({index: mark.focus.index, x: mark.pos * 1000, y: 300 * (index + .5) / lanes.length});
     }
   }
+  if (points.length < 2) return;
   points.sort((a, b) => a.index - b.index);
   let d = 'M' + points[0].x + ' ' + points[0].y;
   for (let i = 1; i < points.length; i++) {
@@ -430,7 +439,7 @@ function chart() {
   hideTip();
   hideGuide();
   const box = $('#lanes'), width = $('.scale').clientWidth;
-  const tracks = Review.tracks(review, width);
+  const tracks = Review.tracks(isFull() ? review : {...review, system:review.system.filter(s=>s.index<cursor), steps:review.steps.filter(s=>s.index<cursor).map(s=>Review.visible(s,cursor))}, width);
   marksByStep.clear();
   box.replaceChildren();
   drawAxis(width);
@@ -546,7 +555,7 @@ function changeCursor(next, position = null) {
   cursor = Math.max(0, Math.min(total(), next));
   if (isFull()) playing = false;
   expanded = null;
-  updateControls();
+  progress();
   renderView(true);
 }
 
@@ -588,21 +597,40 @@ function clearFilters() {
   $('#search').value = '';
 }
 
+function progress() {
+  chart();
+  $('.insights').hidden = !isFull();
+  $('#score-info').hidden = !isFull();
+  $('#token-stat').hidden = !isFull() || !summary.tokens;
+  if (isFull()) { overview(); return; }
+  text('#health-title',dual('At cursor','截至当前游标'));
+  text('#score-value','—');
+  const known=(summary.calls||[]).filter(c=>c.end < cursor && ['ok','error'].includes(c.status));
+  text('#success-ratio',known.length ? (100*known.filter(c=>c.status==='ok').length/known.length).toFixed(1)+'%' : '—');
+  text('#tool-count',(summary.calls||[]).filter(c=>c.index<cursor).length);
+  text('#file-count',Review.fileStats(review.rows,cursor,review.accesses).length);
+  const failures=Review.select(review,cursor,'failed').length;
+  const again=Review.select(review,cursor,'repeat').reduce((n,s)=>n+s.repeatedPaths.length,0);
+  text('#failures',failures); text('#repeated-reads',again);
+  $('.signals [data-filter="failed"]').disabled=!failures;
+  $('.signals [data-filter="repeat"]').disabled=!again;
+}
+
 function fullRun() {
   cursor = total();
   seekPosition = null;
-  updateControls();
+  progress();
 }
 
 function fullTraceView() {
-  return view === 'agents' || view === 'diagnosis';
+  return ['agents','diagnosis','evidence'].includes(view);
 }
 
 function setView(key) {
   view = key;
   page = 0;
   expanded = null;
-  if (fullTraceView()) pause();
+  if (fullTraceView()) { pause(); if (!isFull()) fullRun(); }
   renderView();
   if (view === 'diagnosis' && $('#explorer').getBoundingClientRect().top > window.innerHeight * .25) {
     $('#explorer').scrollIntoView({block: 'start'});
@@ -619,7 +647,7 @@ function jumpTo(step) {
   clearFilters();
   view = 'timeline';
   if (step.system) filter = 'system';
-  if (step.index >= cursor || (step.result && step.result.index >= cursor)) {
+  if (step.index >= cursor) {
     fullRun();
   }
   const list = step.system ? review.system : review.steps;
@@ -641,7 +669,7 @@ function narrow(type, value, lane) {
   clearFilters();
   if (type === 'group' && lane === 'system') filter = 'system';
   scope = {type, value, lane};
-  if (type !== 'file') fullRun();
+  if (type !== 'file' && type !== 'group') fullRun();
   setView('timeline');
   scrollToPanel($('#explorer'));
 }
@@ -649,7 +677,7 @@ function narrow(type, value, lane) {
 function chooseFilter(key, full) {
   pause();
   clearFilters();
-  if (full) fullRun();
+  if (full && isFull()) fullRun();
   filter = key;
   setView('timeline');
   if (full) scrollToPanel($('#explorer'));
@@ -690,7 +718,15 @@ function detailPane(s) {
   for (const value of [Object.hasOwn(harness, e.source) ? harness[e.source] : '', e.tool, s.ms ? duration(s.ms) : '']) {
     if (value) facts.append(el('span', '', value));
   }
+  const result = s.result?.event;
+  if (e.metadata?.time_basis) facts.append(el('span','',e.metadata.time_basis));
+  if (e.metadata?.planned_at) facts.append(dual('Planned','规划'),timestamp({index:s.index,instant:Review.instantOf(e.metadata.planned_at)}));
+  if (result?.metadata?.time_basis) facts.append(result.metadata.time_basis,timestamp(s.result));
+  if (result?.metadata?.exit_code!=null) facts.append(el('b','','exit '+result.metadata.exit_code));
+  if (e.metadata?.raw_index!=null) facts.append('#'+(e.metadata.step_index ?? e.metadata.raw_index));
   pane.append(facts);
+  for (const a of review.accesses.get(s.index)||[]) if(a.end<cursor && a.mode==='read') pane.append(el('p','muted',reasonText(a.reason)+' · '+(a.interval?.join(' ')||a.evidence||'—')));
+  if (s.failed) for (const r of summary.recoveries||[]) if(r.index===s.index && r.verification<cursor) pane.append(reasonText(r.state),evidenceLink(r.fix,dual('Fix','修正')),evidenceLink(r.verification,dual('Verify','核验')));
   for (const kind of ['reads', 'writes']) {
     for (const path of new Set(s.files[kind])) {
       const again = kind === 'reads' && s.repeatedPaths.includes(path);
@@ -712,6 +748,7 @@ function detailPane(s) {
     }
   }
   pane.append(rawDisclosure(t('raw'), e));
+  if (s.launch && s.launch !== s.result) pane.append(rawDisclosure(t('running'),s.launch.event));
   if (s.result) pane.append(rawDisclosure(t('rawResult'), s.result.event));
   return pane;
 }
@@ -724,13 +761,14 @@ function rowStatus(s) {
     flags.append(again);
   }
   let state = '';
-  if (s.failed) state = 'failed';
+  if (s.status === 'cancelled') state='cancelled';
+  else if (s.failed) state = 'failed';
   else if (/^(?:pending|running|started)$/.test(s.status)) state = 'running';
   else if (['shell', 'file_write', 'tool_call', 'subagent', 'file_read'].includes(s.event.kind) &&
       /^(?:ok|success|succeeded|completed|done)$/i.test(s.status)) state = 'ok';
   if (state) {
     const flag = el('span', 'flag ' + state);
-    flag.append(icon({ok: 'check', failed: 'fail', running: 'clock'}[state]), t(state));
+    flag.append(icon({ok: 'check', failed: 'fail', running: 'clock',cancelled:'close'}[state]), t(state));
     flags.append(flag);
   }
   return flags;
@@ -842,7 +880,7 @@ function timeline(follow) {
 }
 
 function filesView() {
-  const list = Review.fileStats(review.rows, cursor);
+  const list = Review.fileStats(review.rows, cursor, review.accesses);
   const container = $('#files');
   container.scrollTop = 0;
   const head = el('div', 'file-row columns');
@@ -928,6 +966,7 @@ function showRule(ref) {
 function agentsView() {
   const container = $('#agents');
   container.replaceChildren(el('h2', '', t('rules')));
+  projectBinding(container);
   if (!summary.agents_md.length) {
     container.append(el('p', 'muted', t('noRules')), el('pre', '', 'python -m agent_lens serve --project path/to/repo'));
     return;
@@ -971,18 +1010,22 @@ function renderView(follow = false) {
     panel.hidden = name !== view;
     panel.setAttribute('aria-labelledby', tab.id);
   }
-  ({timeline, files: filesView, flow: flowView, agents: agentsView, diagnosis: Diagnosis.render})[view](follow);
+  ({timeline, files: filesView, flow: flowView, agents: agentsView, evidence:evidenceView, diagnosis: Diagnosis.render})[view](follow);
 }
 
 function render() {
   header();
-  overview();
-  chart();
+  progress();
   renderView();
 }
 
 function init(rows, data) {
   review = Review.build(rows, data);
+  review.accesses = new Map();
+  for (const a of data.accesses||[]) {
+    if(!review.accesses.has(a.index)) review.accesses.set(a.index,[]);
+    review.accesses.get(a.index).push(a);
+  }
   $('#events').classList.toggle('precise', review.start != null && review.duration < 1000);
   summary = data;
   Diagnosis.reset();
@@ -997,7 +1040,7 @@ function init(rows, data) {
   cursor = total();
   seekPosition = null;
   // Release hidden panes and listeners referring to a previously opened trace.
-  for (const node of $$('#files, #flow, #agents, #tip, #narrow')) node.replaceChildren();
+  for (const node of $$('#files, #flow, #agents, #evidence, #tip, #narrow')) node.replaceChildren();
   clearFilters();
   $('#review').hidden = false;
   render();
@@ -1011,7 +1054,8 @@ function switchSession(key, refresh = false) {
   return load(key === 'upload' ? upload.file : null, key, refresh);
 }
 
-async function load(file, key, refresh = false) {
+async function load(file, key, refresh = false, bind = false) {
+  const binding = bind || (refresh && summary.project_bound && summary.trace?.key===key) ? '&bind=1' : '';
   request?.abort();
   const controller = request = new AbortController();
   const signal = controller.signal;
@@ -1033,7 +1077,7 @@ async function load(file, key, refresh = false) {
     }
     if (file) {
       if (file.size > 64 * 1024 * 1024) throw new Error('tooLarge');
-      const response = await fetch('/api/open?name=' + encodeURIComponent(file.name), {
+      const response = await fetch('/api/open?name=' + encodeURIComponent(file.name)+binding, {
         method: 'POST', signal, body: file, headers: {'Content-Type': 'application/octet-stream'},
       });
       if (!response.ok) throw new Error(({413: 'tooLarge', 501: 'restart', 404: 'restart'})[response.status] || 'fileError');
@@ -1045,7 +1089,7 @@ async function load(file, key, refresh = false) {
         init(replay, data);
       }
     } else if (key) {
-      const response = await fetch('/api/session?key=' + encodeURIComponent(key), {signal});
+      const response = await fetch('/api/session?key=' + encodeURIComponent(key)+binding, {signal});
       if (!response.ok) throw new Error('sessionError');
       const {summary: data, replay} = await response.json();
       if (!signal.aborted) init(replay, data);

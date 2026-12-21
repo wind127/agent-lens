@@ -18,7 +18,7 @@ from .report import export_report
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
-    events = load_events(args.file, args.source)
+    events = load_events(args.file, args.source, media_dir=args.media_dir)
     summary = analyze(events, args.project)
     if args.normalized:
         dump_events(events, args.normalized)
@@ -29,6 +29,9 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         tool_text = ", ".join([str(x["name"]) + " x" + str(x["count"]) for x in summary["tools"][:8]]) or "none"
         print("Tools: " + tool_text)
         print(f"Files: {len(summary['files'])} · failures: {summary['failures']} · tokens: {summary['tokens']}")
+        print(f"Records {summary['raw_records']} · calls {summary['tool_calls']} · results {summary['tool_results']} · notifications {summary['notifications']}")
+        for key in ('commands','file_sources','token_usage','activity','score_parts'):
+            print(key, json.dumps(summary[key], ensure_ascii=False))
         for rec in summary['recommendations']:
             print(f"- [{rec['severity']}] {rec['title']}: {rec['detail']}")
     return 0
@@ -181,8 +184,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     path = Path(args.file) if args.file else (candidate.path if candidate else DATA_ROOT / 'examples' / 'demo.jsonl')
     if candidate:
         print(f'Auto-discovered {candidate.harness} trace: {candidate.path}')
-    serve(path, args.project or Path.cwd(), args.port, open_browser=not args.no_open, source=args.source,
-          advisor=LocalModel(args.ai_base_url, args.ai_model))
+    serve(path, args.project, args.port, open_browser=not args.no_open, source=args.source,
+          media_dir=args.media_dir, advisor=LocalModel(args.ai_base_url, args.ai_model))
     return 0
 
 
@@ -190,10 +193,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='agent-lens', description='Visualize and evaluate AI coding agent traces locally.')
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('analyze', help='analyze a JSONL trace')
+    p.add_argument('--media-dir', help='explicit trusted session .tempmediaStorage for local image comparison')
     p.add_argument('file'); p.add_argument('--project', help='project root containing AGENTS.md'); p.add_argument('--source', default='auto'); p.add_argument('--normalized'); p.add_argument('--json', action='store_true'); p.set_defaults(func=cmd_analyze)
     p = sub.add_parser('discover', help='find local agent JSONL traces')
     p.add_argument('--home'); p.add_argument('--limit', type=int, default=40); p.set_defaults(func=cmd_discover)
     p = sub.add_parser('serve', help='open the local visual dashboard')
+    p.add_argument('--media-dir', help='explicit trusted session .tempmediaStorage for local image comparison')
     _model_options(p)
     p.add_argument('--file'); p.add_argument('--project'); p.add_argument('--source', default='auto'); p.add_argument('--port', type=int, default=8765); p.add_argument('--no-open', action='store_true'); p.set_defaults(func=cmd_serve)
     p = sub.add_parser('diagnose', help='review context use, tool chains and AGENTS.md with optional local AI')
@@ -250,8 +255,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == '__main__':
     sys.exit(main())
-
-
-
-
-

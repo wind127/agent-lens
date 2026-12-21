@@ -30,7 +30,7 @@ const Review = (() => {
   }
 
   function commandText(input) {
-    const value = input?.cmd ?? input?.command ?? input?.shell_command ?? input?.action?.command ?? input;
+    const value = input?.CommandLine ?? input?.cmd ?? input?.command ?? input?.shell_command ?? input?.action?.command ?? input;
     if (Array.isArray(value)) return value.join(' ');
     if (typeof value !== 'string') return '';
     // Some Codex rollouts wrap a shell invocation in a tools.exec_command call.
@@ -125,10 +125,22 @@ const Review = (() => {
     return {reads, writes};
   }
 
-  function fileStats(rows, cursor) {
+  function fileStats(rows, cursor, accesses) {
     const files = new Map();
     for (let index = 0; index < cursor && index < rows.length; index++) {
       const paths = access(rows[index]);
+      if (accesses && rows[index].source === 'antigravity') {
+        const hits = accesses.get(index) || [];
+        for (const a of hits) {
+          if (!a.counted || a.end >= cursor) continue;
+          if (!files.has(a.path)) files.set(a.path, {path:a.path, reads:0, writes:0, hits:0});
+          const f = files.get(a.path);
+          f.lastIndex = Math.max(f.lastIndex ?? 0, a.end);
+          f.hits++;
+          f[a.mode+'s']++;
+        }
+        continue;
+      }
       for (const kind of ['reads', 'writes']) {
         for (const path of paths[kind]) {
           if (!files.has(path)) files.set(path, {path, reads: 0, writes: 0, hits: 0});
@@ -213,7 +225,8 @@ const Review = (() => {
       if (key && e.kind === 'tool_result' && pending.has(key)) {
         const call = pending.get(key);
         call.result = step;
-        pending.delete(key);
+        if (e.metadata?.launch) call.launch = step;
+        else pending.delete(key);
         checkpoints.push(index);
         return;
       }
@@ -258,10 +271,10 @@ const Review = (() => {
   }
 
   function visible(step, cursor) {
-    const result = step.result?.index < cursor ? step.result : null;
+    const result = step.result?.index < cursor ? step.result : step.launch?.index < cursor ? step.launch : null;
     const waiting = step.result && !result && !step.failed;
     return {
-      ...step, result, failed: step.failed || Boolean(result?.failed),
+      ...step, result, launch: step.launch?.index < cursor ? step.launch : null, failed: step.failed || Boolean(result?.failed),
       output: result ? result.event.output : step.event.output,
       status: waiting ? 'running' : result?.event.status || step.event.status,
       ms: result?.event.duration_ms || step.event.duration_ms,
