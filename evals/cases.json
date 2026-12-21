@@ -1,0 +1,3 @@
+[
+  {"name":"canonical demo detects repeated reads","trace":"examples/demo.jsonl","project":"examples/project","expect":{"events":8,"failures":1,"repeated_reads":[{"path":"src/auth.py","count":2}]}}
+]

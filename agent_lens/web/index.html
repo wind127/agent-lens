@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Lens · 看见 Agent 的每一步</title>
+  <meta name="description" content="Agent Lens 是一个本地优先的 AI coding agent 可视化与评测面板。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="#"><span class="brand-mark">✦</span><span>AGENT LENS</span><small>LOCAL EVIDENCE</small></a>
+      <div class="top-actions"><span class="privacy"><i></i> Only on your machine</span><label class="upload">Open JSONL<input id="file-input" type="file" accept=".jsonl,.ndjson,.json" /></label><a class="github" href="https://github.com/wind127/agent-lens" target="_blank">GitHub ↗</a></div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">MISSION CONTROL FOR CODING AGENTS</p>
+          <h1>Stop guessing.<br><em>See the evidence.</em></h1>
+          <p class="lede">把 Codex、Claude Code、Antigravity 的黑箱执行，变成一条可审计的证据链。工具、文件、失败和上下文负担，一眼看清。</p>
+          <div class="hero-cta"><button id="jump-timeline" class="btn primary">Inspect this run <span>↓</span></button><a class="btn ghost" href="https://github.com/wind127/agent-lens#one-line-deploy-prompt" target="_blank">One-line deploy prompt <span>↗</span></a></div>
+          <div class="signal-row"><div><strong id="hero-score">—</strong><span>reasoning score</span></div><div><strong id="hero-events">—</strong><span>evidence events</span></div><div><strong id="hero-files">—</strong><span>files touched</span></div></div>
+        </div>
+        <div class="hero-art" aria-label="Agent Lens evidence map illustration"><div class="orb orb-a"></div><div class="orb orb-b"></div><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="art-card card-main"><div class="card-head"><span class="live-dot"></span><span>RUN / demo-session</span><span class="mono">02:00:09</span></div><div class="mini-flow"><span class="node user">U</span><i></i><span class="node read">R</span><i></i><span class="node shell">⌘</span><i></i><span class="node write">W</span><i></i><span class="node test">✓</span></div><div class="art-caption"><b>evidence, connected</b><span>each action keeps its raw input + result</span></div></div><div class="art-card card-float"><span class="tiny-label">CONTEXT PRESSURE</span><b>38<span>%</span></b><div class="meter"><i></i></div><small>healthy headroom</small></div><div class="art-label label-a">TOOL CALLS</div><div class="art-label label-b">FILE EFFECTS</div></div>
+      </section>
+
+      <section class="problem-grid"><div class="problem-intro"><p class="eyebrow">WHY THIS EXISTS</p><h2>你的 Agent 很忙。<br>但它做得对吗？</h2><p>终端滚过去的日志无法回答三个关键问题：它读了什么、为什么反复读、规则文件是否正在吞掉上下文。</p></div><div class="pain"><span class="pain-num">01</span><b>黑箱执行</b><p>只看到“已完成”，看不到真实工具参数、文件路径和失败原因。</p></div><div class="pain"><span class="pain-num">02</span><b>上下文膨胀</b><p>AGENTS.md 越写越长，重复读取和隐性重试悄悄抬高成本。</p></div><div class="pain"><span class="pain-num">03</span><b>评测缺证据</b><p>没有统一事件格式，就无法比较一次优化是否真的让 Agent 变好。</p></div></section>
+
+      <section id="dashboard" class="dashboard-section"><div class="section-title"><div><p class="eyebrow">LIVE TRACE / DEMO DATA</p><h2>一条运行，四个视角</h2></div><div class="view-switch"><button class="active" data-view="timeline">Timeline</button><button data-view="flow">Flow</button><button data-view="agents">AGENTS.md</button></div></div>
+        <div class="dashboard-grid"><aside class="side-panel"><div class="panel-label">RUN HEALTH</div><div class="score-ring"><span id="score-value">—</span><small>/ 100</small></div><p id="score-caption">正在读取证据…</p><div class="health-list"><div><span class="dot green"></span>success ratio <b id="success-ratio">—</b></div><div><span class="dot amber"></span>repeated reads <b id="repeated-reads">—</b></div><div><span class="dot red"></span>failures <b id="failures">—</b></div></div><div class="panel-label top-gap">TOP TOOLS</div><div id="tool-list" class="tool-list"></div></aside><div class="main-panel"><div class="timeline-head"><span>EVENT STREAM</span><span id="event-count">— events</span></div><div id="timeline" class="timeline"></div><div id="flow" class="flow hidden"></div><div id="agents" class="agents-view hidden"></div></div></div>
+      </section>
+
+      <section class="principles"><div><p class="eyebrow">DESIGN PRINCIPLES</p><h2>让优化有迹可循</h2></div><div class="principle"><span>01</span><b>local-first</b><p>不上传 prompt、工具输出或代码。静态 UI + 本地 Python server。</p></div><div class="principle"><span>02</span><b>adapter-friendly</b><p>先归一化为一套事件 schema，再接入新的 Agent harness。</p></div><div class="principle"><span>03</span><b>actionable evals</b><p>每个分数都能回到原始证据，并给出下一步优化建议。</p></div></section>
+
+      <section class="install"><div><p class="eyebrow">ZERO-FRICTION START</p><h2>两条命令，开始审计</h2><p>支持 Python 3.10+，没有数据库、账号或云端依赖。</p></div><div class="code-card"><div class="code-head"><span>TERMINAL</span><button id="copy-install">copy</button></div><pre><code>git clone https://github.com/wind127/agent-lens
+cd agent-lens
+python -m agent_lens serve --file examples/demo.jsonl</code></pre></div></section>
+    </main>
+    <footer><span>AGENT LENS · MIT LICENSE</span><span>Built for people who review agent work, not just admire it.</span></footer>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
