@@ -10,10 +10,13 @@ class AntigravityAdapterTests(unittest.TestCase):
         events = load_events(ROOT / 'tests/fixtures/antigravity-transcript.jsonl', 'antigravity')
         self.assertEqual(events[0].kind, 'prompt')
         self.assertEqual(events[0].input, 'Fix the failing auth test')
+        self.assertEqual(events[0].metadata['model'], 'gemini-4-neon-high')
         self.assertEqual(events[1].kind, 'file_read')
         self.assertEqual(events[1].path, 'src/auth.py')
         self.assertEqual(events[1].tokens_in, 120)
-        self.assertEqual(events[2].kind, 'file_read')
+        self.assertEqual(events[2].kind, 'tool_result')
+        self.assertEqual(events[2].parent_id, events[1].parent_id)
+        self.assertEqual(events[5].parent_id, events[4].parent_id)
         self.assertEqual(events[4].kind, 'shell')
         self.assertEqual(events[5].status, 'error')
         self.assertEqual(events[6].kind, 'subagent')
@@ -23,6 +26,8 @@ class AntigravityAdapterTests(unittest.TestCase):
         summary = analyze(events)
         self.assertEqual(summary['failures'], 1)
         self.assertEqual(summary['tools'][0]['name'], 'view_file')
+        self.assertEqual(summary['files'], [{'path': 'src/auth.py', 'count': 1, 'reads': 1, 'writes': 0}])
+        self.assertEqual(summary['reread_count'], 0)
 
 if __name__ == '__main__':
     unittest.main()

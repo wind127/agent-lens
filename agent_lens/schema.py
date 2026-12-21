@@ -9,8 +9,8 @@ from typing import Any, Iterable, TextIO
 
 KINDS = {"prompt", "assistant", "tool_call", "tool_result", "file_read", "file_write", "shell", "error", "subagent", "unknown"}
 ANTIGRAVITY_TYPES = {"USER_INPUT", "PLANNER_RESPONSE", "VIEW_FILE", "LIST_DIRECTORY", "CODE_ACTION", "RUN_COMMAND", "SEARCH_WEB", "SYSTEM_MESSAGE", "ERROR_MESSAGE", "GENERIC"}
-CODEX_TOP_TYPES = {"session_meta", "turn_context", "event_msg", "response_item"}
-CLAUDE_TYPES = {"user", "assistant", "system", "progress", "file-history-snapshot", "queue-operation"}
+CODEX_TOP_TYPES = {"session_meta", "turn_context", "event_msg", "response_item", "token_usage_record", "compacted"}
+CLAUDE_TYPES = {"user", "assistant", "system", "progress", "file-history-snapshot", "queue-operation", "custom-title"}
 CURSOR_ROLES = {"user", "assistant", "system"}
 OPENCODE_KINDS = {"user-message", "user-text", "llm-text", "thinking", "tool-call", "subtask", "agent-switch", "step-finish", "assistant-done", "session-status", "retry"}
 
@@ -124,33 +124,63 @@ def _status(value: Any, default: str = "") -> str:
     return raw or default
 
 
-def execution_failed(value: Any) -> bool | None:
-    """An explicit tool error or exit code takes precedence over free text."""
-    if isinstance(value, dict):
-        if value.get("is_error") is True or value.get("isError") is True or value.get("success") is False:
-            return True
-        for key in ("exit_code", "exitCode", "returncode"):
-            if key in value and value[key] is not None:
-                return _number(value[key]) != 0
-    if isinstance(value, str):
-        exit_code = re.search(r"(?im)^\s*(?:process exited with code|exit code:?)\s+(-?\d+)\s*$", value)
-        if exit_code:
-            return bool(exit_code.group(1).lstrip('-0'))
+def _result_status(value: dict[str, Any]) -> bool | None:
+    if value.get("is_error") is True or value.get("isError") is True or value.get("success") is False:
+        return True
+    for key in ("exit_code", "exitCode", "returncode"):
+        if key in value and re.fullmatch(r"-?\d+", str(value[key])):
+            return bool(str(value[key]).lstrip("-0"))
     return None
 
 
-def error_signal(value: Any) -> bool:
+def execution_failed(value: Any) -> bool | None:
+    """An explicit tool error or exit code takes precedence over free text."""
+    if isinstance(value, list):
+        # A single Codex invocation may return a header followed by several
+        # separate text blocks. A failed command wins over successful siblings.
+        result = None
+        for part in value:
+            status = execution_failed(part)
+            if status is True:
+                return True
+            if status is False:
+                result = False
+        return result
+    if isinstance(value, dict):
+        status = _result_status(value)
+        if status is not None or value.get("type", "text") not in ("input_text", "output_text", "text"):
+            return status
+        value = value.get("text")
+    if isinstance(value, str):
+        # Only parse a command header or an entire JSON envelope. Searching
+        # inside stdout misclassifies logs, source code and example exit codes.
+        text = re.sub(r"(?i)^\s*Script completed[^\n]*\n(?:Wall time:[^\n]*\n)?Output:\s*", "", value).strip()
+        code = re.match(r"(?i)^(?:(?:chunk id|wall time|original token count):[^\n]*\n)*"
+                        r"(?:process exited with code|exit code:?)\s+(-?\d+)\s*(?:\n|$)", text)
+        if code:
+            return bool(code[1].lstrip("-0"))
+        if text.startswith("{") and text.endswith("}"):
+            try:
+                return _result_status(json.loads(text))
+            except (ValueError, RecursionError):
+                return None
+    return None
+
+
+def error_signal(value: Any, *, envelope: bool = True) -> bool:
     """Look for failure evidence in a result, not mentions in an instruction."""
-    outcome = execution_failed(value)
+    outcome = execution_failed(value) if envelope else None
+    if not envelope and isinstance(value, dict):
+        outcome = _result_status(value)
     if outcome is not None:
         return outcome
     if isinstance(value, dict):
         for key in ("error", "exception"):
             if value.get(key) not in (None, "", False, [], {}):
                 return True
-        return any(error_signal(value[k]) for k in ("result", "output", "text", "content", "stderr") if k in value)
+        return any(error_signal(value[k], envelope=False) for k in ("result", "output", "text", "content", "stderr") if k in value)
     if isinstance(value, list):
-        return any(error_signal(item) for item in value)
+        return any(error_signal(item, envelope=False) for item in value)
     if isinstance(value, str):
         return bool(re.search(
             r"(?im)^\s*(?:error\b|failed\b|failure\b|exception\b|script failed\b|traceback \(most recent|fatal:)"
@@ -230,7 +260,8 @@ def _antigravity_session_id(path: Path, fallback: str) -> str:
     return fallback
 
 
-def normalize_antigravity(raw: dict[str, Any], index: int, session_id: str = "session") -> list[Event]:
+def normalize_antigravity(raw: dict[str, Any], index: int, session_id: str = "session",
+                          context: dict[str, Any] | None = None) -> list[Event]:
     """Normalize Antigravity brain transcript steps.
 
     Antigravity writes one JSON object per step. The adapter understands the
@@ -243,28 +274,39 @@ def normalize_antigravity(raw: dict[str, Any], index: int, session_id: str = "se
     status = _status(raw.get("status"))
     meta = {"antigravity_type": typ, "step_index": raw.get("step_index"), "record_source": raw.get("source", "")}
     base = f"e{index:05d}"
+    pending = context.setdefault("antigravity_calls", {}).setdefault(sid, {}) if context is not None else {}
 
     if typ == "USER_INPUT":
+        pending.clear()
+        setting = re.search(r"<USER_SETTINGS_CHANGE>\s*([\w./:-]+)\s*</USER_SETTINGS_CHANGE>",
+                            _content_text(raw.get("content")))
+        if setting:
+            meta["model"] = setting[1]
         return [Event(base, sid, ts, "prompt", "User prompt", status or "ok", input=_antigravity_request(_content_text(raw.get("content"))), source="antigravity", metadata=meta)]
 
     if typ == "PLANNER_RESPONSE":
+        pending.clear()
         events: list[Event] = []
         calls = raw.get("tool_calls", raw.get("toolCalls", []))
         if isinstance(calls, dict):
             calls = [calls]
         if not isinstance(calls, list):
             calls = []
-        tokens_in = int(raw.get("input_tokens", raw.get("inputTokens", 0)) or 0)
-        tokens_out = int(raw.get("output_tokens", raw.get("outputTokens", 0)) or 0)
+        tokens_in, tokens_out = _token_counts(raw)
         for offset, call in enumerate(calls):
             name, payload, call_id = _antigravity_call_parts(call)
-            events.append(Event(f"{base}-{offset}", sid, ts, _tool_kind(name, payload), name, name, status if status == "error" else "", _path_from(payload), 0, tokens_in if offset == 0 else 0, tokens_out if offset == 0 else 0, payload, "", call_id, "antigravity", {**meta, "record_role": "tool_call"}))
+            call_id = call_id or f"{base}-{offset}"
+            pending.setdefault(name.upper(), []).append(call_id)
+            events.append(Event(f"{base}-{offset}", sid, ts, _tool_kind(name, payload), name, name,
+                                status if status == "error" else "", _path_from(payload), input=payload,
+                                parent_id=call_id, source="antigravity", metadata={**meta, "record_role": "tool_call"}))
         text = _content_text(raw.get("content"))
         if text.strip() and text.strip().lower() not in {"null", "none"}:
             events.append(Event(f"{base}-reply", sid, ts, "assistant", "Assistant", status, output=text, source="antigravity", metadata={**meta, "record_role": "assistant"}))
-        if events:
-            return events
-        return [Event(base, sid, ts, "assistant", "Assistant", status, output=text, source="antigravity", metadata=meta)]
+        if not events:
+            events.append(Event(base, sid, ts, "assistant", "Assistant", status, output=text, source="antigravity", metadata=meta))
+        events[0].tokens_in, events[0].tokens_out = tokens_in, tokens_out
+        return events
 
     result_map = {
         "VIEW_FILE": ("file_read", "View file"),
@@ -277,7 +319,15 @@ def normalize_antigravity(raw: dict[str, Any], index: int, session_id: str = "se
     if typ in result_map:
         kind, name = result_map[typ]
         content = raw.get("content", "")
-        path = _path_from(raw) or _path_from(content)
+        # A planner invocation and its system result are one operation. Text
+        # printed by the tool can mention other files without opening them.
+        call_id = _first(raw, "call_id", "tool_call_id", default="")
+        if pending.get(typ) and (not call_id or call_id in pending[typ]):
+            call_id = call_id or pending[typ][0]
+            pending[typ].remove(call_id)
+            return [Event(base, sid, ts, "tool_result", name, name, status, parent_id=call_id,
+                          output=content, source="antigravity", metadata=meta)]
+        path = _path_from({k: v for k, v in raw.items() if k != "content"})
         return [Event(base, sid, ts, kind, name, name, status, path, 0, 0, 0, raw.get("tool_calls", ""), content, source="antigravity", metadata=meta)]
     if typ == "SYSTEM_MESSAGE":
         return [Event(base, sid, ts, "subagent", "Sub-agent report", status, input=raw.get("sender", ""), output=raw.get("content", ""), parent_id=str(raw.get("sender", "")), source="antigravity", metadata=meta)]
@@ -304,13 +354,80 @@ def _codex_message_blocks(value: Any) -> list[Any]:
     return [value] if value not in (None, "") else []
 
 
+@dataclass
+class _CodexUsage:
+    """One session's counters. Only deltas belong in the additive Event fields."""
+
+    totals: tuple[int, ...] = (0, 0, 0)
+    total: int = 0
+    unsplit: Event | None = None
+    responses: set[str] = field(default_factory=set)
+    # Old rollouts have only token_count. New ones can send both streams in
+    # either order; token_usage_record also covers context compaction.
+    legacy: list[Event] | None = field(default_factory=list)
+
+    def account(self, event: Event, payload: dict[str, Any], modern: bool) -> None:
+        if not modern and self.legacy is None:
+            return
+        info = payload.get("info") if isinstance(payload.get("info"), dict) else payload
+        cumulative = info.get("thread_token_usage" if modern else "total_token_usage")
+        detail = info.get("usage" if modern else "last_token_usage")
+        if not isinstance(detail, dict):
+            detail = info
+        tin, tout = _token_counts(cumulative)
+        amount = _number(cumulative.get("total_tokens")) if isinstance(cumulative, dict) else 0
+        snapshot = tin > 0 or tout > 0 or amount > 0
+        if not snapshot:
+            tin, tout = _token_counts(detail)
+            amount = _number(detail.get("total_tokens"))
+        if tin <= 0 and tout <= 0 and amount <= 0:
+            return
+
+        if modern and self.legacy is not None:
+            # Keep all raw evidence, but undo any provisional contributions.
+            for row in self.legacy:
+                row.tokens_in = row.tokens_out = 0
+                row.metadata.pop("cached_input_tokens", None)
+            self.legacy = None
+            self.responses.clear()
+            self.totals = (0, 0, 0)
+            self.total = 0
+
+        response = str(payload.get("response_id") or info.get("response_id") or "")
+        if response:
+            if response in self.responses and not snapshot:
+                return
+            self.responses.add(response)
+        cached = _number(_first(cumulative if snapshot else detail, "cached_input_tokens", "cachedInputTokens"))
+        counts = (tin, tout, min(cached, tin))
+        # Repeated or out-of-order snapshots do not lower the high-water mark.
+        delta = tuple(max(0, value - old if snapshot else value) for value, old in zip(counts, self.totals))
+        self.totals = tuple(old + change for old, change in zip(self.totals, delta))
+        event.tokens_in, event.tokens_out, event.metadata["cached_input_tokens"] = delta
+        # A total-only snapshot cannot be split into input and output. Reconcile
+        # the outstanding balance if a later snapshot supplies the breakdown.
+        if self.unsplit:
+            self.unsplit.metadata.pop("unsplit_tokens", None)
+            self.unsplit = None
+        amount = tin + tout if tin or tout else amount
+        self.total = max(self.total, amount) if snapshot else self.total + amount
+        remaining = self.total - self.totals[0] - self.totals[1]
+        if remaining > 0:
+            self.unsplit = event
+            event.metadata["unsplit_tokens"] = remaining
+        if self.legacy is not None:
+            self.legacy.append(event)
+
+
 def normalize_codex(raw: dict[str, Any], index: int, session_id: str = "session", context: dict[str, Any] | None = None) -> list[Event]:
     """Normalize Codex CLI rollout JSONL records observed under ~/.codex/sessions."""
     context = context if context is not None else {}
     payload = raw.get("payload") if isinstance(raw.get("payload"), dict) else raw.get("item") if isinstance(raw.get("item"), dict) else {}
     top_type = str(raw.get("type", "")).lower()
     payload_type = str(_first(payload, "type", "event", "kind", default="")).lower()
-    sid = str(_first(payload, "session_id", "sessionId", "conversation_id", default=context.get("session_id", session_id)))
+    sid = str(_first(payload, "session_id", "sessionId", "conversation_id", "thread_id",
+                     default=_first(raw, "session_id", "sessionId", "conversation_id", "thread_id",
+                                    default=context.get("session_id", session_id))))
     if top_type == "session_meta":
         sid = str(_first(payload, "session_id", "sessionId", "id", default=sid))
         context["session_id"] = sid
@@ -325,6 +442,26 @@ def normalize_codex(raw: dict[str, Any], index: int, session_id: str = "session"
         context["cwd"] = _first(payload, "cwd", default=context.get("cwd", ""))
         return [Event(base, sid, ts, "unknown", "Turn context", "", "ok", input=payload, source="codex", metadata={**meta, "record_role": "turn_context"})]
 
+    if top_type == "token_usage_record" or (top_type == "event_msg" and payload_type in {"token_count", "token_usage_record"}):
+        modern = top_type == "token_usage_record" or payload_type == "token_usage_record"
+        record = payload or raw
+        event = Event(base, sid, ts, "unknown", "Token usage", status="ok", source="codex",
+                      input=record if modern else record.get("info", record),
+                      metadata={**meta, "record_role": "token_usage_record" if modern else "token_count"})
+        ledgers = context.setdefault("codex_usage", {})
+        fallback = context.get("fallback_session", session_id)
+        if "session_id" not in context and sid != fallback:
+            # In an excerpt without session_meta the first named counter can
+            # follow anonymous token_count rows for the very same session.
+            context["session_id"] = sid
+            if fallback in ledgers:
+                ledgers[sid] = ledgers.pop(fallback)
+                for old in ledgers[sid].legacy or ():
+                    old.session_id = sid
+        ledger = ledgers.setdefault(sid, _CodexUsage())
+        ledger.account(event, record, modern)
+        return [event]
+
     if top_type == "event_msg":
         event_type = payload_type
         if event_type == "user_message":
@@ -333,9 +470,6 @@ def normalize_codex(raw: dict[str, Any], index: int, session_id: str = "session"
         if event_type == "agent_message":
             text = _content_text(_first(payload, "message", "content", default=""))
             return [Event(base, sid, ts, "assistant", "Assistant", "", "ok", output=text, source="codex", metadata={**meta, "record_role": event_type})]
-        if event_type == "token_count":
-            tin, tout = _token_counts(payload)
-            return [Event(base, sid, ts, "unknown", "Token usage", "", "ok", tokens_in=tin, tokens_out=tout, input=payload.get("info", payload), source="codex", metadata={**meta, "record_role": event_type})]
         if event_type == "patch_apply_end":
             success = payload.get("success")
             status = _status(payload.get("status"), "ok" if success is not False else "error")
@@ -390,12 +524,13 @@ def normalize_codex(raw: dict[str, Any], index: int, session_id: str = "session"
     return [Event(base, sid, ts, "unknown", top_type or "Codex record", "", "", input=raw, source="codex", metadata=meta)]
 
 
-def _claude_usage(message: dict[str, Any], context: dict[str, Any]) -> tuple[int, int]:
+def _claude_usage(message: dict[str, Any], context: dict[str, Any], session_id: str) -> tuple[int, int]:
     usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
-    key = str(message.get("id") or context.get("request_id") or "")
-    if key and key in context.setdefault("claude_usage_seen", set()):
+    mid = str(message.get("id") or context.get("request_id") or "")
+    key = (session_id, mid)
+    if mid and key in context.setdefault("claude_usage_seen", set()):
         return 0, 0
-    if key:
+    if mid and any(_token_counts(usage)):
         context.setdefault("claude_usage_seen", set()).add(key)
     return _token_counts(usage)
 
@@ -411,7 +546,7 @@ def normalize_claude(raw: dict[str, Any], index: int, session_id: str = "session
     request_id = str(raw.get("requestId", message.get("id", "")))
     context["request_id"] = request_id
     meta = {"claude_type": typ, "request_id": request_id, "message_id": message.get("id", ""), "is_sidechain": bool(raw.get("isSidechain", False))}
-    tokens_in, tokens_out = _claude_usage(message, context) if typ == "assistant" else (0, 0)
+    tokens_in, tokens_out = _claude_usage(message, context, sid) if typ == "assistant" else (0, 0)
     content = message.get("content", raw.get("content", ""))
     blocks = content if isinstance(content, list) else [content]
     events: list[Event] = []
@@ -611,7 +746,7 @@ def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_
     """Convert one raw JSON object into one or more evidence events."""
     raw_type = str(raw.get("type", "")).upper()
     if source == "antigravity" or raw_type in ANTIGRAVITY_TYPES:
-        return normalize_antigravity(raw, index, session_id)
+        return normalize_antigravity(raw, index, session_id, context)
     if raw_type.lower() in CODEX_TOP_TYPES or (source == "codex" and isinstance(raw.get("payload"), dict)):
         return normalize_codex(raw, index, session_id, context)
     if raw_type.lower() in CLAUDE_TYPES or (source == "claude_code" and isinstance(raw.get("message"), dict) and "kind" not in raw):
@@ -709,12 +844,37 @@ def load_events(path: str | Path, source: str = "auto") -> list[Event]:
         return read_events(stream, path, source)
 
 
+def _record_identity(raw: dict[str, Any], event: Event) -> None:
+    """Keep explicit identity fields, never looking inside arbitrary tool inputs."""
+    fields = [raw]
+    if isinstance(raw.get("message"), dict):
+        fields.append(raw["message"])
+    payload = raw.get("payload")
+    if isinstance(payload, dict) and (raw.get("type") in {"session_meta", "turn_context", "token_usage_record"}
+                                     or raw.get("type") == "event_msg" and payload.get("type") in
+                                     {"thread_settings_applied", "token_usage_record", "task_started"}):
+        fields.append(payload)
+    for item in fields:
+        model = _first(item, "model", "modelID", "modelId", "model_id")
+        if isinstance(model, dict):
+            model = _first(model, "modelID", "id", "name")
+        if isinstance(model, str) and model.strip():
+            event.metadata["model"] = model.strip()
+        title = _first(item, "customTitle", "sessionTitle", "session_title", "thread_name", "title")
+        if isinstance(title, str) and title.strip() and event.kind in {"unknown", "prompt", "assistant"}:
+            event.metadata["session_title"] = title.strip()
+        if isinstance(item.get("originator"), str) and item["originator"].strip():
+            event.metadata["originator"] = item["originator"].strip()
+
+
 def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]:
     """Read an open stream. The path is only a hint for the adapter and session."""
+    from .file_access import annotate_file_access
+
     inferred = source if source != "auto" else _infer_source(path)
     fallback_session = _antigravity_session_id(path, path.stem) if inferred == "antigravity" else path.stem
     events: list[Event] = []
-    context: dict[str, Any] = {}
+    context: dict[str, Any] = {"fallback_session": fallback_session}
     if path.suffix.lower() == ".txt" and inferred == "cursor":
         current_role = ""
         current: list[str] = []
@@ -734,6 +894,7 @@ def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]
         flush()
         for i, raw in enumerate(rows):
             events.extend(normalize_cursor(raw, i, fallback_session, context))
+        annotate_file_access(events)
         return events
 
     def records():
@@ -758,7 +919,11 @@ def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]
             events.append(Event(f"e{i:05d}", fallback_session, "", "unknown", "Unparsed line", output=raw, source=inferred))
             continue
         raw_session = str(_first(raw, "session_id", "sessionId", "taskId", "conversation_id", default=context.get("session_id", fallback_session)))
-        events.extend(normalize(raw, i, inferred, raw_session, context))
+        rows = normalize(raw, i, inferred, raw_session, context)
+        if rows:
+            _record_identity(raw, rows[0])
+            events.extend(rows)
+    annotate_file_access(events)
     return events
 
 
