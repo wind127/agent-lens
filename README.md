@@ -1,0 +1,141 @@
+# ✦ Agent Lens
+
+> **Mission control for coding agents.** Turn Codex, Claude Code, Antigravity and other agent runs into an evidence trail you can inspect, compare and improve.
+
+[![Local-first](https://img.shields.io/badge/privacy-local--first-c9f56d?style=flat-square&labelColor=11151a&color=c9f56d)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-76e6d0?style=flat-square&labelColor=11151a)](LICENSE) [![MIT](https://img.shields.io/badge/license-MIT-8d9794?style=flat-square&labelColor=11151a)](LICENSE)
+
+<p align="center"><img src="docs/demo.svg" alt="Agent Lens dashboard preview" width="100%"></p>
+
+## Who this is for
+
+- **AI-assisted developers** who need to verify what an agent actually read, ran and changed.
+- **Teams maintaining `AGENTS.md`** who want evidence about context bloat, repeated reads and noisy rules.
+- **Agent-framework builders** who need a small, adapter-friendly event schema and deterministic smoke evals.
+- **Reviewers and educators** who want a replayable artifact instead of a terminal scrollback.
+
+## The problem
+
+An agent can say “done” while the useful evidence is scattered across JSONL transcripts, shell output and changed files. Existing observability platforms are strong for instrumented applications. Coding agents add a different shape with local file effects, long tool-heavy runs, subagents and instruction files.
+
+Agent Lens answers four review questions in one local dashboard.
+
+1. What did the agent do, in order?
+2. Which tools and files dominated the run?
+3. Where did it fail, retry or reread the same context?
+4. Is the project instruction surface becoming a liability?
+
+## What ships in this first release
+
+| View | What you get |
+| --- | --- |
+| **Timeline** | Every normalized event with kind, tool, path, status and raw input/output hints |
+| **Flow** | A compact evidence map across intent, context, execution, effects and feedback |
+| **AGENTS.md audit** | File size, line count, headings, bullets and a focus score |
+| **Run health** | Deterministic rationality score, failure count, repeated reads and tool leaderboard |
+| **Recommendations** | Concrete next actions tied to the observed evidence |
+| **Eval harness** | JSON cases that can gate parser and analyzer changes |
+
+This repository is intentionally local-first. The server binds to `127.0.0.1`, reads files on demand and sends no telemetry.
+
+## Install and run
+
+Requires Python 3.10 or newer. There is no database, account or Docker setup.
+
+```bash
+git clone https://github.com/wind127/agent-lens
+cd agent-lens
+python -m agent_lens serve --file examples/demo.jsonl
+```
+
+Open the printed local URL. The demo trace is included, so the first screen is useful immediately.
+
+### One-line deploy prompt
+
+Paste this into Codex, Claude Code, Antigravity or another coding agent.
+
+```text
+Clone https://github.com/wind127/agent-lens, cd into it, run `python -m agent_lens serve --file examples/demo.jsonl --no-open`, then tell me the local URL.
+```
+
+### Inspect your own run
+
+```bash
+python -m agent_lens analyze path/to/session.jsonl --project path/to/repo
+python -m agent_lens analyze path/to/session.jsonl --normalized .agent-lens/normalized.jsonl --json
+python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
+```
+
+The parser accepts the canonical schema below and uses conservative heuristics for common Claude Code, Codex-style and generic JSONL records. New harnesses can be added without changing the UI.
+
+## Canonical event shape
+
+```json
+{"id":"e42","session_id":"run-7","ts":"2026-12-21T02:00:04Z","kind":"shell","name":"pytest","tool":"pytest","path":"","status":"ok","duration_ms":880,"tokens_in":0,"tokens_out":0,"input":{"command":"pytest -q"},"output":"1 passed","parent_id":"","source":"codex","metadata":{}}
+```
+
+Supported kinds include `prompt`, `assistant`, `tool_call`, `tool_result`, `file_read`, `file_write`, `shell`, `error` and `subagent`.
+
+## Evaluate and iterate
+
+Run the built-in deterministic suite.
+
+```bash
+python -m agent_lens eval
+```
+
+The analyzer currently scores a run from 0 to 100 using observable signals.
+
+- success ratio and explicit error records
+- repeated file reads
+- repeated tool calls that look like retry loops
+- presence and size of `AGENTS.md`
+- whether the trace contains an effect or verification step
+
+The score is a review aid. It is not a claim about model intelligence. A future release can add task-specific holdouts, human labels and cross-run regression reports.
+
+## Architecture
+
+```text
+raw JSONL ──> adapters / normalizer ──> agent-lens/0.1 events
+                                      ├─> analyzer ──> summary + recommendations
+                                      └─> local HTTP server ──> static dashboard
+```
+
+The first implementation uses Python standard library only. That keeps installation small and makes the project easy to embed in CI or wrap around a new harness.
+
+## Research notes
+
+The initial feature decisions were informed by active open-source projects checked on **2026-12-21**. GitHub star counts and update dates below are a snapshot and will change over time.
+
+| Project | Stars at research time | Useful idea we borrowed | Boundary |
+| --- | ---: | --- | --- |
+| [Langfuse](https://github.com/langfuse/langfuse) | 38.9k | Open observability plus evals | Primarily application instrumentation |
+| [AgentOps](https://github.com/AgentOps-AI/agentops) | 6.0k | Agent monitoring and benchmarking | SDK-oriented workflows |
+| [claude-tap](https://github.com/liaohch3/claude-tap) | 3.3k | Local trace capture across many CLIs | Focuses on API traffic and request diffs |
+| [AgentSight](https://github.com/eunomia-bpf/agentsight) | 838 | System-level effects without SDK changes | eBPF and process-level scope |
+| [agent-profiler](https://github.com/DevonPeroutky/agent-profiler) | 16 | Tool leaderboard and context pressure | Harness transcript viewer |
+| [cctrace](https://github.com/androidZzT/cctrace) | 11 | Waterfall timeline and replayable JSONL | Claude Code and Codex wrapper |
+| [tracebench](https://github.com/Skandesh/tracebench) | 3 | Cross-harness local index | Pre-1.0, heavier indexed stack |
+
+Agent Lens combines the most relevant pieces for a narrow review loop. It keeps raw evidence visible, adds an `AGENTS.md` audit and exposes a deterministic evaluation seam from the start.
+
+## Privacy
+
+Everything runs on your machine. The default server listens on `127.0.0.1`. The project does not include an analytics SDK or a hosted collector. Treat trace files like source code because they may contain prompts, secrets or proprietary output. Redact before sharing.
+
+## Roadmap
+
+- [ ] Native discovery for `~/.codex/sessions` and `~/.claude/projects`
+- [ ] Antigravity transcript adapter
+- [ ] Side-by-side before/after comparison for an `AGENTS.md` revision
+- [ ] Export a self-contained HTML review artifact
+- [ ] CI action that fails on configurable regressions
+- [ ] Optional process and file-system correlation on Linux
+
+## Contributing
+
+Open an issue with a small redacted trace, expected normalized events and the user decision the view should support. Keep adapters deterministic and include an eval case for parser changes.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

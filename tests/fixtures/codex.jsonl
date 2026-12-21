@@ -1,0 +1,2 @@
+{"type":"response_item","session_id":"codex-1","item":{"type":"function_call","name":"shell","arguments":{"command":"pytest -q"}}}
+{"type":"response_item","session_id":"codex-1","item":{"type":"function_call_output","name":"shell","output":"2 passed","status":"ok"}}

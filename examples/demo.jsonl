@@ -1,0 +1,8 @@
+{"id":"e1","session_id":"demo","ts":"2026-12-21T02:00:00Z","kind":"prompt","name":"User prompt","input":"Fix the failing auth test and keep the change scoped."}
+{"id":"e2","session_id":"demo","ts":"2026-12-21T02:00:02Z","kind":"file_read","name":"Read","tool":"Read","path":"src/auth.py","input":{"path":"src/auth.py"}}
+{"id":"e3","session_id":"demo","ts":"2026-12-21T02:00:03Z","kind":"file_read","name":"Read","tool":"Read","path":"tests/test_auth.py","input":{"path":"tests/test_auth.py"}}
+{"id":"e4","session_id":"demo","ts":"2026-12-21T02:00:04Z","kind":"shell","name":"pytest","tool":"pytest","input":{"command":"pytest tests/test_auth.py -q"},"output":"1 failed: expected 401, got 200","status":"error","duration_ms":920}
+{"id":"e5","session_id":"demo","ts":"2026-12-21T02:00:05Z","kind":"file_read","name":"Read","tool":"Read","path":"src/auth.py","input":{"path":"src/auth.py"}}
+{"id":"e6","session_id":"demo","ts":"2026-12-21T02:00:07Z","kind":"file_write","name":"Edit","tool":"Edit","path":"src/auth.py","input":{"path":"src/auth.py","old":"return True","new":"return token is not None"}}
+{"id":"e7","session_id":"demo","ts":"2026-12-21T02:00:08Z","kind":"shell","name":"pytest","tool":"pytest","input":{"command":"pytest tests/test_auth.py -q"},"output":"1 passed","status":"ok","duration_ms":880}
+{"id":"e8","session_id":"demo","ts":"2026-12-21T02:00:09Z","kind":"assistant","name":"Assistant","output":"Fixed the auth guard and verified the focused test."}

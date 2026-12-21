@@ -1,0 +1,26 @@
+[project]
+name = "agent-lens"
+version = "0.1.0"
+description = "Local-first visual observability and evaluation for AI coding agents"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Agent Lens contributors"}]
+keywords = ["ai-agents", "observability", "codex", "claude-code", "antigravity", "developer-tools"]
+classifiers = ["Development Status :: 3 - Alpha", "License :: OSI Approved :: MIT License", "Programming Language :: Python :: 3"]
+
+[project.scripts]
+agent-lens = "agent_lens.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["agent_lens*"]
+
+[tool.setuptools.package-data]
+agent_lens = ["web/*"]
+"agent_lens.web" = ["*"]
+
+
