@@ -4,9 +4,70 @@
 
 > **Mission control for coding agents.** Turn Codex, Claude Code, Antigravity and other agent runs into an evidence trail you can inspect, compare and improve.
 
-[![Local-first](https://img.shields.io/badge/privacy-local--first-c9f56d?style=flat-square&labelColor=11151a&color=c9f56d)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-76e6d0?style=flat-square&labelColor=11151a)](LICENSE) [![MIT](https://img.shields.io/badge/license-MIT-8d9794?style=flat-square&labelColor=11151a)](LICENSE)
+[![Local-first](https://img.shields.io/badge/privacy-local--first-c9f56d?style=flat-square&labelColor=11151a&color=c9f56d)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-76e6d0?style=flat-square&labelColor=11151a)](LICENSE) [![MIT](https://img.shields.io/badge/license-MIT-8d9794?style=flat-square&labelColor=11151a)](LICENSE) [![Tests](https://img.shields.io/badge/tests-unittest-67e8f9?style=flat-square&labelColor=11151a)](.github/workflows/test.yml)
 
 <p align="center"><img src="docs/demo.svg" alt="Agent Lens dashboard preview" width="100%"></p>
+
+<p align="center">
+  <a href="#start-in-under-a-minute">Start in under a minute</a> ·
+  <a href="#what-you-can-review">What you can review</a> ·
+  <a href="#supported-harnesses">Supported harnesses</a> ·
+  <a href="#privacy">Privacy</a>
+</p>
+
+Agent Lens is a local-first visual debugger and evaluation surface for coding agents. It helps you answer one practical question: **what evidence supports the agent's answer?**
+
+It reads local traces, normalizes different harness formats and gives you a replayable view of files, tools, commands, failures, retries and instruction overhead. Prompts, source code and tool output stay on your machine.
+
+## Start in under a minute
+
+Requires Python 3.10 or newer. There is no database, account or Docker setup.
+
+```bash
+git clone https://github.com/wind127/agent-lens
+cd agent-lens
+python -m agent_lens serve
+```
+
+Open the printed local URL. Agent Lens checks common local session roots first. If no trace is found, it opens the included demo trace so the first screen is useful immediately.
+
+### Give the setup to a coding agent
+
+```text
+Clone https://github.com/wind127/agent-lens, cd into it, run `python -m agent_lens serve --no-open`, then tell me the local URL.
+```
+
+### Inspect a specific run
+
+```bash
+python -m agent_lens discover
+python -m agent_lens analyze path/to/session.jsonl --project path/to/repo
+python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
+```
+
+## What you can review
+
+| View | Review question | Output |
+| --- | --- | --- |
+| **Timeline** | What happened, and in what order? | Normalized events with tools, paths, status and timing |
+| **Flow** | How did intent become an effect? | Evidence map across context, execution, effects and feedback |
+| **AGENTS.md audit** | Is the instruction surface getting noisy? | Size, line count, structure and focus score |
+| **Run health** | Where did the run lose time or repeat work? | Failures, repeated reads, retries and tool leaderboard |
+| **Recommendations** | What should I change next? | Concrete actions tied to observed evidence |
+| **Eval harness** | Did a parser or analyzer change regress? | Deterministic JSON cases for smoke checks |
+
+## Supported harnesses
+
+| Harness | Local input | Coverage |
+| --- | --- | --- |
+| Codex CLI | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | Session metadata, tool calls, outputs, patches, MCP calls and token counts |
+| Claude Code | `~/.claude/projects/<project-slug>/<session-uuid>.jsonl` | Content blocks, tool pairing, durations, usage and subagent metadata |
+| Antigravity | `~/.gemini/antigravity*/brain/<conversation-id>/.system_generated/logs/` | Planner, file, command, web-search and error records |
+| Cursor | `~/.cursor/projects` | JSONL and text transcripts with normalized effects |
+| Cline | VS Code global storage or `~/.cline/data/tasks` | UI messages, API history, tools, paths and errors |
+| OpenCode | Local data, config and cache directories | JSONL sessions with prompts, tools, results and timing |
+
+New harnesses can be added through adapters without changing the dashboard.
 
 ## Who this is for
 
@@ -15,14 +76,11 @@
 - **Agent-framework builders** who need a small, adapter-friendly event schema and deterministic smoke evals.
 - **Reviewers and educators** who want a replayable artifact instead of a terminal scrollback.
 
-## About
-
-Agent Lens is a local-first visual debugger and evaluation surface for coding agents. It gives developers a way to inspect the evidence behind an agent's answer, compare runs and trim instruction overhead without sending prompts, source code or tool output to a hosted service.
-
 ## 关于
 
 Agent Lens 是面向 coding agent 的本地优先可视化调试与评测工具。它帮助开发者查看 Agent 答案背后的证据、比较不同运行结果，并减少工程规则带来的上下文负担。Prompt、源代码和工具输出都留在本机。
-## The problem
+
+## Why this exists
 
 An agent can say “done” while the useful evidence is scattered across JSONL transcripts, shell output and changed files. Existing observability platforms are strong for instrumented applications. Coding agents add a different shape with local file effects, long tool-heavy runs, subagents and instruction files.
 
@@ -33,49 +91,9 @@ Agent Lens answers four review questions in one local dashboard.
 3. Where did it fail, retry or reread the same context?
 4. Is the project instruction surface becoming a liability?
 
-## What ships in the current release
-
-| View | What you get |
-| --- | --- |
-| **Timeline** | Every normalized event with kind, tool, path, status and raw input/output hints |
-| **Flow** | A compact evidence map across intent, context, execution, effects and feedback |
-| **AGENTS.md audit** | File size, line count, headings, bullets and a focus score |
-| **Run health** | Deterministic rationality score, failure count, repeated reads and tool leaderboard |
-| **Recommendations** | Concrete next actions tied to the observed evidence |
-| **Eval harness** | JSON cases that can gate parser, replay and analyzer changes |
-
 This repository is intentionally local-first. The server binds to `127.0.0.1`, reads files on demand and sends no telemetry.
 
-## Install and run
-
-Requires Python 3.10 or newer. There is no database, account or Docker setup.
-
-```bash
-git clone https://github.com/wind127/agent-lens
-cd agent-lens
-python -m agent_lens serve
-```
-
-Open the printed local URL. Agent Lens first checks common local session roots for Codex, Claude Code and Antigravity traces. If none are found, it opens the included demo trace so the first screen is useful immediately.
-
-### One-line deploy prompt
-
-Paste this into Codex, Claude Code, Antigravity or another coding agent.
-
-```text
-Clone https://github.com/wind127/agent-lens, cd into it, run `python -m agent_lens serve --no-open`, then tell me the local URL.
-```
-
-### Inspect your own run
-
-```bash
-python -m agent_lens discover
-python -m agent_lens analyze path/to/session.jsonl --project path/to/repo
-python -m agent_lens analyze path/to/session.jsonl --normalized .agent-lens/normalized.jsonl --json
-python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
-```
-
-`discover` prints the newest local candidates and their harness guess. The parser accepts the canonical schema below and uses dedicated adapters for Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode. New harnesses can be added without changing the UI.
+`discover` prints the newest local candidates and their harness guess. Use `--normalized ... --json` with `analyze` when another tool needs the normalized event stream.
 
 ## Canonical event shape
 
