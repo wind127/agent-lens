@@ -1,0 +1,2 @@
+# These two fixtures have a byte-exact comparison in the evaluation suite.
+examples/revisions/*-project/AGENTS.md text eol=lf
