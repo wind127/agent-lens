@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import mimetypes
+import secrets
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,6 +11,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .analyze import analyze
+from .catalog import describe_session, session_catalog
+from .discover import is_trusted_trace
 from .replay import build_replay
 from .schema import load_events, read_events
 
@@ -19,9 +22,56 @@ if not WEB.exists():
     WEB = ROOT / 'web'
 
 MAX_UPLOAD = 64 * 1024 * 1024
+DEMO = (ROOT / 'examples' / 'demo.jsonl').resolve()
+
+
+class Sessions:
+    """Only the server can assign a file to a key. Never interpret a key as a path."""
+
+    def __init__(self, path, events, source='auto', home=None):
+        self.home = home
+        self.path = Path(path).resolve()
+        self.source = source
+        self.lock = threading.Lock()
+        self.entries = {}
+        self.initial = self.describe(self.path, events, source, 'initial')
+
+    def describe(self, path, events, source, key):
+        info = describe_session(path, events, source, local=True, home=self.home)
+        return dict(info, key=key, demo=path == DEMO)
+
+    def list(self):
+        with self.lock:
+            previous = {item.path: key for key, item in self.entries.items()}
+            entries, options = {}, []
+            for item, meta in session_catalog(self.home):
+                if item.path == self.path:
+                    options.append({**self.initial, 'mtime': item.mtime})
+                    continue
+                key = previous.get(item.path) or secrets.token_urlsafe(18)
+                entries[key] = item
+                options.append(dict(meta, key=key, demo=False))
+            self.entries = entries
+            if not any(item['key'] == 'initial' for item in options):
+                options.insert(0, self.initial)
+            return options
+
+    def read(self, key):
+        if key == 'initial':
+            path, source = self.path, self.source
+            if not path.is_file() or path.resolve() != path:
+                raise FileNotFoundError
+        else:
+            item = self.entries.get(key)
+            if item is None or not is_trusted_trace(item.path, item.harness, self.home):
+                raise FileNotFoundError
+            path, source = item.path, item.harness
+        events = load_events(path, source)
+        return events, self.describe(path, events, source, key)
 
 
 class Handler(BaseHTTPRequestHandler):
+    sessions = None
     events = []
     replay = []
     summary = {}
@@ -35,12 +85,33 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, status=200, content_type='application/json', body=b''):
         self.send_response(status)
         self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass  # The user switched to another trace before this one finished.
+
+    def _local_request(self):
+        host = self.headers.get('Host', '').lower()
+        origin = self.headers.get('Origin')
+        port = self.server.server_port
+        return (host in {f'127.0.0.1:{port}', f'localhost:{port}'}
+                and (not origin or origin == 'http://' + host)
+                and self.headers.get('Sec-Fetch-Site') not in ('cross-site', 'same-site'))
+
+    def _review(self, events, info):
+        if not any(e.name != 'Unparsed line' and (e.kind != 'unknown' or e.metadata) for e in events):
+            self._send(422)
+            return
+        summary = analyze(events, self.project)
+        summary['trace'] = info
+        payload = {'summary': summary, 'replay': build_replay(events)}
+        self._send(body=json.dumps(payload, ensure_ascii=False, allow_nan=False).encode())
 
     def do_POST(self):
         """Parse a browser-selected file in memory without changing other tabs."""
@@ -48,8 +119,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path != '/api/open':
             self._send(404)
             return
-        origin = self.headers.get('Origin')
-        if origin and origin != 'http://' + self.headers.get('Host', ''):
+        if not self._local_request():
             self._send(403)
             return
         if self.headers.get_content_type() != 'application/octet-stream':
@@ -69,25 +139,35 @@ class Handler(BaseHTTPRequestHandler):
             with io.StringIO(self.rfile.read(size).decode('utf-8-sig')) as stream:
                 source = 'cursor' if path.suffix.lower() == '.txt' else 'auto'
                 events = read_events(stream, Path(name), source)
-            if not any(e.name != 'Unparsed line' and (e.kind != 'unknown' or e.metadata) for e in events):
-                self._send(422)
-                return
-            summary = analyze(events, self.project)
-            summary['trace'] = {'name': name, 'demo': False}
-            payload = json.dumps({'summary': summary, 'replay': build_replay(events)}, ensure_ascii=False, allow_nan=False)
-            body = payload.encode('utf-8')
+            self._review(events, dict(describe_session(name, events, source), demo=False))
         except (ValueError, TypeError, AttributeError, OverflowError, OSError, RecursionError):
             self._send(422)
             return
-        self._send(body=body)
 
     def do_GET(self):
-        route = urlparse(self.path).path
+        url = urlparse(self.path)
+        route = url.path
+        if route.startswith('/api/') and not self._local_request():
+            self._send(403)
+            return
+        if route == '/api/sessions' and self.sessions:
+            self._send(body=json.dumps(self.sessions.list()).encode())
+            return
+        if route == '/api/session' and self.sessions:
+            key = parse_qs(url.query).get('key', [''])[0]
+            try:
+                self._review(*self.sessions.read(key))
+            except FileNotFoundError:
+                self._send(404)
+            except (ValueError, TypeError, AttributeError, OverflowError, OSError, RecursionError):
+                self._send(422)
+            return
         if route == '/api/events':
             self._send(body=json.dumps([e.to_dict() for e in self.events], ensure_ascii=False).encode())
             return
         if route == '/api/summary':
-            summary = {**self.summary, 'trace': {'name': self.trace_name, 'demo': self.demo}}
+            info = self.sessions.initial if self.sessions else {'name': self.trace_name, 'demo': self.demo}
+            summary = {**self.summary, 'trace': info}
             self._send(body=json.dumps(summary, ensure_ascii=False).encode())
             return
         if route == '/api/replay':
@@ -108,13 +188,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, open_browser: bool = True, source: str = 'auto') -> str:
-    Handler.trace_name = Path(trace_path).name
-    Handler.demo = Path(trace_path).resolve() == (ROOT / 'examples' / 'demo.jsonl').resolve()
-    Handler.events = load_events(trace_path, source)
-    Handler.replay = build_replay(Handler.events)
-    Handler.summary = analyze(Handler.events, project)
-    Handler.project = project
-    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    class Dashboard(Handler):
+        pass
+
+    Dashboard.events = load_events(trace_path, source)
+    Dashboard.sessions = Sessions(trace_path, Dashboard.events, source)
+    Dashboard.summary = analyze(Dashboard.events, project)
+    Dashboard.replay = build_replay(Dashboard.events)
+    Dashboard.project = project
+    server = ThreadingHTTPServer(('127.0.0.1', port), Dashboard)
     url = f'http://127.0.0.1:{server.server_port}'
     print(f"Agent Lens running at {url}", flush=True)
     if open_browser:

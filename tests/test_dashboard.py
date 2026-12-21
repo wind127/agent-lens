@@ -103,7 +103,12 @@ class DashboardServerTests(unittest.TestCase):
                 events = load_events(path)
                 self.assertEqual(opened["replay"], build_replay(events))
                 trace = opened["summary"].pop("trace")
-                self.assertEqual(trace, {"name": fixture, "demo": False})
+                self.assertEqual(trace["name"], fixture)
+                self.assertFalse(trace["demo"])
+                self.assertTrue(trace["title"])
+                self.assertTrue(trace["agent"])
+                self.assertIn("model", trace)
+                self.assertNotIn("key", trace)
                 self.assertEqual(opened["summary"], analyze(events, ROOT / "examples/project"))
         with urlopen(self.url + "/api/summary", timeout=5) as response:
             original = json.load(response)
