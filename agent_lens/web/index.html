@@ -115,7 +115,12 @@
                 <button data-filter="repeat"><span data-t="repeatTab"></span> <b></b></button>
                 <button data-filter="system"><span data-t="system"></span> <b></b></button>
               </div>
-              <label class="search"><i data-icon="search"></i><input id="search" type="search" data-label="search" autocomplete="off" spellcheck="false"></label>
+              <div class="timeline-actions">
+                <label class="search"><i data-icon="search"></i><input id="search" type="search" data-label="search" autocomplete="off" spellcheck="false"></label>
+                <button id="collapse-all" type="button" aria-controls="events" disabled>
+                  <i data-icon="collapse"></i><span data-t="collapseAll"></span>
+                </button>
+              </div>
             </div>
             <div id="narrow" hidden></div>
             <div id="events"></div>

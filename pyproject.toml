@@ -1,6 +1,6 @@
 [project]
 name = "agent-lens"
-version = "0.4.0"
+version = "0.5.0"
 description = "Local-first visual observability and evaluation for AI coding agents"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,11 +16,23 @@ agent-lens = "agent_lens.cli:main"
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools.packages.find]
-include = ["agent_lens*"]
+[tool.setuptools]
+packages = [
+    "agent_lens", "agent_lens.web",
+    "agent_lens._data.examples", "agent_lens._data.evals", "agent_lens._data.tests.fixtures",
+]
+
+# Preserve the paths used by the evaluation cases without installing top-level
+# examples or tests packages in the user's environment.
+[tool.setuptools.package-dir]
+"agent_lens._data.examples" = "examples"
+"agent_lens._data.evals" = "evals"
+"agent_lens._data.tests.fixtures" = "tests/fixtures"
 
 [tool.setuptools.package-data]
-agent_lens = ["web/*"]
-"agent_lens.web" = ["*"]
+"agent_lens.web" = ["*.js", "*.css", "*.html", "*.svg"]
+"agent_lens._data.examples" = ["*.jsonl", "project/AGENTS.md", "revisions/*.jsonl", "revisions/*-project/AGENTS.md"]
+"agent_lens._data.evals" = ["cases.json"]
+"agent_lens._data.tests.fixtures" = ["*.json", "*.jsonl"]
 
 

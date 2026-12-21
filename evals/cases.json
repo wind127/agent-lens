@@ -1,4 +1,6 @@
 [
+  {"name":"English dashboard walkthrough reproduces the documented evidence","trace":"examples/rollout-auth.jsonl","expect":{"events":16,"tokens":3072,"token_usage":{"input_tokens":2688,"cached_input_tokens":1536,"output_tokens":384},"failures":1,"reread_count":1,"repeated_reads":[{"path":"src/auth.py","count":2}]}},
+  {"name":"Chinese dashboard walkthrough has the same usage and file evidence","trace":"examples/rollout-auth.zh-CN.jsonl","expect":{"events":16,"tokens":3072,"token_usage":{"input_tokens":2688,"cached_input_tokens":1536,"output_tokens":384},"failures":1,"reread_count":1,"repeated_reads":[{"path":"src/auth.py","count":2}]}},
   {"name":"Codex direct and shell reads share a normalized path","trace":"tests/fixtures/reads-codex.jsonl","expect":{"events":7,"reread_count":2,"reread_indices":[3,5],"repeated_reads":[{"path":"src/auth.py","count":3}]}},
   {"name":"Codex counts thread usage once including compaction","trace":"tests/fixtures/usage-codex.jsonl","expect":{"events":8,"tokens":215,"token_usage":{"input_tokens":198,"output_tokens":17,"cached_input_tokens":132}}},
   {"name":"canonical demo detects repeated reads","trace":"examples/demo.jsonl","project":"examples/project","expect":{"events":8,"failures":1,"repeated_reads":[{"path":"src/auth.py","count":2}]}},

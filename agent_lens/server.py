@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import DATA_ROOT
 from .analyze import analyze
 from .catalog import describe_session, session_catalog
 from .discover import is_trusted_trace
@@ -22,7 +23,7 @@ if not WEB.exists():
     WEB = ROOT / 'web'
 
 MAX_UPLOAD = 64 * 1024 * 1024
-DEMO = (ROOT / 'examples' / 'demo.jsonl').resolve()
+DEMO = (DATA_ROOT / 'examples' / 'demo.jsonl').resolve()
 
 
 class Sessions:

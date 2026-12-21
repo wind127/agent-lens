@@ -20,6 +20,13 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 python -m agent_lens serve --file examples/demo.jsonl --no-open
 ```
 
+The browser regression test uses a local Chrome installation, a temporary demo server and synthetic records. Install Playwright Core for this test only. Set `AGENT_LENS_BROWSER=msedge` to run it in Edge.
+
+```bash
+npm install --prefix .agent-lens/browser --ignore-scripts --no-save playwright-core@1.60.0
+NODE_PATH="$PWD/.agent-lens/browser/node_modules" node --test tests/dashboard.browser.cjs
+```
+
 ## Pull requests
 
 Describe the user decision your change supports, the event formats covered and the commands you ran.

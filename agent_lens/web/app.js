@@ -124,7 +124,7 @@ function dialog(kind) {
     head.append(el('b', '', t('setupTitle')), copy);
     body.replaceChildren(el('p', '', t('overview')), head, code, el('p', '', t('privateNote')));
   } else if (kind === 'tokenDetails') {
-    const usage = summary.token_usage;
+    const usage = summary.token_usage || {unsplit_tokens: summary.tokens};
     const list = el('dl', 'usage');
     for (const [key, value] of [['input', usage.input_tokens], ['tokenCache', usage.cached_input_tokens],
       ['output', usage.output_tokens], ['unsplit', usage.unsplit_tokens], ['tokenTotal', summary.tokens]]) {
@@ -201,6 +201,9 @@ function showSessions() {
 function header() {
   const info = summary.trace;
   agentOptions($('#agent-select'));
+  $('#refresh').disabled = !sessions.length;
+  $('#session-select').disabled = !sessions.length;
+  $('#agent-select').disabled = !sessions.length;
   text('#trace-name', info.title || info.name || t('trace'));
   $('#session-select').title = [info.title, info.session_id, info.name].filter(Boolean).join('\n');
   text('#model-name', info.model || t('unavailable'));
@@ -628,8 +631,30 @@ function eventRow(s) {
     if (details.open) { open(); expanded = s.index; if (playing) pause(); }
     else if (expanded === s.index) expanded = null;
     highlightStep(expanded);
+    updateCollapseButton();
   });
   return details;
+}
+
+function updateCollapseButton() {
+  $('#collapse-all').disabled = !$('#events > details[open]');
+}
+
+function collapseAll() {
+  const list = $('#events');
+  // Keep the step being read in view as long outputs above it disappear.
+  const top = Math.max(list.getBoundingClientRect().top, $('.toolbar').getBoundingClientRect().bottom);
+  const anchor = [...list.children].find(row => row.getBoundingClientRect().bottom > top + 1);
+  const before = anchor && Math.max(top, anchor.getBoundingClientRect().top);
+  expanded = null;
+  for (const panel of list.querySelectorAll('details[open]')) panel.open = false;
+  highlightStep(null);
+  updateCollapseButton();
+  if (anchor) {
+    const shift = anchor.getBoundingClientRect().top - before;
+    if (list.classList.contains('compact-list')) window.scrollBy(0, shift);
+    else list.scrollTop += shift;
+  }
 }
 
 function paginate(items, follow) {
@@ -672,6 +697,7 @@ function timeline(follow) {
   const batch = paginate(matches, follow);
   container.classList.toggle('compact-list', batch.length <= 10);
   container.replaceChildren(...batch.map(s => eventRow(Review.visible(s, cursor))));
+  updateCollapseButton();
   if (!matches.length) emptyState(container, Boolean(query || scope || filter !== 'actions'));
   if (follow && batch.length) {
     // Keep only the event list moving, so the controls remain within reach.
@@ -797,7 +823,9 @@ function render() {
 function init(rows, data) {
   review = Review.build(rows, data);
   summary = data;
-  const info = data.trace;
+  const info = data.trace ||= {};
+  info.source ||= rows.find(row => Object.hasOwn(harness, row.source))?.source || 'generic';
+  info.key ||= 'initial';
   sessionStorage.setItem('agent-lens-recent-' + info.source, info.key);
   if (info.key === 'upload') sessionStorage.removeItem('agent-lens-session');
   else sessionStorage.setItem('agent-lens-session', info.key);
@@ -827,8 +855,10 @@ async function load(file, key, refresh = false) {
   try {
     if (!traceLoaded || refresh) {
       const response = await fetch('/api/sessions', {signal});
-      if (!response.ok) throw new Error('catalogError');
-      sessions = await response.json();
+      // A server still running during an upgrade can serve new assets but only
+      // expose the single-trace endpoints. Keep that trace readable until restart.
+      if (!response.ok && response.status !== 404) throw new Error('catalogError');
+      sessions = response.ok ? await response.json() : [];
       if (!key && !file) {
         const last = sessionStorage.getItem('agent-lens-session');
         if (last && sessions.some(s => s.key === last)) key = last;
@@ -878,6 +908,7 @@ async function load(file, key, refresh = false) {
 
 $$('[data-icon]').forEach(node => node.replaceWith(icon(node.dataset.icon)));
 $('#about').onclick = () => dialog('about');
+$('#collapse-all').onclick = collapseAll;
 $('#token-stat').onclick = () => dialog('tokenDetails');
 $('#refresh').onclick = () => switchSession(summary.trace.key, true);
 $('#agent-select').onchange = event => {

@@ -6,15 +6,12 @@ import sys
 import webbrowser
 from pathlib import Path
 
+from . import DATA_ROOT
 from .analyze import analyze, compare
 from .schema import dump_events, load_events
 from .discover import discover, latest
 from .replay import replay_json, replay_terminal
 from .report import export_report
-
-
-def _root() -> Path:
-    return Path(__file__).resolve().parent.parent
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
@@ -93,7 +90,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     from .server import serve
     candidate = latest() if not args.file else None
-    path = Path(args.file) if args.file else (candidate.path if candidate else _root() / 'examples' / 'demo.jsonl')
+    path = Path(args.file) if args.file else (candidate.path if candidate else DATA_ROOT / 'examples' / 'demo.jsonl')
     if candidate:
         print(f'Auto-discovered {candidate.harness} trace: {candidate.path}')
     serve(path, args.project or Path.cwd(), args.port, open_browser=not args.no_open, source=args.source)
@@ -110,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser('serve', help='open the local visual dashboard')
     p.add_argument('--file'); p.add_argument('--project'); p.add_argument('--source', default='auto'); p.add_argument('--port', type=int, default=8765); p.add_argument('--no-open', action='store_true'); p.set_defaults(func=cmd_serve)
     p = sub.add_parser('eval', help='run the built-in quality checks')
-    p.add_argument('--cases', default=str(_root() / 'evals' / 'cases.json')); p.set_defaults(func=cmd_eval)
+    p.add_argument('--cases', default=str(DATA_ROOT / 'evals' / 'cases.json')); p.set_defaults(func=cmd_eval)
     p = sub.add_parser('compare', help='compare two runs and their AGENTS.md revisions')
     p.add_argument('before', help='before JSONL trace')
     p.add_argument('after', help='after JSONL trace')
@@ -140,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--before-source', default='auto')
     p.add_argument('--title', default='Agent Lens review')
     p.set_defaults(func=cmd_report)
-    p = sub.add_parser('sample', help='print the sample trace path'); p.set_defaults(func=lambda _: (print(_root() / 'examples' / 'demo.jsonl') or 0))
+    p = sub.add_parser('sample', help='print the sample trace path'); p.set_defaults(func=lambda _: (print(DATA_ROOT / 'examples' / 'demo.jsonl') or 0))
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
