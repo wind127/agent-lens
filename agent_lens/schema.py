@@ -838,10 +838,13 @@ def _infer_source(path: Path) -> str:
     return path.stem.lower()
 
 
-def load_events(path: str | Path, source: str = "auto", *, media_dir=None) -> list[Event]:
+def load_events(path: str | Path, source: str = "auto", *, media_dir=None, session_root=None) -> list[Event]:
     path = Path(path)
     with path.open("r", encoding="utf-8-sig") as stream:
         events = read_events(stream, path, source)
+    if session_root:
+        from .file_access import annotate_file_access
+        annotate_file_access(events, session_root)
     if media_dir:
         from .antigravity import verify_media
         verify_media(path.resolve(), events, media_dir)
@@ -858,6 +861,8 @@ def _record_identity(raw: dict[str, Any], event: Event) -> None:
                                      or raw.get("type") == "event_msg" and payload.get("type") in
                                      {"thread_settings_applied", "token_usage_record", "task_started"}):
         fields.append(payload)
+    if event.source == 'antigravity' and isinstance(raw.get('cwd'),str):
+        event.metadata['cwd'] = raw['cwd']
     for item in fields:
         model = _first(item, "model", "modelID", "modelId", "model_id")
         if isinstance(model, dict):

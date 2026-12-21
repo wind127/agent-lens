@@ -10,7 +10,7 @@ const {chromium} = require('playwright-core');
 
 async function openDashboard(t, timezoneId = 'Asia/Shanghai', options = {}) {
   const root = path.resolve(__dirname, '..');
-  const home = path.join(__dirname, 'fixtures');
+  const home = options.home || path.join(__dirname, 'fixtures');
   const server = spawn('python', ['-m', 'agent_lens', 'serve', '--no-open', '--port', '0',
     '--file', options.file || 'examples/rollout-auth.jsonl', '--project', options.project || 'examples/project',
     ...(options.endpoint ? ['--ai-base-url', options.endpoint] : [])], {
@@ -23,7 +23,8 @@ async function openDashboard(t, timezoneId = 'Asia/Shanghai', options = {}) {
   const url = line.toString().match(/http:\/\/127\.0\.0\.1:\d+/)[0];
   const browser = await chromium.launch({channel: process.env.AGENT_LENS_BROWSER || 'chrome'});
   t.after(() => browser.close());
-  const page = await browser.newPage({timezoneId, viewport: {width: 1440, height: 920}});
+  const context = await browser.newContext({timezoneId, viewport: {width: 1440, height: 920}});
+  const page = await context.newPage();
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
@@ -363,5 +364,52 @@ test('CLI evidence distinguishes task output, clocks and recovery', {timeout:450
   assert.equal(await page.innerText('.file-row:not(.columns) .last-access time >> nth=0'),'08:00:22');
   await page.click('#zone-toggle');
   assert.equal(await page.innerText('.file-row:not(.columns) .last-access time >> nth=0'),'00:00:22');
+  assert.deepEqual(errors,[]);
+});
+
+test('switch, search, refresh and alias are isolated between tabs and explicit projects', {timeout:45000},async t=>{
+  const fs = require('node:fs'), os = require('node:os');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'lens-nav-'));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+  const dir=path.join(home,'.gemini','antigravity-cli','brain','nav-sample','.system_generated','logs');
+  fs.mkdirSync(dir,{recursive:true});
+  fs.copyFileSync(path.join(__dirname,'fixtures','antigravity-cli.jsonl'),path.join(dir,'transcript_full.jsonl'));
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',{home});
+  const other=await page.context().newPage();
+  await other.goto(page.url());
+  await other.waitForSelector('.event');
+  await page.selectOption('#agent-select','antigravity');
+  await page.waitForFunction(()=>document.querySelector('#tool-count').innerText==='6');
+  assert.match(await page.innerText('#trace-name'),/Untitled/);
+  assert.equal(await page.innerText('#model-name'),'example-model');
+  await page.click('[data-view="agents"]');
+  assert.match(await page.innerText('#agents'),/Unbound/);
+  await page.click('[data-view="evidence"]');
+  page.once('dialog',d=>d.accept('Navigation test'));
+  await page.getByText('Rename locally').click();
+  await page.click('#refresh');
+  await page.waitForFunction(()=>document.querySelector('#trace-name').innerText==='Navigation test');
+  await page.click('#session-select');
+  await page.selectOption('#picker-agent','');
+  await page.fill('#session-search','nav-sample');
+  assert.equal(await page.locator('.session-row').count(),1);
+  await page.fill('#session-search','rollout-auth');
+  await page.locator('.session-row').first().click();
+  await page.waitForFunction(()=>document.querySelector('#tokens').innerText.includes('3,072'));
+  assert.match(await other.innerText('#tokens'),/3,072/);
+  assert.deepEqual(errors,[]);
+});
+
+test('explicit multi-session cohort compares verification and repeat signals', {timeout:45000},async t=>{
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',contextExample);
+  await page.click('[data-view="diagnosis"]');
+  await page.click('#project-review summary');
+  for (const k of ['before','after']) await page.setInputFiles('#series-'+k,[1,2].map(n=>path.resolve(__dirname,'../examples/series-'+k+'-'+n+'.jsonl')));
+  await page.click('#series-run');
+  await page.waitForSelector('.series-output h3');
+  const text=await page.innerText('.series-output');
+  assert.match(text,/2\/2/);
+  assert.match(text,/router\.py/);
+  assert.match(text,/2 → 0/);
   assert.deepEqual(errors,[]);
 });

@@ -31,9 +31,10 @@ DEMO = (DATA_ROOT / 'examples' / 'demo.jsonl').resolve()
 class Sessions:
     """Only the server can assign a file to a key. Never interpret a key as a path."""
 
-    def __init__(self, path, events, source='auto', home=None, media_dir=None):
+    def __init__(self, path, events, source='auto', home=None, media_dir=None, session_root=None):
         self.home = home
         self.media_dir = media_dir
+        self.session_root = session_root
         self.path = Path(path).resolve()
         self.source = source
         self.lock = threading.Lock()
@@ -42,6 +43,8 @@ class Sessions:
 
     def describe(self, path, events, source, key):
         info = describe_session(path, events, source, local=True, home=self.home)
+        if key == 'initial' and self.session_root:
+            info['session_root'] = self.session_root
         return dict(info, key=key, demo=path == DEMO)
 
     def list(self):
@@ -70,7 +73,8 @@ class Sessions:
             if item is None or not is_trusted_trace(item.path, item.harness, self.home):
                 raise FileNotFoundError
             path, source = item.path, item.harness
-        events = load_events(path, source, media_dir=self.media_dir if key=='initial' else None)
+        events = load_events(path, source, media_dir=self.media_dir if key=='initial' else None,
+                             session_root=self.session_root if key=='initial' else None)
         return events, self.describe(path, events, source, key)
 
 
@@ -169,6 +173,33 @@ class Handler(BaseHTTPRequestHandler):
                       'no_evidence': 422, 'timeout': 504, 'busy': 429}.get(code, 502)
             self._send(status, body=json.dumps({'error': code}).encode())
 
+    def _cohort(self):
+        """Only the startup project is eligible. Parse selected bytes in memory."""
+        from .series import review_series
+        if not self.project or not self.reviews or self.headers.get_content_type() != 'application/json':
+            self._reject_post(400)
+            return
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= MAX_UPLOAD:
+                self._reject_post(413)
+                return
+            data = json.loads(self.rfile.read(size))
+            def parse(items):
+                if not isinstance(items,list) or len(items)>32:
+                    raise ValueError
+                traces = []
+                for entry in items:
+                    name = Path(entry['name'].replace('\\\\','/')).name
+                    adapter = 'cursor' if name.lower().endswith('.txt') else 'auto'
+                    traces.append(read_events(io.StringIO(entry['body'].lstrip('\ufeff')), Path(name), adapter))
+                return traces
+            result = review_series(parse(data['before']), parse(data['after']), self.project)
+            result['ai'] = self.reviews.register(result.pop('review'))
+            self._send(body=json.dumps(result).encode())
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError, RecursionError):
+            self._send(422)
+
     def do_POST(self):
         """Parse a browser-selected file in memory without changing other tabs."""
         url = urlparse(self.path)
@@ -177,6 +208,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path in ('/api/ai/review', '/api/ai/models', '/api/ai/prompt', '/api/ai/preview'):
             self._advisor(url.path.rsplit('/', 1)[1])
+            return
+        if url.path == '/api/cohort':
+            self._cohort()
             return
         if url.path != '/api/open':
             self._reject_post(404)
@@ -233,7 +267,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(body=json.dumps(self.replay, ensure_ascii=False).encode())
             return
         if route == '/api/health':
-            self._send(body=b'{"ok":true,"name":"agent-lens"}')
+            from . import __version__
+            self._send(body=json.dumps(dict(ok=True,name='agent-lens',version=__version__)).encode())
             return
         rel = 'index.html' if route in {'/', ''} else route.lstrip('/')
         path = (WEB / rel).resolve()
@@ -247,12 +282,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, open_browser: bool = True,
-          source: str = 'auto', *, media_dir=None, advisor: LocalModel | None = None) -> str:
+          source: str = 'auto', *, media_dir=None, session_root=None, advisor: LocalModel | None = None) -> str:
     class Dashboard(Handler):
         pass
 
-    Dashboard.events = load_events(trace_path, source, media_dir=media_dir)
-    Dashboard.sessions = Sessions(trace_path, Dashboard.events, source, media_dir=media_dir)
+    Dashboard.events = load_events(trace_path, source, media_dir=media_dir, session_root=session_root)
+    Dashboard.sessions = Sessions(trace_path, Dashboard.events, source, media_dir=media_dir, session_root=session_root)
     Dashboard.reviews = Reviews(advisor or LocalModel())
     scan = read_instructions(project)
     Dashboard.summary = analyze(Dashboard.events, scan, include_context=True)

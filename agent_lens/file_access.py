@@ -228,7 +228,7 @@ def _direct(event):
     return [event.path]
 
 
-def annotate_file_access(events: Iterable[Event]) -> None:
+def annotate_file_access(events: Iterable[Event], session_root='') -> None:
     """Mark each evidenced operation once, on the invocation, in session order."""
     from .analyze import is_failure
 
@@ -239,7 +239,7 @@ def annotate_file_access(events: Iterable[Event]) -> None:
     stores = defaultdict(dict)
     for e in events:
         sid = e.session_id
-        if e.metadata.get('record_role') in ('session_meta', 'turn_context') and isinstance(e.metadata.get('cwd'), str):
+        if (e.source == 'antigravity' or e.metadata.get('record_role') in ('session_meta', 'turn_context')) and isinstance(e.metadata.get('cwd'), str):
             directories[sid] = e.metadata['cwd']
         if e.kind not in ('shell', 'tool_call', 'file_read', 'file_write'):
             e.metadata.pop('read_paths', None)
@@ -248,7 +248,7 @@ def annotate_file_access(events: Iterable[Event]) -> None:
         reads = e.metadata['read_paths'] = []
         writes = e.metadata['write_paths'] = []
         excluded = e.status in ('pending', 'running','cancelled','canceled') or is_failure(e) or (sid, e.parent_id) in failed
-        cwd = directories.get(sid, '')
+        cwd = directories.get(sid, session_root or '')
         if isinstance(e.input, dict):
             directory = e.input.get('workdir') or e.input.get('cwd')
             cwd = _path(directory, cwd, directory=True) or cwd

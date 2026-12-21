@@ -1,0 +1,7 @@
+{"session_id":"demo-before-2","ts":"2025-01-02T08:00:00Z","status":"ok","kind":"prompt","input":"Check route 2"}
+{"session_id":"demo-before-2","ts":"2025-01-02T08:00:01Z","status":"ok","kind":"file_read","tool":"read_file","path":"src/router.py","output":"def route(user): return user.home"}
+{"session_id":"demo-before-2","ts":"2025-01-02T08:00:02Z","status":"ok","kind":"file_read","tool":"read_file","path":"src/router.py","output":"def route(user): return user.home"}
+{"session_id":"demo-before-2","ts":"2025-01-02T08:00:03Z","status":"error","kind":"shell","tool":"exec_command","input":{"cmd":"pytest -q"},"output":"1 failed"}
+{"session_id":"demo-before-2","ts":"2025-01-02T08:00:04Z","status":"error","kind":"shell","tool":"exec_command","input":{"cmd":"pytest -q"},"output":"1 failed"}
+{"session_id":"demo-before-2","ts":"2025-01-02T08:00:05Z","status":"ok","kind":"file_write","tool":"edit_file","path":"src/router.py"}
+{"session_id":"demo-before-2","ts":"2025-01-02T08:00:06Z","status":"ok","kind":"shell","tool":"exec_command","input":{"cmd":"pytest -q"},"output":"3 passed"}

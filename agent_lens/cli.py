@@ -18,7 +18,7 @@ from .report import export_report
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
-    events = load_events(args.file, args.source, media_dir=args.media_dir)
+    events = load_events(args.file, args.source, media_dir=args.media_dir, session_root=args.session_root)
     summary = analyze(events, args.project)
     if args.normalized:
         dump_events(events, args.normalized)
@@ -158,7 +158,7 @@ def cmd_replay(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
-    after_events = load_events(args.after, args.after_source)
+    after_events = load_events(args.after, args.after_source, session_root=args.session_root,media_dir=args.media_dir)
     after_summary = analyze(after_events, args.after_project or args.project)
     comparison = None
     if args.before:
@@ -178,6 +178,19 @@ def cmd_discover(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_series(args):
+    from .series import review_series
+    result = review_series([load_events(p) for p in args.before], [load_events(p) for p in args.after],
+                           args.project, args.after_project)
+    if args.ai_model:
+        try:
+            result['ai'] = LocalModel(args.ai_base_url, args.ai_model).review(evidence(result['review']),args.lang)
+        except AdvisorError as exc:
+            result['ai_error'] = str(exc)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return int('ai_error' in result)
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from .server import serve
     candidate = latest() if not args.file else None
@@ -185,7 +198,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if candidate:
         print(f'Auto-discovered {candidate.harness} trace: {candidate.path}')
     serve(path, args.project, args.port, open_browser=not args.no_open, source=args.source,
-          media_dir=args.media_dir, advisor=LocalModel(args.ai_base_url, args.ai_model))
+          media_dir=args.media_dir, session_root=args.session_root, advisor=LocalModel(args.ai_base_url, args.ai_model))
     return 0
 
 
@@ -194,11 +207,21 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('analyze', help='analyze a JSONL trace')
     p.add_argument('--media-dir', help='explicit trusted session .tempmediaStorage for local image comparison')
+    p.add_argument('--session-root',help='recorded working directory for path comparison only, never opened')
     p.add_argument('file'); p.add_argument('--project', help='project root containing AGENTS.md'); p.add_argument('--source', default='auto'); p.add_argument('--normalized'); p.add_argument('--json', action='store_true'); p.set_defaults(func=cmd_analyze)
+    p = sub.add_parser('project-review',help='compare explicitly paired sessions from one project')
+    p.add_argument('--project',required=True)
+    p.add_argument('--after-project')
+    p.add_argument('--before',nargs='+',required=True)
+    p.add_argument('--after',nargs='+',default=[])
+    p.add_argument('--lang',choices=['zh','en'],default='en')
+    _model_options(p)
+    p.set_defaults(func=cmd_series)
     p = sub.add_parser('discover', help='find local agent JSONL traces')
     p.add_argument('--home'); p.add_argument('--limit', type=int, default=40); p.set_defaults(func=cmd_discover)
     p = sub.add_parser('serve', help='open the local visual dashboard')
     p.add_argument('--media-dir', help='explicit trusted session .tempmediaStorage for local image comparison')
+    p.add_argument('--session-root',help='recorded working directory for path comparison only, never opened')
     _model_options(p)
     p.add_argument('--file'); p.add_argument('--project'); p.add_argument('--source', default='auto'); p.add_argument('--port', type=int, default=8765); p.add_argument('--no-open', action='store_true'); p.set_defaults(func=cmd_serve)
     p = sub.add_parser('diagnose', help='review context use, tool chains and AGENTS.md with optional local AI')
@@ -242,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--source', dest='after_source', help='adapter source for the after trace')
     p.add_argument('--after-source', default='auto')
     p.add_argument('--before-source', default='auto')
+    p.add_argument('--session-root')
+    p.add_argument('--media-dir')
     p.add_argument('--title', default='Agent Lens review')
     p.set_defaults(func=cmd_report)
     p = sub.add_parser('sample', help='print the sample trace path'); p.set_defaults(func=lambda _: (print(DATA_ROOT / 'examples' / 'demo.jsonl') or 0))
