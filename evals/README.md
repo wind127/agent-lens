@@ -1,8 +1,8 @@
 # Agent Lens · evaluation notes
 
-## Smoke suite
+## Deterministic suite
 
-The smoke suite uses fixed canonical and Antigravity transcript fixtures. It checks event counts, failure detection and repeated-read detection. It exists to prevent parser or visual work from silently breaking the evidence model.
+The suite uses fixed canonical, Codex, Claude Code, Antigravity and AGENTS.md revision fixtures. It checks event counts, failure detection, repeated-read detection, timestamp replay and before/after deltas. It exists to prevent parser or visual work from silently breaking the evidence model.
 
 ## Review rubric
 
@@ -14,7 +14,9 @@ The smoke suite uses fixed canonical and Antigravity transcript fixtures. It che
 | Privacy | Default server binds only to localhost and does not call external services |
 | Usability | Demo starts with one command and shows a useful first screen |
 | Antigravity fidelity | User wrappers are stripped, planner tool calls are preserved and plain-text results remain visible |
+| Replay fidelity | Event order and timestamp gaps are preserved in `/api/replay` and the CLI |
+| Revision usefulness | A before/after run reports score, failures and AGENTS.md structure deltas |
 
 ## Current baseline
 
-The included demo has 8 events, 1 failure record and one repeated file read. The Antigravity fixture has 7 normalized events, including a file read, a shell call, an error and a sub-agent report.
+The included demo has 8 events, 1 failure record and one repeated file read. The Codex fixture covers rollout records and nested token usage. The Claude Code fixture covers tool pairing and turn duration. The Antigravity fixture has 7 normalized events, including a file read, a shell call, an error and a sub-agent report. The revision fixture records a 17-point score improvement alongside a 7-line AGENTS.md reduction.

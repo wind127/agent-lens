@@ -1,6 +1,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
-let events = [], summary = {};
+let events = [], replayEvents = [], summary = {};
+let replayIndex = 0, replayActive = false, replayPlaying = false, replayTimer = null;
 let currentLang = localStorage.getItem('agent-lens-lang') || 'en';
 
 const translations = {
@@ -35,6 +36,7 @@ const translations = {
     'flow.note': 'The flow view keeps the raw event count visible so a summary never hides the evidence behind it.',
     'agents.empty.title': 'No AGENTS.md project root supplied', 'agents.empty.body': 'Pass --project path/to/repo to put rule-file size and run evidence in the same view.',
     'agents.focus': 'focus score', 'agents.headings': 'headings', 'agents.bullets': 'bullets', 'flow.evidence': 'EVIDENCE FLOW',
+    'replay.play': 'Replay', 'replay.pause': 'Pause', 'replay.step': 'Step', 'replay.reset': 'Reset', 'replay.speed': 'Speed', 'replay.done': 'Replay complete',
     'kind.prompt': 'prompt', 'kind.assistant': 'assistant', 'kind.file_read': 'file read', 'kind.file_write': 'file write', 'kind.shell': 'shell', 'kind.error': 'error', 'kind.subagent': 'subagent', 'kind.tool_call': 'tool call', 'kind.tool_result': 'tool result', 'kind.unknown': 'unknown'
   },
   zh: {
@@ -57,6 +59,7 @@ const translations = {
     'score.healthy': '证据链清晰，本次运行状态健康。', 'score.optimize': '发现值得复查的重复或失败信号。', 'score.fix': '建议先处理失败和重复调用。', events: '个事件', observed: '已观察', mutated: '已修改', ok: '通过', error: '错误', running: '运行中',
     'flow.intent': '意图', 'flow.context': '上下文', 'flow.execution': '执行', 'flow.effect': '效果', 'flow.feedback': '反馈', 'flow.result': '结果', 'flow.note': '流程视图保留原始事件数量，摘要不会遮住证据。',
     'agents.empty.title': '未提供 AGENTS.md 项目根目录', 'agents.empty.body': '传入 --project path/to/repo，即可在同一视图中查看规则文件体量和运行证据。', 'agents.focus': '聚焦评分', 'agents.headings': '标题', 'agents.bullets': '列表', 'flow.evidence': '证据流程',
+    'replay.play': '回放', 'replay.pause': '暂停', 'replay.step': '单步', 'replay.reset': '重置', 'replay.speed': '速度', 'replay.done': '回放完成',
     'kind.prompt': '提示', 'kind.assistant': '助手', 'kind.file_read': '读取文件', 'kind.file_write': '写入文件', 'kind.shell': '命令', 'kind.error': '错误', 'kind.subagent': '子 Agent', 'kind.tool_call': '工具调用', 'kind.tool_result': '工具结果', 'kind.unknown': '未知'
   }
 };
@@ -75,6 +78,63 @@ function applyLanguage(){
   $$('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
   $('#lang-toggle').textContent = currentLang === 'en' ? '中文' : 'English';
   document.title = currentLang === 'en' ? 'Agent Lens · See what your agent actually did' : 'Agent Lens · 看见 Agent 的每一步';
+  updateReplayControls();
+}
+
+function visibleEvents(){ return replayActive ? events.slice(0, replayIndex) : events; }
+
+function updateReplayControls(){
+  const button = $('#replay-play');
+  if(button) button.textContent = replayPlaying ? t('replay.pause') : replayIndex >= events.length && replayActive ? t('replay.done') : t('replay.play');
+  const slider = $('#replay-scrubber');
+  if(slider){ slider.max = events.length; slider.value = replayActive ? replayIndex : events.length; }
+  const status = $('#replay-status');
+  if(status) status.textContent = `${replayActive ? replayIndex : events.length} / ${events.length}`;
+}
+
+function renderVisibleTimeline(){
+  $('#event-count').textContent = eventCountLabel(visibleEvents().length);
+  renderTimeline(visibleEvents());
+}
+
+function setReplayIndex(next){
+  replayActive = true;
+  replayIndex = Math.max(0, Math.min(events.length, next));
+  updateReplayControls();
+  renderVisibleTimeline();
+}
+
+function replayDelay(index){
+  const row = replayEvents[index];
+  const speed = Number($('#replay-speed')?.value || 10);
+  if(!row || speed <= 0) return 0;
+  return Math.min(10000, Math.max(80, Number(row.delay_ms || 0) / speed));
+}
+
+function scheduleReplay(){
+  if(!replayPlaying) return;
+  if(replayIndex >= events.length){ replayPlaying = false; updateReplayControls(); return; }
+  const current = replayIndex;
+  setReplayIndex(current + 1);
+  replayTimer = setTimeout(scheduleReplay, replayDelay(current));
+}
+
+function toggleReplay(){
+  if(replayPlaying){ replayPlaying = false; clearTimeout(replayTimer); updateReplayControls(); return; }
+  if(replayIndex >= events.length) setReplayIndex(0);
+  replayPlaying = true;
+  updateReplayControls();
+  scheduleReplay();
+}
+
+function stepReplay(){
+  replayPlaying = false; clearTimeout(replayTimer);
+  setReplayIndex((replayActive ? replayIndex : 0) + 1);
+}
+
+function resetReplay(){
+  replayPlaying = false; clearTimeout(replayTimer);
+  setReplayIndex(0);
 }
 
 function renderSummary(){
@@ -85,12 +145,12 @@ function renderSummary(){
   $('#success-ratio').textContent = `${Math.round((summary.success_ratio ?? 0) * 100)}%`;
   $('#repeated-reads').textContent = summary.repeated_reads?.length ?? 0;
   $('#failures').textContent = summary.failures ?? 0;
-  $('#event-count').textContent = eventCountLabel(events.length);
+  $('#event-count').textContent = eventCountLabel(visibleEvents().length);
   $('#tool-list').innerHTML = (summary.tools || []).slice(0,6).map(x => `<div class="tool-row"><span>${escapeHTML(x.name)}</span><b>×${x.count}</b></div>`).join('') || `<div class="tool-row">${currentLang === 'en' ? 'No tool calls yet' : '暂无工具调用'}</div>`;
 }
 
-function renderTimeline(){
-  $('#timeline').innerHTML = events.map(e => {
+function renderTimeline(items = events){
+  $('#timeline').innerHTML = items.map(e => {
     const cls = e.kind === 'file_read' ? 'read' : e.kind === 'file_write' ? 'write' : e.kind === 'shell' ? 'shell' : e.kind === 'error' ? 'error' : e.status === 'ok' ? 'test' : '';
     const detail = e.path || e.tool || safeJson(e.input) || safeJson(e.output);
     const fallback = e.kind === 'file_write' ? 'mutated' : 'observed';
@@ -117,7 +177,7 @@ function setView(view){
 }
 
 async function load(){
-  try { const [a,b] = await Promise.all([fetch('/api/events'), fetch('/api/summary')]); events = await a.json(); summary = await b.json(); renderSummary(); renderTimeline(); }
+  try { const [a,b,c] = await Promise.all([fetch('/api/events'), fetch('/api/summary'), fetch('/api/replay')]); events = await a.json(); summary = await b.json(); replayEvents = await c.json(); replayIndex = events.length; renderSummary(); renderTimeline(); updateReplayControls(); }
   catch(e) { console.error(e); }
 }
 
@@ -125,9 +185,16 @@ $('#file-input').addEventListener('change', async (ev) => {
   const file = ev.target.files[0]; if(!file) return;
   const lines = await file.text();
   events = lines.split(/\r?\n/).filter(Boolean).map((line,i) => { try { const x=JSON.parse(line); x.id ||= `local-${i}`; return x; } catch { return null; } }).filter(Boolean);
+  replayEvents = events.map((event, index) => ({...event, replay_index:index, offset_ms:index * 500, delay_ms:index ? 500 : 0}));
+  replayActive = false; replayIndex = events.length;
   summary = {events:events.length, files:[], tools:[], repeated_reads:[], failures:events.filter(e=>e.status==='error').length, success_ratio:1, rationality_score:82, kinds:events.reduce((a,e)=>(a[e.kind]=(a[e.kind]||0)+1,a),{}), agents_md:[], recommendations:[]};
   renderSummary(); renderTimeline();
 });
+
+$('#replay-play').addEventListener('click', toggleReplay);
+$('#replay-step').addEventListener('click', stepReplay);
+$('#replay-reset').addEventListener('click', resetReplay);
+$('#replay-scrubber').addEventListener('input', (ev) => { replayPlaying = false; clearTimeout(replayTimer); setReplayIndex(Number(ev.target.value)); });
 
 $('#lang-toggle').addEventListener('click', () => { currentLang = currentLang === 'en' ? 'zh' : 'en'; localStorage.setItem('agent-lens-lang', currentLang); applyLanguage(); renderSummary(); renderTimeline(); const active = $('.view-switch button.active')?.dataset.view || 'timeline'; if(active === 'flow') renderFlow(); if(active === 'agents') renderAgents(); });
 $$('.view-switch button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));

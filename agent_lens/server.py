@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .analyze import analyze
+from .replay import build_replay
 from .schema import load_events
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,6 +19,7 @@ if not WEB.exists():
 
 class Handler(BaseHTTPRequestHandler):
     events = []
+    replay = []
     summary = {}
     project = None
 
@@ -40,6 +42,9 @@ class Handler(BaseHTTPRequestHandler):
         if route == '/api/summary':
             self._send(body=json.dumps(self.summary, ensure_ascii=False).encode())
             return
+        if route == '/api/replay':
+            self._send(body=json.dumps(self.replay, ensure_ascii=False).encode())
+            return
         if route == '/api/health':
             self._send(body=b'{"ok":true,"name":"agent-lens"}')
             return
@@ -53,8 +58,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, content_type, path.read_bytes())
 
 
-def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, open_browser: bool = True) -> str:
-    Handler.events = load_events(trace_path)
+def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, open_browser: bool = True, source: str = 'auto') -> str:
+    Handler.events = load_events(trace_path, source)
+    Handler.replay = build_replay(Handler.events)
     Handler.summary = analyze(Handler.events, project)
     Handler.project = project
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)

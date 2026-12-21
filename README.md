@@ -40,7 +40,7 @@ Agent Lens answers four review questions in one local dashboard.
 | **AGENTS.md audit** | File size, line count, headings, bullets and a focus score |
 | **Run health** | Deterministic rationality score, failure count, repeated reads and tool leaderboard |
 | **Recommendations** | Concrete next actions tied to the observed evidence |
-| **Eval harness** | JSON cases that can gate parser and analyzer changes |
+| **Eval harness** | JSON cases that can gate parser, replay and analyzer changes |
 
 This repository is intentionally local-first. The server binds to `127.0.0.1`, reads files on demand and sends no telemetry.
 
@@ -73,7 +73,7 @@ python -m agent_lens analyze path/to/session.jsonl --normalized .agent-lens/norm
 python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
 ```
 
-`discover` prints the newest local candidates and their harness guess. The parser accepts the canonical schema below and uses conservative heuristics for common Claude Code, Codex-style and generic JSONL records. New harnesses can be added without changing the UI.
+`discover` prints the newest local candidates and their harness guess. The parser accepts the canonical schema below and uses dedicated adapters for Codex, Claude Code and Antigravity. New harnesses can be added without changing the UI.
 
 ## Canonical event shape
 
@@ -93,6 +93,38 @@ Agent Lens reads the plain-text Antigravity brain transcript and prefers `transc
 ```
 
 The adapter normalizes `USER_INPUT`, `PLANNER_RESPONSE`, `VIEW_FILE`, `LIST_DIRECTORY`, `CODE_ACTION`, `RUN_COMMAND`, `SEARCH_WEB`, `SYSTEM_MESSAGE` and `ERROR_MESSAGE`. It strips Antigravity metadata wrappers from user prompts, preserves typed tool arguments, captures file and command effects and keeps token counts when the transcript provides them. Opaque SQLite and protobuf conversation stores remain out of scope. The path and vocabulary are consistent with the plain-text formats documented by [aicoder-session-viewer](https://github.com/seastart/aicoder-session-viewer) and [claudescope](https://github.com/vladar107/claudescope).
+
+### Codex transcript adapter
+
+Codex CLI rollout files are discovered under `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. The adapter handles `session_meta`, `turn_context`, `event_msg` and `response_item` records, including `function_call`, `function_call_output`, `custom_tool_call`, `patch_apply_end`, `mcp_tool_call_end`, `web_search_end`, token counts and task completion. Calls and outputs are joined by `call_id`, while opaque reasoning payloads stay attached as local metadata. The observed shape is cross-checked against the [Codex Session JSONL format notes](https://github.com/simonholm/codex-session-tools/blob/main/docs/session-format.md).
+
+### Claude Code transcript adapter
+
+Claude Code sessions are discovered under `~/.claude/projects/<project-slug>/<session-uuid>.jsonl`. The adapter understands the one-line-per-content-block format, pairs `assistant` `tool_use` blocks with `user` `tool_result` blocks by `tool_use_id`, keeps `toolUseResult` duration metadata and deduplicates repeated per-request usage. Subagent sidechains remain marked in event metadata. The observed shape is cross-checked against the [Claude Code transcript schema](https://github.com/markmdev/claude-skills/blob/main/transcript-parser/references/transcript-schema.md) and [tool invocation reference](https://github.com/frederick-douglas-pearce/claude-code-sessions/blob/main/reference/tool-invocation.md).
+
+### Replay a real run
+
+Replay the actual event order and timestamp gaps in a terminal, or open the dashboard replay bar for play, pause, step, reset and speed control.
+
+```bash
+python -m agent_lens replay ~/.codex/sessions/2026/12/21/rollout-example.jsonl --speed 10
+python -m agent_lens replay path/to/session.jsonl --speed 0 --json
+python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
+```
+
+The local server exposes the same timing metadata at `/api/replay`. Long gaps are capped in the terminal command so an idle period cannot block a review indefinitely.
+
+### Compare an AGENTS.md revision
+
+Use separate project roots for the before and after instruction files. The comparison reports run score, failures, event and token deltas, plus the change in AGENTS.md bytes, lines, headings, bullets and focus score.
+
+```bash
+python -m agent_lens compare before.jsonl after.jsonl \
+  --before-project path/to/before-project \
+  --after-project path/to/after-project \
+  --json
+```
+
 ## Evaluate and iterate
 
 Run the built-in deterministic suite.
@@ -144,8 +176,10 @@ Everything runs on your machine. The default server listens on `127.0.0.1`. The 
 ## Roadmap
 
 - [x] Native discovery for common Codex, Claude Code and Antigravity roots
+- [x] Dedicated Codex and Claude Code transcript adapters
 - [x] Antigravity transcript adapter
-- [ ] Side-by-side before/after comparison for an `AGENTS.md` revision
+- [x] Side-by-side before/after comparison for an `AGENTS.md` revision
+- [x] Timestamp-aware replay for real Codex, Claude Code and Antigravity logs
 - [ ] Export a self-contained HTML review artifact
 - [x] GitHub Actions smoke checks for tests, evals and frontend syntax
 - [ ] Optional process and file-system correlation on Linux

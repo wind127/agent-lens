@@ -30,6 +30,27 @@ class CoreTests(unittest.TestCase):
         self.assertTrue(events[0].tool)
         self.assertEqual(events[0].kind, 'shell')
 
+    def test_codex_rollout_records_use_dedicated_adapter(self):
+        events = load_events(ROOT / 'tests/fixtures/codex-real.jsonl', 'codex')
+        self.assertEqual(events[0].metadata['record_role'], 'session_meta')
+        self.assertEqual(events[1].kind, 'prompt')
+        self.assertEqual(events[2].kind, 'shell')
+        self.assertEqual(events[2].parent_id, 'call-read')
+        self.assertEqual(events[3].kind, 'tool_result')
+        self.assertEqual(events[4].kind, 'file_write')
+        self.assertEqual(events[5].tokens_in, 120)
+
+    def test_claude_code_pairs_tool_use_and_result(self):
+        events = load_events(ROOT / 'tests/fixtures/claude-real.jsonl', 'claude_code')
+        self.assertEqual(events[0].kind, 'prompt')
+        self.assertEqual(events[1].kind, 'file_read')
+        self.assertEqual(events[1].parent_id, 'toolu-read')
+        self.assertEqual(events[2].kind, 'tool_result')
+        self.assertEqual(events[2].tool, 'Read')
+        self.assertEqual(events[3].kind, 'shell')
+        self.assertEqual(events[4].status, 'ok')
+        self.assertEqual(events[5].duration_ms, 5000)
+
     def test_malformed_lines_remain_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'bad.jsonl'
