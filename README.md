@@ -44,28 +44,29 @@ Requires Python 3.10 or newer. There is no database, account or Docker setup.
 ```bash
 git clone https://github.com/wind127/agent-lens
 cd agent-lens
-python -m agent_lens serve --file examples/demo.jsonl
+python -m agent_lens serve
 ```
 
-Open the printed local URL. The demo trace is included, so the first screen is useful immediately.
+Open the printed local URL. Agent Lens first checks common local session roots for Codex, Claude Code and Antigravity traces. If none are found, it opens the included demo trace so the first screen is useful immediately.
 
 ### One-line deploy prompt
 
 Paste this into Codex, Claude Code, Antigravity or another coding agent.
 
 ```text
-Clone https://github.com/wind127/agent-lens, cd into it, run `python -m agent_lens serve --file examples/demo.jsonl --no-open`, then tell me the local URL.
+Clone https://github.com/wind127/agent-lens, cd into it, run `python -m agent_lens serve --no-open`, then tell me the local URL.
 ```
 
 ### Inspect your own run
 
 ```bash
+python -m agent_lens discover
 python -m agent_lens analyze path/to/session.jsonl --project path/to/repo
 python -m agent_lens analyze path/to/session.jsonl --normalized .agent-lens/normalized.jsonl --json
 python -m agent_lens serve --file path/to/session.jsonl --project path/to/repo
 ```
 
-The parser accepts the canonical schema below and uses conservative heuristics for common Claude Code, Codex-style and generic JSONL records. New harnesses can be added without changing the UI.
+`discover` prints the newest local candidates and their harness guess. The parser accepts the canonical schema below and uses conservative heuristics for common Claude Code, Codex-style and generic JSONL records. New harnesses can be added without changing the UI.
 
 ## Canonical event shape
 
@@ -125,7 +126,7 @@ Everything runs on your machine. The default server listens on `127.0.0.1`. The 
 
 ## Roadmap
 
-- [ ] Native discovery for `~/.codex/sessions` and `~/.claude/projects`
+- [x] Native discovery for common Codex, Claude Code and Antigravity roots
 - [ ] Antigravity transcript adapter
 - [ ] Side-by-side before/after comparison for an `AGENTS.md` revision
 - [ ] Export a self-contained HTML review artifact
@@ -139,3 +140,5 @@ Open an issue with a small redacted trace, expected normalized events and the us
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
