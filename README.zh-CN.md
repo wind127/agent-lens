@@ -1,6 +1,6 @@
 # Agent Lens
 
-[English](README.md) · **简体中文** · [v0.6.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.6.0) · [一分钟启动](#一分钟启动) · [对比两次运行](#对比-agentsmd-修改前后的效果)
+[English](README.md) · **简体中文** · [v0.7.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.7.0) · [一分钟启动](#一分钟启动) · [AI 分析](#ai-分析) · [对比两次运行](#对比-agentsmd-修改前后的效果)
 
 **AI 编程助手读了哪些文件，改了什么，跑过哪些命令？** 在本机回放会话，从失败的命令追到助手重新打开的文件，再看它改完代码后，有没有用同一个测试验证修复。
 
@@ -31,14 +31,14 @@ python -m agent_lens serve
 ```
 
 <details>
-<summary>不用 Git，直接安装 v0.6.0 的 wheel 包</summary>
+<summary>不用 Git，直接安装 v0.7.0 的 wheel 包</summary>
 
 ```bash
-python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.6.0/agent_lens-0.6.0-py3-none-any.whl
+python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.7.0/agent_lens-0.7.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.6.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
+[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.7.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
 
 </details>
 
@@ -82,6 +82,40 @@ python -m agent_lens replay path/to/session.jsonl --speed 0 --json
 
 终端按日志记录的顺序回放，过长的停顿会缩短。用 `--speed 0` 跳过等待。给 `analyze` 加上 `--normalized events.jsonl --json`，即可保存标准化事件并输出 JSON 摘要。
 
+## AI 分析
+
+**第二次读取有必要吗？** 在鉴权示例中打开 **AI 分析**，可以看到一次有价值的回读。测试失败后，助手重新检查代码、修改文件，随后复测通过。换成下面的结账示例，同一读取请求两次返回相同内容，同一测试连续失败，日志停在修改之后。点击 **#5** 可以核对失败命令，点击 **AGENTS.md:3** 可以查看要求大范围读取的规则。
+
+```bash
+python -m agent_lens serve --file examples/context-review.jsonl --project examples/context-project --port 0
+```
+
+<p align="center"><img src="docs/context-review.zh-CN.png" alt="上下文诊断把相同调用连续失败关联到两条有时间戳的命令，并列出重复读取和相关项目规则" width="100%"></p>
+
+检查覆盖完整会话和启动时选定的项目，不受回放进度影响。除了重复内容、原样重试和缺少复测记录，还会检查要求通读项目的规则、重复指令、相反的测试要求和父子目录叠加后的规则体量。日志里缺少记录不能证明助手跳过了验证。分析结果不改变回放评分。
+
+- **没有本地模型**时，可以直接查看证据，或点击 **复制脱敏提示词**，自行选择粘贴到哪个助手。
+- **已有本地模型**时，点击 **连接本地模型**，选择对话模型，再点 **开始 AI 分析**。**综合分析** 遇到多个候选项时，先请模型选出优先项，再发起第二次请求，生成具体建议和复验方法。直接选择 `E3` 等单项证据可跳过筛选。采纳前请核对原始记录。
+- **想检查具体措辞**时，点击 **预览 AGENTS.md 片段**。核对后主动勾选，模型才能收到这些原文。每次最多附带 16 行、共 1,800 个字符。
+
+<details>
+<summary>配置本地模型和使用命令行</summary>
+
+使用可信的本机 OpenAI 兼容对话服务，例如 [Ollama](https://docs.ollama.com/api/openai-compatibility)、[LM Studio](https://lmstudio.ai/docs/developer/openai-compat) 或 [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)。默认地址为 `http://127.0.0.1:11434/v1`。如需更换端口，启动时加上 `--ai-base-url http://127.0.0.1:1234/v1`。只允许带明确端口号的本机 HTTP 回环地址。Agent Lens 不内置模型，也不会自动下载模型。
+
+```bash
+python -m agent_lens diagnose --project . --lang zh
+python -m agent_lens diagnose examples/context-review.jsonl --project examples/context-project --json
+python -m agent_lens diagnose examples/context-review.jsonl --project examples/context-project --focus E3 --prompt --lang zh
+python -m agent_lens diagnose examples/context-review.jsonl --project examples/context-project --ai-model YOUR_MODEL_ID --lang zh
+```
+
+把 `YOUR_MODEL_ID` 换成本机服务里的模型 ID。命令行只有显式使用 `--ai-model` 才会调用模型，另加 `--ai-include-rules` 才会附带规则原文。加上 `--focus E3` 可以只分析相应证据。仪表盘也支持通过 `AGENT_LENS_AI_MODEL` 指定模型。两个命令都支持 `AGENT_LENS_AI_BASE_URL` 和可选的服务端密钥 `AGENT_LENS_AI_KEY`。
+
+默认只把统计数据、最多八项发现和带匿名请求及文件编号的操作样本交给模型。日志中的原始路径、提示词、命令、输出和规则原文都不包含在内。复制提示词始终采用这种模式。本地服务本身可能向外转发数据，请先核对配置。模型调用失败时仍可查看本地结果。
+
+</details>
+
 ## 对比 AGENTS.md 修改前后的效果
 
 尽量保持任务、模型和代码一致，分别保留两次运行的日志和项目目录，再进行对比。可以先试试仓库里的两份样例。
@@ -124,7 +158,7 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 python -m agent_lens eval
 ```
 
-11 个可重复运行的评测用例覆盖了中英文示例，可用来检查解析器和评分逻辑的改动。
+15 个可重复运行的评测用例覆盖中英文示例、有价值的回读、失败重试及规则修改前后的效果，无需模型即可运行。
 
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>

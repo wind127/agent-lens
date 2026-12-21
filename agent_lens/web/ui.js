@@ -76,6 +76,7 @@ const UI = (() => {
     read: ['read', '读'], write: ['write', '写'], mention: ['mention', '提及'],
     scoreInfo: ['How the score works', '评分说明'], review: ['Review first', '优先检查'],
     views: ['Run views', '查看方式'], timeline: ['Timeline', '时间线'], filesTab: ['Files', '文件'], flow: ['Flow', '流程'],
+    aiReview: ['AI review', 'AI 分析'],
     steps: ['All steps', '执行步骤'], failed: ['Failed', '失败'], repeatTab: ['Reread steps', '重读步骤'],
     collapseAll: ['Collapse all', '全部收起'],
     rereadFlag: ['Reread', '重复读取'],

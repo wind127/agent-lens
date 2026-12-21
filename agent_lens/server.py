@@ -11,9 +11,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import DATA_ROOT
+from .advisor import AdvisorError, LocalModel, Reviews
 from .analyze import analyze
 from .catalog import describe_session, session_catalog
 from .discover import is_trusted_trace
+from .instructions import read_instructions, rule_samples
 from .replay import build_replay
 from .schema import load_events, read_events
 
@@ -73,6 +75,8 @@ class Sessions:
 
 class Handler(BaseHTTPRequestHandler):
     sessions = None
+    reviews = None
+    samples = ()
     events = []
     replay = []
     summary = {}
@@ -105,37 +109,83 @@ class Handler(BaseHTTPRequestHandler):
                 and (not origin or origin == 'http://' + host)
                 and self.headers.get('Sec-Fetch-Site') not in ('cross-site', 'same-site'))
 
+    def _reject_post(self, status):
+        # Windows can reset the connection before the client sees the error if
+        # we close while its request body is still arriving. Reply immediately,
+        # then discard at most one small buffer without parsing the rejected data.
+        self.close_connection = True
+        self._send(status)
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if size > 0:
+                self.connection.settimeout(0.1)
+                self.rfile.read1(min(size, 64 * 1024))
+        except (OSError, ValueError):
+            pass
+
+    def _snapshot(self, summary, info, samples=()):
+        data = {**summary, 'trace': info}
+        if self.reviews and 'context' in data:
+            data['ai'] = self.reviews.register(data['context'], samples)
+        return data
+
     def _review(self, events, info):
         if not any(e.name != 'Unparsed line' and (e.kind != 'unknown' or e.metadata) for e in events):
             self._send(422)
             return
-        summary = analyze(events, self.project)
-        summary['trace'] = info
-        payload = {'summary': summary, 'replay': build_replay(events)}
+        scan = read_instructions(self.project)
+        summary = analyze(events, scan, include_context=bool(self.reviews))
+        payload = {'summary': self._snapshot(summary, info, rule_samples(scan)), 'replay': build_replay(events)}
         self._send(body=json.dumps(payload, ensure_ascii=False, allow_nan=False).encode())
+
+    def _advisor(self, operation):
+        if not self.reviews:
+            self._reject_post(404)
+            return
+        if self.headers.get_content_type() != 'application/json':
+            self._reject_post(415)
+            return
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 2048:
+                self._reject_post(413 if size > 2048 else 400)
+                return
+            data = json.loads(self.rfile.read(size))
+            result = self.reviews.handle(operation, data)
+            self._send(body=json.dumps(result).encode())
+        except (ValueError, RecursionError):
+            self._send(400)
+        except AdvisorError as exc:
+            code = str(exc)
+            status = {'expired': 410, 'invalid_request': 400, 'unknown_model': 400,
+                      'no_evidence': 422, 'timeout': 504, 'busy': 429}.get(code, 502)
+            self._send(status, body=json.dumps({'error': code}).encode())
 
     def do_POST(self):
         """Parse a browser-selected file in memory without changing other tabs."""
         url = urlparse(self.path)
-        if url.path != '/api/open':
-            self._send(404)
-            return
         if not self._local_request():
-            self._send(403)
+            self._reject_post(403)
+            return
+        if url.path in ('/api/ai/review', '/api/ai/models', '/api/ai/prompt', '/api/ai/preview'):
+            self._advisor(url.path.rsplit('/', 1)[1])
+            return
+        if url.path != '/api/open':
+            self._reject_post(404)
             return
         if self.headers.get_content_type() != 'application/octet-stream':
-            self._send(415)
+            self._reject_post(415)
             return
         try:
             size = int(self.headers.get('Content-Length', '0'))
             if not 0 < size <= MAX_UPLOAD:
-                self._send(413 if size > MAX_UPLOAD else 400)
+                self._reject_post(413 if size > MAX_UPLOAD else 400)
                 return
             # Never use the request to open a path on disk.
             path = Path(parse_qs(url.query).get('name', ['trace.jsonl'])[0].replace('\\', '/'))
             name = path.name
             if path.suffix.lower() not in {'.json', '.txt', '.jsonl', '.ndjson'}:
-                self._send(415)
+                self._reject_post(415)
                 return
             with io.StringIO(self.rfile.read(size).decode('utf-8-sig')) as stream:
                 source = 'cursor' if path.suffix.lower() == '.txt' else 'auto'
@@ -168,7 +218,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if route == '/api/summary':
             info = self.sessions.initial if self.sessions else {'name': self.trace_name, 'demo': self.demo}
-            summary = {**self.summary, 'trace': info}
+            summary = self._snapshot(self.summary, info, self.samples)
             self._send(body=json.dumps(summary, ensure_ascii=False).encode())
             return
         if route == '/api/replay':
@@ -188,13 +238,17 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, content_type, path.read_bytes())
 
 
-def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, open_browser: bool = True, source: str = 'auto') -> str:
+def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, open_browser: bool = True,
+          source: str = 'auto', *, advisor: LocalModel | None = None) -> str:
     class Dashboard(Handler):
         pass
 
     Dashboard.events = load_events(trace_path, source)
     Dashboard.sessions = Sessions(trace_path, Dashboard.events, source)
-    Dashboard.summary = analyze(Dashboard.events, project)
+    Dashboard.reviews = Reviews(advisor or LocalModel())
+    scan = read_instructions(project)
+    Dashboard.summary = analyze(Dashboard.events, scan, include_context=True)
+    Dashboard.samples = rule_samples(scan)
     Dashboard.replay = build_replay(Dashboard.events)
     Dashboard.project = project
     server = ThreadingHTTPServer(('127.0.0.1', port), Dashboard)

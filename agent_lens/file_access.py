@@ -139,6 +139,7 @@ def _literal(tokens, index, stored):
 
 
 def _javascript(code, cwd, stored, reads, writes):
+    commands = []
     tokens = [m[0] for m in _JS_TOKEN.finditer(code) if not m[0].startswith(('//', '/*'))]
     tokens += [''] * 10  # Sentinel look-ahead for truncated records.
     for i in range(len(tokens) - 10):
@@ -150,7 +151,8 @@ def _javascript(code, cwd, stored, reads, writes):
             if 'tools.exec_command(' in wrapper and re.search(r'\bcmd\b', wrapper):
                 key = re.search(r"""workdir\s*:\s*load\(['"](\w+)['"]\)""", wrapper)
                 directory = stored.get(key[1], '') if key else ''
-                reads.extend(_shell(_literal(tokens, i+8, stored), _path(directory, cwd, directory=True) or cwd))
+                commands.append(_literal(tokens, i+8, stored))
+                reads.extend(_shell(commands[-1], _path(directory, cwd, directory=True) or cwd))
         elif tokens[i:i+2] == ['tools', '.'] and tokens[i+3] == '(':
             tool = tokens[i+2]
             if tool == 'apply_patch':
@@ -164,7 +166,18 @@ def _javascript(code, cwd, stored, reads, writes):
                     if tokens[j+1] == ':' and tokens[j].strip('"\'') in ('cmd', 'workdir', 'cwd'):
                         args[tokens[j].strip('"\'')] = _literal(tokens, j+2, stored)
                 directory = args.get('workdir') or args.get('cwd') or ''
-                reads.extend(_shell(args.get('cmd'), _path(directory, cwd, directory=True) or cwd))
+                commands.append(args.get('cmd'))
+                reads.extend(_shell(commands[-1], _path(directory, cwd, directory=True) or cwd))
+    return commands
+
+
+def literal_exec_command(code: str) -> str:
+    """Extract a single literal nested command. A batch has no unambiguous exit status."""
+    writes = []
+    commands = _javascript(code, '', {}, [], writes)
+    if writes or len(commands) != 1 or not commands[0] or '$' in commands[0]:
+        return ''
+    return commands[0]
 
 
 def _command(payload):

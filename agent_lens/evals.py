@@ -27,8 +27,16 @@ def run_evaluation(cases_path: Path) -> dict:
             results.append({'name': case['name'], 'passed': passed, 'checks': checks})
             continue
         events = load_events(cases_path.parent.parent / case['trace'])
-        summary = analyze(events, cases_path.parent.parent / case.get('project', 'examples/project'))
+        project = cases_path.parent.parent / case.get('project', 'examples/project')
+        summary = analyze(events, project, include_context='context' in case)
         checks = []
+        if 'context' in case:
+            review = summary['context']
+            observations = {**review, 'codes': [f['code'] for f in review['findings']]}
+            for key, expected in case['context'].items():
+                actual = observations.get(key)
+                checks.append({'key': 'context.' + key, 'expected': expected, 'actual': actual,
+                               'ok': actual == expected})
         for key, expected in case.get('expect', {}).items():
             actual = summary.get(key)
             ok = actual == expected if not isinstance(expected, dict) else all(actual.get(k) == v for k,v in expected.items())
