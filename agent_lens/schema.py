@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Iterable, TextIO
 
 KINDS = {"prompt", "assistant", "tool_call", "tool_result", "file_read", "file_write", "shell", "error", "subagent", "unknown"}
-ANTIGRAVITY_TYPES = {"USER_INPUT", "PLANNER_RESPONSE", "VIEW_FILE", "LIST_DIRECTORY", "CODE_ACTION", "RUN_COMMAND", "SEARCH_WEB", "SYSTEM_MESSAGE", "ERROR_MESSAGE", "GENERIC"}
+ANTIGRAVITY_TYPES = {"CHECKPOINT", "USER_INPUT", "PLANNER_RESPONSE", "VIEW_FILE", "LIST_DIRECTORY", "CODE_ACTION", "RUN_COMMAND", "SEARCH_WEB", "SYSTEM_MESSAGE", "ERROR_MESSAGE", "GENERIC"}
 CODEX_TOP_TYPES = {"session_meta", "turn_context", "event_msg", "response_item", "token_usage_record", "compacted"}
 CLAUDE_TYPES = {"user", "assistant", "system", "progress", "file-history-snapshot", "queue-operation", "custom-title"}
 CURSOR_ROLES = {"user", "assistant", "system"}
@@ -193,23 +193,9 @@ def _path_from(value: Any) -> str:
     if isinstance(value, list):
         return next((path for item in value if (path := _path_from(item))), "")
     if isinstance(value, dict):
-        for key in ("path", "file_path", "filePath", "filename", "file", "target", "relative_path", "cwd"):
-            if value.get(key):
-                return str(value[key])
-        for nested in value.values():
-            found = _path_from(nested)
-            if found:
-                return found
-        return ""
-    if not isinstance(value, str):
-        return ""
-    # Prefer explicit absolute or home-relative paths.
-    patterns = [r"(?<![\w.-])[\w.-]+(?:[\\/][\w.-]+)+\.[A-Za-z0-9]{1,12}", r"(?:[A-Za-z]:[\\/]|/|~[\\/]|\.\.?[\\/])[^\s'\"]+"]
-    for pattern in patterns:
-        for match in re.findall(pattern, value):
-            cleaned = match.rstrip(".,;:)")
-            if "." in Path(cleaned).name or cleaned.endswith(("/", "\\")):
-                return cleaned
+        for key in ("Path", "path", "file_path", "filePath", "filename", "file", "relative_path", "AbsolutePath", "TargetFile"):
+            if isinstance(value.get(key), str) and value[key]:
+                return value[key]
     return ""
 
 
@@ -276,13 +262,24 @@ def normalize_antigravity(raw: dict[str, Any], index: int, session_id: str = "se
     base = f"e{index:05d}"
     pending = context.setdefault("antigravity_calls", {}).setdefault(sid, {}) if context is not None else {}
 
+    from .antigravity import envelope
+    meta.update(raw_index=index, recorded_at=ts)
+    if typ == "CHECKPOINT":
+        return [Event(base, sid, ts, "unknown", "Checkpoint", status=status, source="antigravity",
+                      metadata={**meta, "record_role": "compacted"})]
+    if typ == "GENERIC":
+        event = Event(base, sid, ts, "tool_result", "Tool result", output=raw.get("content", ""),
+                      parent_id=str(_first(raw, "call_id", "callId", "tool_call_id", default="")),
+                      source="antigravity", metadata=meta)
+        envelope(raw, event)
+        return [event]
     if typ == "USER_INPUT":
         pending.clear()
         setting = re.search(r"<USER_SETTINGS_CHANGE>\s*([\w./:-]+)\s*</USER_SETTINGS_CHANGE>",
                             _content_text(raw.get("content")))
         if setting:
             meta["model"] = setting[1]
-        return [Event(base, sid, ts, "prompt", "User prompt", status or "ok", input=_antigravity_request(_content_text(raw.get("content"))), source="antigravity", metadata=meta)]
+        return [Event(base, sid, ts, "prompt", "User prompt", status=status or "ok", input=_antigravity_request(_content_text(raw.get("content"))), source="antigravity", metadata=meta)]
 
     if typ == "PLANNER_RESPONSE":
         pending.clear()
@@ -295,6 +292,7 @@ def normalize_antigravity(raw: dict[str, Any], index: int, session_id: str = "se
         tokens_in, tokens_out = _token_counts(raw)
         for offset, call in enumerate(calls):
             name, payload, call_id = _antigravity_call_parts(call)
+            payload = _json_value(payload)
             call_id = call_id or f"{base}-{offset}"
             pending.setdefault(name.upper(), []).append(call_id)
             events.append(Event(f"{base}-{offset}", sid, ts, _tool_kind(name, payload), name, name,
@@ -302,9 +300,9 @@ def normalize_antigravity(raw: dict[str, Any], index: int, session_id: str = "se
                                 parent_id=call_id, source="antigravity", metadata={**meta, "record_role": "tool_call"}))
         text = _content_text(raw.get("content"))
         if text.strip() and text.strip().lower() not in {"null", "none"}:
-            events.append(Event(f"{base}-reply", sid, ts, "assistant", "Assistant", status, output=text, source="antigravity", metadata={**meta, "record_role": "assistant"}))
+            events.append(Event(f"{base}-reply", sid, ts, "assistant", "Assistant", status=status, output=text, source="antigravity", metadata={**meta, "record_role": "assistant"}))
         if not events:
-            events.append(Event(base, sid, ts, "assistant", "Assistant", status, output=text, source="antigravity", metadata=meta))
+            events.append(Event(base, sid, ts, "assistant", "Assistant", status=status, output=text, source="antigravity", metadata=meta))
         events[0].tokens_in, events[0].tokens_out = tokens_in, tokens_out
         return events
 
@@ -330,10 +328,12 @@ def normalize_antigravity(raw: dict[str, Any], index: int, session_id: str = "se
         path = _path_from({k: v for k, v in raw.items() if k != "content"})
         return [Event(base, sid, ts, kind, name, name, status, path, 0, 0, 0, raw.get("tool_calls", ""), content, source="antigravity", metadata=meta)]
     if typ == "SYSTEM_MESSAGE":
-        return [Event(base, sid, ts, "subagent", "Sub-agent report", status, input=raw.get("sender", ""), output=raw.get("content", ""), parent_id=str(raw.get("sender", "")), source="antigravity", metadata=meta)]
+        event = Event(base, sid, ts, "subagent", "Sub-agent report", status=status, input=raw.get("sender", ""), output=raw.get("content", ""), parent_id=str(raw.get("sender", "")), source="antigravity", metadata=meta)
+        envelope(raw, event)
+        return [event]
     if typ == "ERROR_MESSAGE":
-        return [Event(base, sid, ts, "error", "Antigravity error", status or "error", output=raw.get("error", raw.get("content", "")), source="antigravity", metadata=meta)]
-    return [Event(base, sid, ts, "unknown", typ or "Antigravity step", status, input=raw.get("content", ""), output=raw.get("error", ""), source="antigravity", metadata=meta)]
+        return [Event(base, sid, ts, "error", "Antigravity error", status="error", output=raw.get("error", raw.get("content", "")), source="antigravity", metadata={**meta, "error_code":raw.get("error_code")})]
+    return [Event(base, sid, ts, "unknown", typ or "Antigravity step", status=status, input=raw.get("content", ""), output=raw.get("error", ""), source="antigravity", metadata=meta)]
 
 
 def _codex_meta(raw: dict[str, Any], payload: dict[str, Any], payload_type: str) -> dict[str, Any]:
@@ -838,10 +838,14 @@ def _infer_source(path: Path) -> str:
     return path.stem.lower()
 
 
-def load_events(path: str | Path, source: str = "auto") -> list[Event]:
+def load_events(path: str | Path, source: str = "auto", *, media_dir=None) -> list[Event]:
     path = Path(path)
     with path.open("r", encoding="utf-8-sig") as stream:
-        return read_events(stream, path, source)
+        events = read_events(stream, path, source)
+    if media_dir:
+        from .antigravity import verify_media
+        verify_media(path.resolve(), events, media_dir)
+    return events
 
 
 def _record_identity(raw: dict[str, Any], event: Event) -> None:
@@ -914,6 +918,8 @@ def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]
             except json.JSONDecodeError:
                 yield i, line.strip()
 
+    from .antigravity import correlate, usage_record
+    usage_seen = {}
     for i, raw in records():
         if not isinstance(raw, dict):
             events.append(Event(f"e{i:05d}", fallback_session, "", "unknown", "Unparsed line", output=raw, source=inferred))
@@ -921,8 +927,12 @@ def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]
         raw_session = str(_first(raw, "session_id", "sessionId", "taskId", "conversation_id", default=context.get("session_id", fallback_session)))
         rows = normalize(raw, i, inferred, raw_session, context)
         if rows:
+            for event in rows:
+                event.metadata["raw_index"] = i
             _record_identity(raw, rows[0])
+            usage_record(raw, rows[0], usage_seen, i)
             events.extend(rows)
+    correlate(events)
     annotate_file_access(events)
     return events
 

@@ -42,7 +42,7 @@ def _command(event):
             and 'exec_command' in value):
         return literal_exec_command(value)
     if isinstance(value, dict):
-        value = value.get('command') or value.get('cmd') or value.get('shell_command')
+        value = value.get('CommandLine') or value.get('command') or value.get('cmd') or value.get('shell_command')
     if isinstance(value, list) and all(isinstance(s, str) for s in value):
         if len(value) >= 3 and value[-2].lower() in ('-c', '-lc', '-command'):
             return value[-1]
@@ -92,7 +92,9 @@ def _pairs(events):
         if event.kind in _CALLS and event.parent_id:
             pending[key] = i
         elif event.kind in ('tool_result', 'error') and event.parent_id and key in pending:
-            results[pending.pop(key)] = i
+            results[pending[key]] = i
+            if not event.metadata.get('launch'):
+                pending.pop(key)
     return results
 
 
@@ -158,6 +160,11 @@ def _session(events, indices, pairs, failures, project, checks, emit, metrics, s
         result = events[end]
         failed = i in failures or end in failures
         output = result.output
+        if result.metadata.get('antigravity_type') == 'GENERIC':
+            from .antigravity import body
+            output = body(output)
+            if 'Showing binary file' in output[:160] or 'truncated' in str(result.output)[:160]:
+                output = ''
         ok = not failed and (result.status.casefold() in _SUCCESS or execution_failed(output) is False)
         command = _command(call)
         test = runner(command)

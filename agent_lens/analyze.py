@@ -16,6 +16,8 @@ def _short(path: str) -> str:
 def is_failure(event: Event) -> bool:
     """Use the same signals for the score and the clickable failed steps."""
     status = event.status.lower()
+    if event.status in ('cancelled','canceled') or event.metadata.get('antigravity_type') == 'GENERIC' or event.metadata.get('notification'):
+        return status == 'error'
     if event.kind == 'error' or status in {'error', 'failed', 'failure', 'cancelled', 'canceled'}:
         return True
     if event.kind in {'prompt', 'assistant', 'unknown'}:
@@ -35,7 +37,6 @@ def is_failure(event: Event) -> bool:
 def analyze(events: Iterable[Event], project_root: str | Path | Instructions | None = None, *,
             include_context: bool = False) -> dict[str, Any]:
     events = list(events)
-    tools = Counter(e.tool or e.name for e in events if e.kind in {'tool_call','file_read','file_write','shell','subagent'} and (e.tool or e.name))
     kinds = Counter(e.kind for e in events)
     failures = [i for i, event in enumerate(events) if is_failure(event)]
     # A command can read several files. Count operations, and keep the step
@@ -59,28 +60,27 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
     files = read_counts + write_counts
     repeated_reads = [(p, n) for (_, p), n in reads.items() if n > 1]
     reread_count = sum(n - 1 for _, n in repeated_reads)
-    repeated_tools = [(name, n) for name, n in tools.items() if n >= 3]
-    tokens_in = sum(e.tokens_in for e in events)
-    tokens_out = sum(e.tokens_out for e in events)
-    def token_metadata(key):
-        return sum(value for e in events if isinstance(value := e.metadata.get(key), int) and value > 0)
-
-    cached = token_metadata('cached_input_tokens')
-    unsplit = token_metadata('unsplit_tokens')
+    from .evidence import collect, usage
+    ledger = collect(events, set(failures))
+    token_usage, usage_rows = usage(events)
     output_chars = sum(len(str(e.output)) for e in events)
-    success_ratio = 1 if not failures else max(0, 1 - len(failures) / max(1, len(events)))
-    duplicate_penalty = min(22, reread_count * 2.5)
-    retry_penalty = min(18, sum(n - 2 for _, n in repeated_tools) * 1.5)
-    score = round(max(0, min(100, 100 * success_ratio - duplicate_penalty - retry_penalty)))
+    completed = [c for c in ledger['calls'] if c['status'] in ('ok','error')]
+    failed_calls = [c for c in completed if c['status']=='error']
+    success_ratio = 1 - len(failed_calls)/len(completed) if completed else None
+    # Count the first failure once. Only subsequent identical consecutive failures
+    # cost a retry deduction. No volume, reread or provider outage penalty.
+    retry_count = len(ledger['retries'])
+    incidents = len(failed_calls) - retry_count
+    cost = min(50, 10 * incidents)
+    stalls = min(50, 5 * retry_count)
+    score = 100 - cost - stalls
+    ledger['score_parts'] = dict(incidents=incidents, failure_cost=cost, retry_cost=stalls,
+                                 denominator=len(completed), evidence=[c['index'] for c in failed_calls])
     instructions = read_instructions(project_root)
     agents = [doc['stats'] for doc in instructions.documents]
     recommendations: list[dict[str, str]] = []
-    if repeated_reads:
-        p, n = sorted(repeated_reads, key=lambda x: -x[1])[0]
-        recommendations.append({'severity': 'medium', 'title': '合并重复读取', 'detail': f'{_short(p)} 在本次运行中被读取 {n} 次。可把稳定事实提炼进更短的项目索引或缓存。'})
-    if repeated_tools:
-        name, n = sorted(repeated_tools, key=lambda x: -x[1])[0]
-        recommendations.append({'severity': 'medium', 'title': '检查重试环', 'detail': f'{name} 出现 {n} 次。先确认前一次结果是否已足够，再决定是否再次调用。'})
+    if retry_count:
+        recommendations.append({'severity': 'medium', 'title': '检查连续失败', 'detail': f'{retry_count} 次相同请求连续失败。先检查错误，再修改参数。'})
     if failures:
         recommendations.append({'severity': 'high', 'title': '优先修复失败步骤', 'detail': f'发现 {len(failures)} 个失败或错误信号。将失败原因作为下一轮上下文，避免盲目重复。'})
     if agents:
@@ -96,14 +96,13 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
     result = {
         'schema_version': 'agent-lens/0.1',
         'events': len(events), 'sessions': len({e.session_id for e in events}),
-        'kinds': dict(kinds), 'tools': [{'name': n or 'unknown', 'count': c} for n,c in tools.most_common()],
+        'kinds': dict(kinds), **ledger,
         'files': [{'path': p, 'count': c, 'reads': read_counts[p], 'writes': write_counts[p]} for p,c in files.most_common()],
         'repeated_reads': [{'path': p, 'count': n} for p,n in sorted(repeated_reads, key=lambda x:-x[1])],
         'reread_count': reread_count, 'reread_indices': repeated_steps,
-        'failures': len(failures), 'failure_indices': failures, 'success_ratio': round(success_ratio, 3), 'rationality_score': score,
-        'tokens': tokens_in + tokens_out + unsplit,
-        'token_usage': {'input_tokens': tokens_in, 'output_tokens': tokens_out, 'cached_input_tokens': cached,
-                        'unsplit_tokens': unsplit},
+        'failures': len(failures), 'failure_indices': failures, 'success_ratio': round(success_ratio, 3) if completed else None, 'rationality_score': score,
+        'tokens': sum(token_usage[k] for k in ('input_tokens','output_tokens','unsplit_tokens')),
+        'token_usage': token_usage, 'usage_rows': usage_rows,
         'output_chars': output_chars, 'agents_md': agents, 'recommendations': recommendations,
     }
     if include_context:
@@ -121,7 +120,7 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
 
 
 def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
-    keys = ('rationality_score', 'events', 'tokens', 'failures', 'output_chars')
+    keys = ('rationality_score', 'events', 'tokens', 'failures', 'output_chars', 'tool_calls', 'reread_count', 'raw_records')
     delta = {k: after.get(k, 0) - before.get(k, 0) for k in keys}
     delta['score_delta'] = delta['rationality_score']
     delta['fewer_events'] = delta['events'] < 0
@@ -151,5 +150,3 @@ def _agents_rollup(summary: dict[str, Any]) -> dict[str, Any]:
 
 def write_report(summary: dict[str, Any], path: str | Path) -> None:
     Path(path).write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
-
-
