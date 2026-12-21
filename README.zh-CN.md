@@ -4,7 +4,7 @@
 
 > **Coding agent 的任务指挥台。** 把 Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode 的运行过程整理成可检查、可回放、可比较的证据链。
 
-[![本地优先](https://img.shields.io/badge/privacy-local--first-c9f56d?style=flat-square&labelColor=11151a&color=c9f56d)](#隐私) [![Python](https://img.shields.io/badge/python-3.10%2B-76e6d0?style=flat-square&labelColor=11151a)](LICENSE) [![MIT](https://img.shields.io/badge/license-MIT-8d9794?style=flat-square&labelColor=11151a)](LICENSE) [![测试](https://img.shields.io/badge/tests-unittest-67e8f9?style=flat-square&labelColor=11151a)](.github/workflows/test.yml)
+[![本地优先](https://img.shields.io/badge/privacy-local--first-c9f56d?style=flat-square&labelColor=11151a&color=c9f56d)](#隐私) [![Python](https://img.shields.io/badge/python-3.10%2B-76e6d0?style=flat-square&labelColor=11151a)](LICENSE) [![MIT](https://img.shields.io/badge/license-MIT-8d9794?style=flat-square&labelColor=11151a)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
 <p align="center"><img src="docs/demo.svg" alt="Agent Lens dashboard preview" width="100%"></p>
 
