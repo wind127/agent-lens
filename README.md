@@ -1,8 +1,8 @@
 # Agent Lens
 
-**English** · [简体中文](README.zh-CN.md) · [v0.8.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.8.0) · [Quick start](#start-in-under-a-minute) · [AI review](#ai-review) · [Evidence](#trace-evidence) · [Compare sessions](#compare-project-sessions)
+**English** · [简体中文](README.zh-CN.md) · [v0.9.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.9.0) · [Quick start](#start-in-under-a-minute) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
 
-**What did your coding agent read, change and run?** Replay a session on your machine. Follow a failed command back to the file the agent reopened, then check whether the fix passed the same test.
+**What did your coding agent read, change and run?** Replay a session on your machine. Follow a failed command to the fix and the passing retest. Get a second opinion from a local model or preview exactly what a cloud model will receive.
 
 [![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -31,14 +31,14 @@ Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --n
 ```
 
 <details>
-<summary>Install the v0.8.0 wheel without Git</summary>
+<summary>Install the v0.9.0 wheel without Git</summary>
 
 ```bash
-python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.8.0/agent_lens-0.8.0-py3-none-any.whl
+python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.9.0/agent_lens-0.9.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-The [release](https://github.com/wind127/agent-lens/releases/tag/v0.8.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
+The [release](https://github.com/wind127/agent-lens/releases/tag/v0.9.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
 
 </details>
 
@@ -84,6 +84,38 @@ Terminal replay follows observed operation times, keeps record order when timest
 
 ## AI review
 
+### Model settings
+
+Open **Model settings** in the upper right. The session header shows the model that produced the log. You can choose a different model to review it.
+
+1. **Choose a provider.** Use a local server such as Ollama or LM Studio, a preset for DeepSeek, OpenAI or Qwen, or a custom OpenAI-compatible API. Check the base URL before entering a key. For Qwen, match your key to its region or workspace.
+2. **Choose a chat model.** Enter an API key if required, then click **Fetch models** to query the provider. If it does not expose a catalog, type the model ID directly. A listed model may not support chat.
+3. **Test and save.** **Test connection** sends a short fixed message with no trace data. The provider may charge for it. **Save settings** applies the profile to both session and project reviews and restores it on restart. Saving makes no model request.
+
+| Model settings | Cloud approval |
+| --- | --- |
+| ![DeepSeek settings with a blank API key, model picker and connection test](docs/model-settings.png) | ![Redacted messages, destination and an unchecked approval box before a cloud review](docs/cloud-approval.png) |
+
+The screenshots use a synthetic session. `example-chat` is a placeholder. Use a model ID from your provider.
+
+### Approve a cloud review
+
+1. Open **AI review**, optionally choose a finding, then click **Preview cloud review**. For a project, [compare sessions](#compare-project-sessions) first and use the preview button under the recurring findings.
+2. Verify the destination and model. Read **Messages** or switch to **Full JSON** to inspect the entire request body. Counts, anonymous IDs and sampled actions can reveal workflow patterns. Raw prompts, commands, paths, tool output and `AGENTS.md` excerpts are excluded. The API key is sent separately for authentication.
+3. Check the approval box and click **Send once** to allow one request. The provider may charge for it. **Cancel** sends no analysis data. Approval expires after five minutes. A retry or a settings change requires a fresh preview.
+
+<details>
+<summary>Endpoints, stored keys and switching providers</summary>
+
+- **Local** uses HTTP on a loopback address with an explicit port. Try `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:1234/v1` for LM Studio.
+- **Custom** accepts local HTTP or remote HTTPS. Enter the API base, such as `https://gateway.example/v1`. Agent Lens appends `/models` or `/chat/completions`.
+- The dashboard saves **one active profile** per user in `~/.config/agent-lens/model.json`. For the same provider and URL, leave the key blank to reuse it. Select **Remove saved key** and save to clear it. Saving another provider or URL replaces the previous profile without transferring the key.
+- Windows protects the stored key with DPAPI. On POSIX systems the file contains the key in plaintext and is restricted to the owner. See [security notes](SECURITY.md). The CLI review commands remain local.
+
+</details>
+
+### Review a session
+
 **Was the second read useful?** Open **AI review** on the auth walkthrough. The failed test, reread, edit and passing retest form a useful sequence. In the checkout example below, two identical reads return the same text, the same test fails twice and the trace ends after an edit. Click **#5** to inspect the failure or **AGENTS.md:3** to see the broad reading rule.
 
 ```bash
@@ -95,13 +127,13 @@ python -m agent_lens serve --file examples/context-review.jsonl --project exampl
 Checks run locally over the full session and its explicitly bound project, regardless of replay position. They flag repeated output, unchanged retries, missing test evidence, broad reading rules, duplicates, conflicting test instructions and large stacks of nested instructions. A missing log entry does not prove that a check was skipped. Findings do not change the replay score.
 
 - **Without a model**, inspect the linked evidence or choose **Copy redacted prompt**. You decide where to paste it.
-- **With a local model**, choose **Find local models**, select a chat model and click **Run AI review**. In **Full review**, the model first selects a priority when there are multiple candidates. A second request asks for an action and a way to verify it. Choose a single finding such as `E3` to skip the selection step. Check the source before adopting a suggestion.
-- **To review the wording of rules**, select **Preview AGENTS.md excerpts**. Inspect the text and explicitly opt in before running the model. At most 16 lines and 1,800 characters are included.
+- **With a local model**, click **Run AI review**. If you have not selected a model, use **Find local models** first. In **Full review**, the model first selects a priority when there are multiple candidates. A second request asks for an action and a way to verify it. Choose a single finding such as `E3` to skip the selection step. Check the source before adopting a suggestion.
+- **To review rule wording with a local model**, select **Preview AGENTS.md excerpts**. Inspect the text and explicitly opt in before running the model. At most 16 lines and 1,800 characters are included.
 
 <details>
 <summary>Local model setup and command-line examples</summary>
 
-Use a trusted OpenAI-compatible chat server on this computer, such as [Ollama](https://docs.ollama.com/api/openai-compatibility), [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) or [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md). The default endpoint is `http://127.0.0.1:11434/v1`. For another port, add `--ai-base-url http://127.0.0.1:1234/v1`. Only HTTP loopback endpoints with an explicit port are accepted. No model is bundled or downloaded by Agent Lens.
+Use a trusted OpenAI-compatible chat server on this computer, such as [Ollama](https://docs.ollama.com/api/openai-compatibility), [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) or [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md). The default endpoint is `http://127.0.0.1:11434/v1`. For another port, add `--ai-base-url http://127.0.0.1:1234/v1`. The CLI accepts loopback HTTP only. An explicit `serve --ai-base-url` or `serve --ai-model` temporarily overrides the saved dashboard profile. No model is bundled or downloaded by Agent Lens.
 
 ```bash
 python -m agent_lens diagnose --project .
@@ -132,7 +164,7 @@ python -m agent_lens serve --file tests/fixtures/antigravity-cli.jsonl --port 0
 
 ## Compare project sessions
 
-**Does the same problem keep coming back?** Select two or more distinct sessions from one project. Agent Lens groups recurring failed retries and repeated reads, links each finding to session and step numbers, and suggests specific `AGENTS.md` edits. You can ask a local model to prioritize the anonymous findings.
+**Does the same problem keep coming back?** Select two or more distinct sessions from one project. Agent Lens groups recurring failed retries and repeated reads, links each finding to session and step numbers, and suggests specific `AGENTS.md` edits. You can ask your configured model to prioritize anonymous findings. Cloud review uses the same preview and approval step.
 
 ```bash
 python -m agent_lens serve --file examples/series-before-1.jsonl --project examples/context-project --port 0
@@ -202,7 +234,7 @@ The 16 deterministic cases cover both walkthroughs, useful rereads, failed retri
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>
 
-- **Review score.** Subtract 60 times the failed group fraction and 40 times the failed retry fraction from 100, then round. Later failures in an identical sequence enter only the retry term. Tool volume, rereads and API errors have no penalty. When there are no known outcomes, the dashboard shows a dash. Reanalyze older logs with v0.8.0 before comparing scores.
+- **Review score.** Subtract 60 times the failed group fraction and 40 times the failed retry fraction from 100, then round. Later failures in an identical sequence enter only the retry term. Tool volume, rereads and API errors have no penalty. When there are no known outcomes, the dashboard shows a dash. Reanalyze older logs with v0.9.0 before comparing scores.
 - **Failure signals.** Status, exit codes and output patterns help locate problems. A passing rerun may be essential. Check the actual result before judging task success. Elapsed time includes idle periods.
 - **Rereads.** Each further read of a normalized path in a session counts. One step can reread several files. Agent Lens recognizes file tools and commands such as `Get-Content`, `cat` and `sed`. It skips explicit failures and paths mentioned only in passing. A continuation, an overlapping range and a check after an edit have different labels. Identical output alone cannot establish waste. Dynamic paths, wildcards and reads inside scripts may be missed.
 - **Codex tokens.** Agent Lens counts increases in `token_usage_record` thread totals, including context compaction. It falls back to usage deduplicated by response ID. Older `token_count` logs use changes in cumulative totals or individual increments.
@@ -212,7 +244,7 @@ The 16 deterministic cases cover both walkthroughs, useful rereads, failed retri
 
 ## Privacy
 
-The server listens on `127.0.0.1`. Agent Lens sends no telemetry and keeps your logs local. Logs and exported reports may contain prompts, credentials, source code or tool output. Inspect them before sharing.
+The server listens on `127.0.0.1`. Agent Lens sends no telemetry. Raw logs stay local. Optional cloud reviews send only the [evidence you approve](#approve-a-cloud-review). Logs and exported reports may contain prompts, credentials, source code or tool output. Inspect them before sharing.
 
 ## About | 关于
 

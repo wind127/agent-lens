@@ -3,26 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Review what your coding agent read, changed and ran, all on your machine.">
+  <meta name="description" content="Review coding agent sessions locally, with optional AI analysis of redacted evidence.">
   <title>Agent Lens</title>
   <link rel="icon" href="/lens.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/diagnosis.css">
+  <link rel="stylesheet" href="/settings.css">
   <script defer src="/review.js"></script>
   <script defer src="/ui.js"></script>
   <script defer src="/diagnosis.js"></script>
   <script defer src="/evidence.js"></script>
   <script defer src="/app.js"></script>
+  <script defer src="/settings.js"></script>
 </head>
 <body>
   <header class="top">
     <div class="wrap bar">
       <div class="brand"><img src="/lens.svg" width="40" height="40" alt="">Agent Lens</div>
-      <span class="privacy"><i data-icon="lock"></i><span data-t="private"></span></span>
+      <span class="privacy"><i data-icon="lock"></i><span></span></span>
       <div class="actions">
         <button id="about" class="quiet" data-label="about"><i data-icon="info"></i></button>
         <button id="theme" class="quiet" data-label="theme"><i data-icon="moon"></i></button>
         <button id="lang-toggle" class="quiet"><i data-icon="globe"></i><span>简体中文</span></button>
+        <button id="model-settings" class="quiet" aria-haspopup="dialog" aria-controls="settings-dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="icon">
+            <path d="M9.8 2h4.4l.7 2.6 2.1 1.2 2.6-.7 2.2 3.8-1.9 1.9v2.4l1.9 1.9-2.2 3.8-2.6-.7-2.1 1.2-.7 2.6H9.8l-.7-2.6L7 18.2l-2.6.7-2.2-3.8 1.9-1.9v-2.4L2.2 8.9l2.2-3.8 2.6.7 2.1-1.2Z"/>
+            <circle cx="12" cy="12" r="3.5"/>
+          </svg>
+          <span data-settings="title"></span>
+        </button>
+        <span id="settings-saved" role="status" hidden></span>
         <button id="open" class="primary"><i data-icon="folder"></i><span data-t="open"></span></button>
         <input id="file-input" type="file" hidden accept=".jsonl,.ndjson,.json,.txt">
       </div>
@@ -181,6 +191,84 @@
       <a href="https://github.com/wind127/agent-lens" target="_blank" rel="noreferrer">GitHub <i data-icon="external"></i></a>
     </footer>
   </main>
+  <dialog id="settings-dialog" class="ai-dialog" aria-labelledby="settings-title">
+    <div class="card-head">
+      <h2 id="settings-title"><i data-icon="model"></i><span data-settings="title"></span></h2>
+      <button id="settings-close" class="quiet" data-label="close"><i data-icon="close"></i></button>
+    </div>
+    <fieldset id="settings-fields" disabled>
+      <div class="settings-row">
+        <div>
+          <label for="settings-provider" data-settings="provider"></label>
+          <select id="settings-provider">
+            <option value="local" data-settings="local"></option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="openai">OpenAI</option>
+            <option value="qwen" data-settings="qwen"></option>
+            <option value="custom" data-settings="custom"></option>
+          </select>
+        </div>
+        <div id="settings-region-field" hidden>
+          <label for="settings-region" data-settings="region"></label>
+          <select id="settings-region">
+            <option value="cn" data-settings="china"></option>
+            <option value="intl" data-settings="international"></option>
+            <option value="us" data-settings="usa"></option>
+            <option value="workspace" data-settings="workspace"></option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label for="settings-base-url" data-settings="url"></label>
+        <input id="settings-base-url" type="url" dir="ltr" spellcheck="false" autocomplete="off" placeholder="https://example.com/v1">
+      </div>
+      <div>
+        <div class="settings-label">
+          <label for="settings-api-key">API Key</label>
+          <label class="settings-check" id="settings-remove" hidden>
+            <input type="checkbox" id="settings-clear-key" autocomplete="off"><span data-settings="remove"></span>
+          </label>
+        </div>
+        <input id="settings-api-key" type="password" dir="ltr" spellcheck="false" autocomplete="new-password">
+      </div>
+      <div>
+        <div class="settings-label">
+          <label for="settings-model" data-settings="model"></label>
+          <button class="link" id="settings-discover"><i data-icon="refresh"></i><span data-settings="discover"></span></button>
+        </div>
+        <div class="settings-row">
+          <input id="settings-model" type="text" dir="ltr" autocomplete="off" spellcheck="false">
+          <select id="settings-list" hidden></select>
+        </div>
+      </div>
+      <div id="settings-hint"><i data-icon="lock"></i><span></span></div>
+    </fieldset>
+    <p id="settings-status" role="status"></p>
+    <div class="settings-actions">
+      <button id="settings-test" class="quiet" disabled><i data-icon="activity"></i><span data-settings="test"></span></button>
+      <button id="settings-cancel" class="quiet" data-settings="cancel"></button>
+      <button id="settings-save" class="primary" data-settings="save" disabled></button>
+    </div>
+  </dialog>
+  <dialog id="cloud-confirm" class="ai-dialog" aria-labelledby="cloud-title" aria-describedby="cloud-details">
+    <div class="card-head">
+      <h2 id="cloud-title"><i data-icon="lock"></i><span data-settings="preview"></span></h2>
+      <button class="quiet" id="cloud-close" data-label="close" autofocus><i data-icon="close"></i></button>
+    </div>
+    <div id="cloud-destination"></div>
+    <p id="cloud-details" data-settings="detail"></p>
+    <div class="cloud-switch">
+      <button id="cloud-text" aria-controls="cloud-messages" data-settings="messages"></button>
+      <button id="cloud-json" aria-controls="cloud-payload" data-settings="full"></button>
+    </div>
+    <pre id="cloud-messages" tabindex="0" aria-labelledby="cloud-text"></pre>
+    <pre id="cloud-payload" tabindex="0" aria-labelledby="cloud-json" dir="ltr"></pre>
+    <label class="settings-check"><input type="checkbox" id="cloud-consent" autocomplete="off"><span data-settings="consent"></span></label>
+    <div class="settings-actions">
+      <button id="cloud-cancel" class="quiet" data-settings="cancel"></button>
+      <button id="cloud-send" class="primary" data-settings="send" disabled></button>
+    </div>
+  </dialog>
   <dialog id="picker" aria-labelledby="picker-title">
     <div class="card-head"><h2 id="picker-title" data-t="chooseSession"></h2><form method="dialog"><button class="quiet" data-label="close"><i data-icon="close"></i></button></form></div>
     <div class="picker-tools">

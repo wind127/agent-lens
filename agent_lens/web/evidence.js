@@ -169,16 +169,54 @@ function projectReview() {
     const filenames=el('small','muted',empty);
     input.onchange=()=>{
       filenames.textContent=Array.from(input.files,f=>f.name).join(' · ') || empty;
-      out.replaceChildren();
+      clearSeries();
     };
     field.append(el('b','',title),input,el('span','',dual('Choose files','选择文件')),filenames);
     panel.append(field);
   }
   const out=el('div','series-output');
   out.setAttribute('aria-live','polite');
+  let cohort, pending;
+  function clearSeries() {
+    pending?.abort();
+    cohort = null;
+    out.replaceChildren();
+  }
+  panel.addEventListener('modelchange', () => {
+    if (cohort) updateModel({...summary.ai, ticket:cohort.ticket});
+  });
+  function updateModel(ai) {
+    pending?.abort();
+    cohort = ai;
+    const controls = el('div','series-model');
+    const note = el('p','muted',ai.cloud ?
+      dual('Preview anonymous evidence before sharing with ','发送前预览脱敏证据，云端服务为 ') + ai.endpoint :
+      dual('Only counts and anonymous signals go to the local model. ','本地模型仅接收统计和匿名信号。') + ai.endpoint);
+    const ask = button('link',async () => {
+      ask.disabled = true;
+      pending = new AbortController();
+      const {signal} = pending;
+      try {
+        const model = ai.model || (await Diagnosis.modelAction(ai, 'models', {}, signal)).models[0];
+        if (!model) throw new Error('empty');
+        const result = await Diagnosis.modelAction(ai, 'review', {model}, signal);
+        if (!result || signal.aborted) return;
+        const a = result.advice[0];
+        note.textContent = [result.model, a.id, a.reason, a.change, a.verify].join(' · ');
+      } catch (e) {
+        if (!signal.aborted) note.textContent = Diagnosis.warning(e.message);
+      } finally {ask.disabled = false;}
+    }, ai.cloud ? dual('Preview cloud review','预览云端分析') :
+      dual('Ask local AI to prioritize','用本地 AI 选出优先改动'));
+    ask.id = 'series-ai';
+    controls.append(note,ask);
+    out.querySelector('.series-model')?.remove();
+    out.append(controls);
+  }
   const run=button('primary',async()=>{
     run.disabled=true;
-    out.replaceChildren();
+    clearSeries();
+    for (const input of Object.values(inputs)) input.disabled=true;
     try {
       const payload={};
       for (const [stage,input] of Object.entries(inputs)) {
@@ -213,24 +251,13 @@ function projectReview() {
         rule.append(el('b','','AGENTS.md · '),g.rule[lang]);
         out.append(line,rule,el('small','muted',g.evidence.map(r=>'S'+r.session+' #'+r.indices.join(', #')).join(' · ')));
       }
-      if(groups.length) {
-        const note=el('p','muted',dual('Only counts and anonymous signal IDs go to the local model. ','本地模型仅接收统计和匿名信号。')+ai.endpoint);
-        const ask=button('link',async()=>{
-          ask.disabled=true;
-          try {
-            const data={ticket:ai.ticket,lang};
-            const model=ai.model || (await post('ai/models',data)).models[0];
-            const result=await post('ai/review',{...data,model});
-            const a=result.advice[0];
-            note.textContent=[result.model,a.id,a.reason,a.change,a.verify].join(' · ');
-          } catch {note.textContent=dual('Local model unavailable. Evidence retained.','本地模型分析未完成，已保留统计证据。');}
-          finally {ask.disabled=false;}
-        },dual('Ask local AI to prioritize','用本地 AI 选出优先改动'));
-        out.append(note,ask);
-      }
+      if (groups.length) updateModel(ai);
     } catch {out.textContent=dual('Check session identities, matching group sizes and the 64 MiB limit.',
       '请核对会话是否重复、前后组数量是否一致、总请求是否超过 64 MiB。');}
-    finally {run.disabled=false;}
+    finally {
+      run.disabled=false;
+      for (const input of Object.values(inputs)) input.disabled=false;
+    }
   },dual('Analyze selected sessions','分析所选会话'));
   run.id='series-run';
   panel.append(run,out);

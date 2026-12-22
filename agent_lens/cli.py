@@ -197,8 +197,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     path = Path(args.file) if args.file else (candidate.path if candidate else DATA_ROOT / 'examples' / 'demo.jsonl')
     if candidate:
         print(f'Auto-discovered {candidate.harness} trace: {candidate.path}')
+    advisor = LocalModel(args.ai_base_url, args.ai_model) if args.ai_base_url or args.ai_model else None
     serve(path, args.project, args.port, open_browser=not args.no_open, source=args.source,
-          media_dir=args.media_dir, session_root=args.session_root, advisor=LocalModel(args.ai_base_url, args.ai_model))
+          media_dir=args.media_dir, session_root=args.session_root, advisor=advisor)
     return 0
 
 
