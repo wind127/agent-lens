@@ -6,9 +6,11 @@
 - Inspect, copy and retest local suggestions. Compare checked tasks with a saved browser baseline or independent project pairs. See [the measurement guide](docs/verification.md).
 - Save named model profiles and switch in the review panel. Remote review still requires a fresh, single-use approval. A model can select up to three evidence-backed suggestions or return none.
 - Keep saved profiles visible when the startup address changes. An environment key applies only to the matching local endpoint.
+- Wrap the project comparison status on narrow screens with wide or enlarged text.
 - 修正包装命令、分段读取、复测恢复和累计用量的识别。按问题、轮次与会话核对证据，在本机保存基线并检查复测质量。
 - 支持保存多套模型配置，在分析页快速切换。云端分析仍需预览和单次授权。模型可选择零至三项有证据的建议。
 - 修复临时更改启动地址后已保存配置消失的问题。环境变量中的密钥只用于匹配的本地地址。
+- 修复窄屏或大字体下项目复测状态标签超出页面的问题。
 
 ## 0.9.0 · 2026-12-22
 
