@@ -190,6 +190,7 @@
 #series-run, .series-output > p.muted { margin-top: 14px; }
 .series-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin: 16px 0 6px; }
 .series-heading h3 { font-size: 15px; }
+.series-heading .review-badge { max-width: 100%; }
 .series-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1px; margin: 10px 0 16px; background: var(--edge); border: 1px solid var(--edge); border-radius: 10px; overflow: hidden; }
 .series-metrics div { background: var(--quiet); padding: 9px 14px; font-size: 13px; }
 .series-metrics dd { margin: 0; color: var(--ink); font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums; }

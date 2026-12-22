@@ -605,6 +605,13 @@ test('explicit multi-session cohort compares verification and repeat signals', {
     await page.setViewportSize({width,height:860});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
   }
+  // A wider system font can push the long comparison label past its flex row.
+  const largeText = await page.addStyleTag({content:'.series-heading .review-badge { font-size: 16px; }'});
+  const badge = page.locator('.series-heading .review-badge').first();
+  assert.match(await badge.innerText(), /Matched check signals 2\/2/);
+  assert.ok(await badge.evaluate(el => el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right + 0.5));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
+  await largeText.evaluate(el => el.remove());
   await page.click('#lang-toggle');
   await page.click('#project-review summary');
   assert.equal(await page.locator('.series-picker span').first().innerText(),'选择文件');
