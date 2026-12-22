@@ -1,10 +1,8 @@
 # Agent Lens
 
-**English** · [简体中文](README.zh-CN.md) · [v0.9.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.9.0) · [Quick start](#start-in-under-a-minute) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
+**English** · [简体中文](README.zh-CN.md) · [v0.10.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
 
-**What did your coding agent read, change and run?** Replay a session on your machine. Follow a failed command to the fix and the passing retest. Get a second opinion from a local model or preview exactly what a cloud model will receive.
-
-**In the development checkout** you can [verify an improvement](#verify-an-improvement) without an API key and [save multiple model profiles](#model-settings). These features are newer than the v0.9.0 wheel.
+**Did your coding agent fix the bug? Did it run the same tests afterward?** Replay tool calls and file reads on your machine. Follow a failure to the fix, then check whether your `AGENTS.md` changes reduced repeat work without dropping tests.
 
 [![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -12,7 +10,7 @@
 
 **Why read `src/auth.py` twice?** At **16:00:04**, the auth test fails. A request without a token gets HTTP 200 when the test expects 401. The agent checks the guard again at **16:00:05**, patches it at **16:00:07** and reruns the same test at **16:00:08**. It passes.
 
-Agent Lens works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. Before you merge, check what the agent actually verified. Across sessions, spot recurring failures and see whether a shorter `AGENTS.md` reduced repeated work while keeping the same checks.
+Works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. No API key is needed to inspect evidence or compare runs. For a second opinion, [switch between saved models](#model-settings) and [inspect each cloud request](#approve-a-cloud-review) before sending it.
 
 ## Start in under a minute
 
@@ -33,20 +31,47 @@ Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --n
 ```
 
 <details>
-<summary>Install the v0.9.0 wheel without Git</summary>
+<summary>Install the v0.10.0 wheel without Git</summary>
 
 ```bash
-python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.9.0/agent_lens-0.9.0-py3-none-any.whl
+python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.10.0/agent_lens-0.10.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-The [release](https://github.com/wind127/agent-lens/releases/tag/v0.9.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
+The [release](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
 
 </details>
 
+## Verify an improvement
+
+**Could the agent have skipped two of its three reads?** In this synthetic example the agent read the same 40 lines of `src/config.py` three times. Each reread returned the same 1,200 bytes, for 2,400 duplicate bytes in total. Nothing in the trace required another check.
+
+```bash
+python -m agent_lens serve --no-open --port 0 --file examples/retest-before.jsonl
+```
+
+1. Open the printed URL and choose **AI review**. Select the full session or a task. **See evidence** opens the original calls and results. Return to the same place in the review.
+2. Preview **Copy suggestion**. Reuse the complete excerpt while it is current. Read again after edits, missing output or context loss, and always keep required checks.
+3. Click **Select retest session** and open [retest-after.jsonl](examples/retest-after.jsonl). Use **Set baseline** if you want to return later. This saves one baseline in this browser at the same host and port. **Clear baseline** removes it.
+
+| [Inspect the repeated reads](docs/context-review.png) | [Check the rerun](docs/retest.png) |
+| --- | --- |
+| [![Local review shows the repeated lines, two candidate calls, 2,400 bytes and a reusable suggestion](docs/context-review.png)](docs/context-review.png) | [![Two fewer calls, both test targets passing and coverage unchanged at 92 percent](docs/retest.png)](docs/retest.png) |
+
+| Observed in this pair | Before | After |
+| --- | ---: | ---: |
+| Reads of the same excerpt | 3 | 1 |
+| Combined tool time | 1,660 ms | 1,420 ms |
+| Passing test targets | 2 of 2 | 2 of 2 |
+| Test coverage | 92% | 92% |
+
+**Try to disprove it.** Select [retest-missing.jsonl](examples/retest-missing.jsonl). One required test target is missing, so the app withholds the verdict. Open [retest-unknown.jsonl](examples/retest-unknown.jsonl) as the main trace to see how incomplete output is handled.
+
+The 240 ms difference describes these two runs. Neither log attributes tokens or charges to the reads. The baseline stores fingerprints, scope, evidence references and measurements, without log text or keys. Reanalyzing a single log tests recognition only. [See the measurement and comparison rules](docs/verification.md#english).
+
 ## What you can review
 
-Run the example in the screenshot from the repository root.
+Run the authentication example from the first screenshot in the repository root.
 
 ```bash
 python -m agent_lens serve --file examples/rollout-auth.jsonl --project examples/project --port 0
@@ -88,9 +113,11 @@ Terminal replay follows observed operation times, keeps record order when timest
 
 ### Model settings
 
+Open **Model settings** in the upper right. The session header identifies the model that did the work. You can pick another model to review it.
+
 **Switch models without retyping keys.** Choose **+ New profile** for each account, even when two accounts use the same URL. Give it a recognizable name. Saving activates it. Use the profile selector in **AI review** or project analysis to switch back. Switching invalidates previous approval. Preview the new destination before sending.
 
-Open **Model settings** in the upper right. The session header shows the model that produced the log. You can choose a different model to review it.
+![Choose a saved review profile beside Preview cloud review](docs/model-switch.png)
 
 1. **Choose a provider.** Use a local server such as Ollama or LM Studio, a preset for DeepSeek, OpenAI or Qwen, or a custom OpenAI-compatible API. Check the base URL before entering a key. For Qwen, match your key to its region or workspace.
 2. **Choose a chat model.** Enter an API key if required, then click **Fetch models** to query the provider. If it does not expose a catalog, type the model ID directly. A listed model may not support chat.
@@ -98,9 +125,9 @@ Open **Model settings** in the upper right. The session header shows the model t
 
 | Model settings | Cloud approval |
 | --- | --- |
-| ![DeepSeek settings with a blank API key, model picker and connection test](docs/model-settings.png) | ![Redacted messages, destination and an unchecked approval box before a cloud review](docs/cloud-approval.png) |
+| ![Named DeepSeek profile with the key hidden, model picker and connection test](docs/model-settings.png) | ![Redacted messages, destination and an unchecked approval box before a cloud review](docs/cloud-approval.png) |
 
-The screenshots use a synthetic session. `example-chat` is a placeholder. Use a model ID from your provider.
+The screenshots show four example profiles and a synthetic session. `example-chat` is a placeholder. Use a model ID from your provider.
 
 ### Approve a cloud review
 
@@ -118,18 +145,6 @@ The screenshots use a synthetic session. `example-chat` is a placeholder. Use a 
 
 </details>
 
-### Verify an improvement
-
-```bash
-python -m agent_lens serve --no-open --port 0 --file examples/retest-before.jsonl
-```
-
-1. Open the printed URL and choose **AI review**. The example reads lines 1–40 of `src/config.py` three times. **See evidence** links the original and the two identical returns. The two later reads account for **2,400 bytes**. Their token usage and charge are unknown.
-2. Preview **Copy suggestion**. Reuse the excerpt while it is current. Keep checks after edits, truncation or context loss. Use **Set baseline** to retain one comparison in this browser at this host and port. You can also compare immediately.
-3. Choose **Select retest session** and open `examples/retest-after.jsonl`. This pair has two fewer reads and the same two passing test targets. Choose `retest-missing.jsonl` instead and one required test is missing. Improvement is unconfirmed. Open `retest-unknown.jsonl` as the main session to inspect incomplete evidence.
-
-The baseline stores fingerprints, scope, step references and metrics locally. Use **Clear baseline** to remove it. A second analysis of the same log checks recognition only. See [how evidence and paired tests work](docs/verification.md#english).
-
 ### Review a session
 
 **Was the second read useful?** Open **AI review** on the auth walkthrough. The failed test, reread, edit and passing retest form a useful sequence. In the checkout example below, two identical reads return the same text, the same test fails twice and the trace ends after an edit. Click **#5** to inspect the failure or **AGENTS.md:3** to see the broad reading rule.
@@ -138,9 +153,7 @@ The baseline stores fingerprints, scope, step references and metrics locally. Us
 python -m agent_lens serve --file examples/context-review.jsonl --project examples/context-project --port 0
 ```
 
-<p align="center"><img src="docs/context-review.png" alt="Context review links a failed retry to two timed commands, identical file reads and applicable project instructions" width="100%"></p>
-
-Checks run locally over the full session and its explicitly bound project, regardless of replay position. They flag repeated output, unchanged retries, missing test evidence, broad reading rules, duplicates, conflicting test instructions and large stacks of nested instructions. A missing log entry does not prove that a check was skipped. Findings do not change the replay score.
+Local checks start with the full session, independent of the replay cursor. Select a task to narrow the evidence. Use `--project` to include a trusted rules directory. They flag repeated output, unchanged retries, missing test evidence, broad reading rules, duplicates, conflicting test instructions and large stacks of nested instructions. A missing log entry does not prove that a check was skipped. Findings do not change the replay score.
 
 - **Without a model**, inspect the linked evidence or choose **Copy redacted prompt**. You decide where to paste it.
 - **With a local model**, select a saved profile or click **Find local models**, then **Run AI review**. A single request can return up to three priorities or none. Focusing on one item allows at most one suggestion. The app checks references and fills values from the current snapshot. Local results stay available if validation fails.
@@ -190,7 +203,7 @@ Open **AI review → Project · compare sessions**. Choose both `series-before-*
 
 <p align="center"><img src="docs/project-review.png" alt="Two matched pairs show tool calls falling from 12 to 6, two passing checks in each group and suggested rules for exec_command and src/router.py" width="100%"></p>
 
-In these four synthetic sessions, tool calls fall from **12 to 6**. Same-text rereads and failed retries each fall from **2 to 0**. Both pairs repeat and pass the same checks. The comparison describes the selected runs. It cannot establish that a rule change caused the difference.
+Tool calls fall from **12 to 6**, and both pairs repeat the same passing checks. The dashboard shows **2/2 matched checks** and **0/2 valid pairs**. These older examples lack the starting revision, cache state and other conditions needed to confirm improvement. Expand a pair for the reasons. With comparable runs, the report shows the median and range of the paired differences.
 
 <details>
 <summary>Run the project comparison in a terminal</summary>
@@ -199,7 +212,7 @@ In these four synthetic sessions, tool calls fall from **12 to 6**. Same-text re
 python -m agent_lens project-review --project examples/context-project --before examples/series-before-1.jsonl examples/series-before-2.jsonl --after examples/series-after-1.jsonl examples/series-after-2.jsonl
 ```
 
-Omit `--after` to look for recurring problems first. For a comparison, pair equivalent tasks in list order. Each follow-up must repeat the successful baseline checks and pass all observed checks. A baseline without a passing check cannot qualify. Use `--after-project` for a second rules directory or `--ai-model MODEL` for local prioritization. See [metric definitions and limitations](docs/audit.md#english).
+Omit `--after` to look for recurring problems first. For a comparison, pair equivalent tasks in list order. Inspect `evaluation.verification` for quality checks and valid pairs. The legacy `matched_checks` field describes test matches only. Use `--after-project` for a second rules directory or `--ai-model MODEL` for local prioritization. See [metric definitions and limitations](docs/audit.md#english).
 
 </details>
 
@@ -245,7 +258,7 @@ The session picker uses local file metadata and indexes, including Codex’s ses
 python -m agent_lens eval
 ```
 
-The 16 deterministic cases cover both walkthroughs, useful rereads, failed retries and the effect of a rule revision. They run without a model.
+The 16 deterministic cases cover session replay, useful rereads, failed retries and rule changes. They run without a model.
 
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>

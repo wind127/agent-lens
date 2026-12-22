@@ -104,6 +104,23 @@ class ModelSettingsTests(unittest.TestCase):
             self.settings.handle('test', self.params(api_key=''))
         self.send.assert_not_called()
 
+    def test_local_endpoint_change_preserves_other_profiles_and_isolates_environment_key(self):
+        local = self.settings.handle('save', self.params('local', api_key=''))
+        cloud = self.settings.handle('save', self.params())
+        other = LocalModel('http://127.0.0.1:4321/v1', key='new-environment-key')
+        override = Settings(other, path=self.path, load_saved=False)
+        self.assertEqual(len(override.public()['profiles']), 2)
+        self.assertIs(override.client, other)
+        for profile, key in [(local, ''), (cloud, 'fake-test-key')]:
+            override.handle('activate', dict(profile_id=profile['profile_id'],
+                                              revision=override.public()['revision']))
+            self.assertEqual(override.client._key, key)
+        self.assertNotIn('new-environment-key', self.path.read_text())
+        restored = Settings(self.initial, path=self.path)
+        restored.handle('activate', dict(profile_id=local['profile_id'], revision=restored.public()['revision']))
+        self.assertEqual(restored.client._key, 'environment-test')
+        self.send.assert_not_called()
+
     def test_environment_is_never_saved_or_forwarded_to_another_target(self):
         params = self.params('local', api_key='', model='')
         self.settings.handle('save', params)
