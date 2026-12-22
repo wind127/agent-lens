@@ -1,10 +1,8 @@
 # Agent Lens
 
-[English](README.md) · **简体中文** · [v0.9.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.9.0) · [一分钟启动](#一分钟启动) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
+[English](README.md) · **简体中文** · [v0.10.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
 
-**AI 编程助手读了哪些文件，改了什么，跑过哪些命令？** 在本机回放会话，从一条失败命令追到修复和复测结果。你可以让本地模型帮忙复核，也可以先看清云端模型将收到什么，再决定是否发送。
-
-**当前开发版**支持[离线复测](#验证优化效果)和[多套模型配置](#模型设置)。下方 v0.9.0 安装包尚未包含这两项功能。
+**助手修好了问题吗？原来的测试都跑了吗？** 在本机回放工具调用和文件读写，从一次失败追到修复和复测。修改 `AGENTS.md` 后，还能对比两次运行，检查重复工作是否减少、必要测试是否保留。
 
 [![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -12,7 +10,7 @@
 
 **为什么要读两次 `src/auth.py`？** **16:00:04**，鉴权测试失败。请求没带令牌，服务本应返回 401，却返回了 HTTP 200。助手在 **16:00:05** 重新检查鉴权逻辑，**16:00:07** 修改代码，**16:00:08** 再次运行同一个测试，这次通过了。
 
-Agent Lens 支持 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode**。合并代码前，可以先确认助手验证了什么。维护团队的 `AGENTS.md` 时，可以跨会话找出反复出现的问题，看看精简规则后，重复工作是否减少、原有检查是否仍然通过。
+支持 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode**。查看证据、对比复测都无需 API Key。需要模型帮忙判断时，可以[切换已保存的配置](#模型设置)，发送前先[核对云端请求内容](#云端分析授权)。
 
 ## 一分钟启动
 
@@ -33,20 +31,47 @@ python -m agent_lens serve
 ```
 
 <details>
-<summary>不用 Git，直接安装 v0.9.0 的 wheel 包</summary>
+<summary>不用 Git，直接安装 v0.10.0 的 wheel 包</summary>
 
 ```bash
-python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.9.0/agent_lens-0.9.0-py3-none-any.whl
+python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.10.0/agent_lens-0.10.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.9.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
+[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
 
 </details>
 
+## 验证优化效果
+
+**同一段代码读了三次，后两次能省吗？** 这个合成会话中，助手三次读取 `src/config.py` 的第 1–40 行。后两次各返回了相同的 1,200 字节，合计重复 2,400 字节。日志中没有发现必须复查的理由。
+
+```bash
+python -m agent_lens serve --no-open --port 0 --file examples/retest-before.jsonl
+```
+
+1. 打开命令输出的网址，进入 **AI 分析**，选择完整会话或单个任务。点击 **查看证据**，核对原始调用和返回结果，查看后可回到原来的位置。
+2. 点击 **复制改进建议** 预览草案。本轮先复用刚读过的完整片段。文件有修改、输出被截断、上下文丢失或明确要求复核时，仍需重新读取。
+3. 点击 **选择复测会话**，打开 [retest-after.jsonl](examples/retest-after.jsonl)。想稍后继续，可点 **设为基线**。在本浏览器的同一主机和端口下只保存一份，随时可以 **清除基线**。
+
+| [查看重复读取](docs/context-review.zh-CN.png) | [核对复测结果](docs/retest.zh-CN.png) |
+| --- | --- |
+| [![本机分析定位到重复片段、两次候选调用和 2,400 个字节，并提供可复制的建议](docs/context-review.zh-CN.png)](docs/context-review.zh-CN.png) | [![复测少了两次调用，原有两组测试都通过，覆盖率保持 92%](docs/retest.zh-CN.png)](docs/retest.zh-CN.png) |
+
+| 本次观察 | 优化前 | 优化后 |
+| --- | ---: | ---: |
+| 同一片段读取次数 | 3 | 1 |
+| 工具用时之和 | 1,660 毫秒 | 1,420 毫秒 |
+| 通过的测试目标 | 2/2 | 2/2 |
+| 测试覆盖率 | 92% | 92% |
+
+**再试一个反例。** 换成 [retest-missing.jsonl](examples/retest-missing.jsonl)，虽然读取次数也减少了，但漏跑了一组必要测试，页面会提示「尚不能确认优化有效」。用「打开日志」加载 [retest-unknown.jsonl](examples/retest-unknown.jsonl)，还可以查看输出缺失时的判断依据。
+
+少用 240 毫秒只是这一组运行的实测差值。两份日志都没有记录这几次读取对应的 Token 和费用。基线在浏览器中保存指纹、范围、步骤引用和指标，不保存日志原文或密钥。相同日志重算只能核对识别变化。详见[指标、证据与复测条件](docs/verification.md#简体中文)。
+
 ## 你可以复核什么
 
-在仓库根目录运行以下命令，打开截图中的示例。新端口会使用独立的语言偏好，若页面显示英文，请点击顶部的 **简体中文**。
+在仓库根目录运行以下命令，打开首页第一张截图中的鉴权示例。新端口会使用独立的语言偏好，若页面显示英文，请点击顶部的 **简体中文**。
 
 ```bash
 python -m agent_lens serve --file examples/rollout-auth.zh-CN.jsonl --project examples/project --port 0
@@ -88,9 +113,11 @@ python -m agent_lens replay path/to/session.jsonl --speed 0 --json
 
 ### 模型设置
 
+点击右上角的 **模型设置**。会话标题下显示执行任务时使用的模型，分析这份日志时可以另选模型。
+
 **切换模型时不用重填密钥。** 为每个账号选择「＋ 新建配置」，同一地址下的多个账号也分别新建。可以填写便于识别的名称，保存即启用。在单会话「AI 分析」或项目分析中直接切换已保存的配置。切换后原授权失效，发送前请重新核对目标。
 
-点击右上角的 **模型设置**。会话标题下显示的是执行任务时使用的模型，分析这份日志时可以另选模型。
+![在预览云端分析按钮旁直接切换已保存的配置](docs/model-switch.zh-CN.png)
 
 1. **选择服务商。** 可使用 Ollama、LM Studio 等本地服务，选择 DeepSeek、OpenAI、Qwen 预设，或填写自定义 OpenAI 兼容接口。输入密钥前先核对地址。使用 Qwen 时，地域或工作空间需与密钥匹配。
 2. **选择对话模型。** 按服务要求填写 API Key，点击 **获取模型列表** 自动查询。如果服务没有提供列表，可以手填模型 ID。列表中也可能包含不支持对话的模型。
@@ -98,9 +125,9 @@ python -m agent_lens replay path/to/session.jsonl --speed 0 --json
 
 | 模型设置 | 云端分析授权 |
 | --- | --- |
-| ![DeepSeek 配置窗口中的密钥输入框、模型选择和测试连接按钮](docs/model-settings.zh-CN.png) | ![云端分析前核对目标地址和脱敏消息，授权框默认未勾选](docs/cloud-approval.zh-CN.png) |
+| ![命名的 DeepSeek 配置、已隐藏的密钥、模型选择和测试连接按钮](docs/model-settings.zh-CN.png) | ![云端分析前核对目标地址和脱敏消息，授权框默认未勾选](docs/cloud-approval.zh-CN.png) |
 
-截图使用合成会话。`example-chat` 是占位名称，实际使用时请填写服务商提供的模型 ID。
+截图使用四套示例配置和一份合成会话。`example-chat` 是占位名称，实际使用时请填写服务商提供的模型 ID。
 
 ### 云端分析授权
 
@@ -118,18 +145,6 @@ python -m agent_lens replay path/to/session.jsonl --speed 0 --json
 
 </details>
 
-### 验证优化效果
-
-```bash
-python -m agent_lens serve --no-open --port 0 --file examples/retest-before.jsonl
-```
-
-1. 打开命令输出的网址，进入 **AI 分析**。示例连续读取了三次 `src/config.py` 第 1–40 行。点击 **查看证据**，核对首次返回和后两次相同内容。后两次共返回 **2,400 字节**，无法据此推算 Token 和费用。
-2. 点击 **复制改进建议** 先看草案。本轮优先复用完整片段，编辑、截断、上下文丢失或要求复核时仍要重读。可以直接对比，也可以点 **设为基线**，在本浏览器的同一主机和端口下保存一份基线。
-3. 点击 **选择复测会话**，打开 `examples/retest-after.jsonl`。本次少读两次，原来两组测试都通过。换成 `retest-missing.jsonl` 会发现漏跑一组，尚不能确认优化有效。用「打开日志」加载 `retest-unknown.jsonl` 可查看证据不足的情况。
-
-基线仅在浏览器保存指纹、范围、步骤引用和指标，可随时 **清除基线**。用同一份日志重算只能核对识别变化。详见[指标、证据与复测条件](docs/verification.md#简体中文)。
-
 ### 分析单次会话
 
 **第二次读取有必要吗？** 在鉴权示例中打开 **AI 分析**，可以看到一次有价值的回读。测试失败后，助手重新检查代码、修改文件，随后复测通过。换成下面的结账示例，同一读取请求两次返回相同内容，同一测试连续失败，日志停在修改之后。点击 **#5** 可以核对失败命令，点击 **AGENTS.md:3** 可以查看要求大范围读取的规则。
@@ -138,9 +153,7 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 python -m agent_lens serve --file examples/context-review.jsonl --project examples/context-project --port 0
 ```
 
-<p align="center"><img src="docs/context-review.zh-CN.png" alt="上下文诊断把相同调用连续失败关联到两条有时间戳的命令，并列出重复读取和相关项目规则" width="100%"></p>
-
-检查覆盖完整会话和显式绑定的项目，不受回放进度影响。除了重复内容、原样重试和缺少复测记录，还会检查要求通读项目的规则、重复指令、相反的测试要求和父子目录叠加后的规则体量。日志里缺少记录不能证明助手跳过了验证。分析结果不改变回放评分。
+本机检查默认覆盖完整会话，不受回放进度影响。可以选择单个任务缩小分析范围。用 `--project` 显式绑定可信目录后，才会检查项目规则。除了重复内容、原样重试和缺少复测记录，还会检查要求通读项目的规则、重复指令、相反的测试要求和父子目录叠加后的规则体量。日志里缺少记录不能证明助手跳过了验证。分析结果不改变回放评分。
 
 - **不使用模型**时，可以直接查看证据，或点击 **复制脱敏提示词**，自行选择粘贴到哪个助手。
 - **已有本地模型**时，选择已保存的配置，或先点 **连接本地模型**，再点 **开始 AI 分析**。单次综合请求最多返回三项优先建议，也可以没有建议。聚焦单项时最多一项。程序校验引用并从当前快照填入数值。校验失败时仍可查看本机结果。
@@ -190,7 +203,7 @@ python -m agent_lens serve --file examples/series-before-1.jsonl --project examp
 
 <p align="center"><img src="docs/project-review.zh-CN.png" alt="两对会话的工具调用从 12 次降至 6 次，前后各通过两项检查，并给出针对 exec_command 和 src/router.py 的规则建议" width="100%"></p>
 
-这四份合成样例中，工具调用从 **12 次降至 6 次**，返回相同文本的重读和原样重试失败都从 **2 次降至 0 次**。两对会话都复跑并通过了相同的检查。这个结果只描述所选样本，无法单独证明变化由规则修改引起。
+这四份合成样例中，工具调用从 **12 次降至 6 次**，两对会话也都复跑并通过了相同的检查。页面会同时显示 **验证信号匹配 2/2** 和 **有效配对 0/2**。因为这些旧样例没有记录代码起点、缓存状态等复测条件，尚不能确认优化有效。展开各组可查看原因。存在可比样本时，还会显示配对差值的中位数和范围。
 
 <details>
 <summary>用命令行对比多次会话</summary>
@@ -199,7 +212,7 @@ python -m agent_lens serve --file examples/series-before-1.jsonl --project examp
 python -m agent_lens project-review --project examples/context-project --before examples/series-before-1.jsonl examples/series-before-2.jsonl --after examples/series-after-1.jsonl examples/series-after-2.jsonl --lang zh
 ```
 
-省略 `--after` 可以先查找反复出现的问题。评测时请按列表顺序配对同类任务。优化前至少要有一项通过的检查，优化后需要复跑这些检查，并通过日志里记录的全部检查。用 `--after-project` 指定另一份规则目录，或用 `--ai-model 模型名` 让本地模型排出优先级。详见[指标定义与限制](docs/audit.md#简体中文)。
+省略 `--after` 可以先查找反复出现的问题。评测时请按列表顺序配对同类任务。请查看 `evaluation.verification` 中的质量检查和有效配对数。兼容字段 `matched_checks` 只表示测试匹配情况。用 `--after-project` 指定另一份规则目录，或用 `--ai-model 模型名` 让本地模型排出优先级。详见[指标定义与限制](docs/audit.md#简体中文)。
 
 </details>
 
@@ -245,7 +258,7 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 python -m agent_lens eval
 ```
 
-16 个可重复运行的评测用例覆盖中英文示例、有价值的回读、失败重试及规则修改前后的效果，无需模型即可运行。
+16 个可重复运行的评测用例覆盖会话回放、有价值的回读、失败重试和规则变更，无需模型即可运行。
 
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>

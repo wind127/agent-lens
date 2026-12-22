@@ -247,9 +247,11 @@ class Settings:
             raise ValueError
         inherited = record.get('inherit_key') is True
         if inherited:
-            if provider != 'local' or endpoint != initial.endpoint:
+            if provider != 'local':
                 raise ValueError
-            key = initial._key
+            # A temporary startup override must not hide unrelated profiles or
+            # carry its environment secret to a different saved destination.
+            key = initial._key if endpoint == initial.endpoint else ''
         elif os.name == 'nt':
             key = ''
             if record.get('protected_key'):

@@ -4,7 +4,7 @@
 
 ## English
 
-See [attribution and retest criteria](verification.md#english) for worked examples and the development schema.
+See [attribution and retest criteria](verification.md#english) for worked examples and the v0.10.0 schema.
 
 **Units.** One input record can produce multiple events. The timeline merges a matched result and any background completion into the invocation. System metadata stays in a separate filter. A notification updates a task, and a real subagent remains a distinct operation. Compare `raw_records`, `events`, `tool_calls`, `tool_results` and `notifications` separately. The interface counts visible steps after pairing and system filtering. `raw_index` is zero-based. `step_index` is the provider's original ordinal. Evidence links use replay indices internally.
 
@@ -20,11 +20,11 @@ A successful intervening write takes precedence over range changes. Byte continu
 
 **Tokens.** Input, output and unallocated totals use additive deltas. Codex thread snapshots supersede older counters. Claude Code and Cursor message fragments, Cline requests and OpenCode steps use available stable IDs. Equal totals without an ID cannot establish duplication. Antigravity assigns usage once per planner response and includes separately recorded CHECKPOINT values. Inspect `antigravity_fields` for raw sums before known duplicate suppression, `usage_rows` for individual contributions, and null for unavailable cache fields. The [Antigravity context documentation](https://www.antigravity.google/docs/cli/commands/context) describes checkpoint summaries. It does not establish that these transcript cache counts are included in input, or that checkpoint usage is independently billed. No prices are inferred.
 
-**Scope and privacy.** Only an explicitly selected `--project` supplies current rule files. There is no reconstruction of historical instructions. Use a separate rules checkout with `--after-project` when available. Project comparisons accept one session per file, at least two baseline sessions and optional ordered pairs. Select only one export per session. The browser accepts up to 32 files per group within a 64 MiB request. Distinct sessions must share a problem before it appears as recurrent. Signals cover exact failed retries and repeated matching reads in the selected tree. Repeated reads depend on the bounded per-session findings list. Inspect `omitted` when findings are truncated. The model receives counts and numbered signals. HTML reports contain local trace details. Sanitize logs before sharing.
+**Scope and privacy.** Only an explicitly selected `--project` supplies current rule files. There is no reconstruction of historical instructions. Use a separate rules checkout with `--after-project` when available. Project comparisons accept one session per file, at least two baseline sessions and optional ordered pairs. Select only one export per session. The browser accepts up to 32 files per group within a 64 MiB request. Distinct sessions must share a problem before it appears as recurrent. The project review counts repeated failures of the same target within a task, even across read-only steps. An edit or success ends that sequence. Project aggregation uses all local findings. `omitted` counts findings beyond the compatibility preview. The model receives counts and numbered signals. HTML reports contain local trace details. Sanitize logs before sharing.
 
 ## 简体中文
 
-开发版的计算示例和字段定义见[开销归因与复测标准](verification.md#简体中文)。
+v0.10.0 的计算示例和字段定义见[开销归因与复测标准](verification.md#简体中文)。
 
 **计量单位。** 一条原始记录可展开为多个事件。时间线把已配对结果和后台完成通知归回原操作，系统元数据单独筛选。真实子 Agent 保留独立操作。原始记录、展开事件、工具调用、工具返回、后台通知和界面可见步骤分别计量。`raw_index` 从 0 开始，`step_index` 保留提供方的步骤编号。界面用回放索引定位。
 
@@ -40,4 +40,4 @@ A successful intervening write takes precedence over range changes. Byte continu
 
 **Token。** 输入、输出和不可拆分用量按增量汇总。Codex 优先采用线程快照。Claude Code、Cursor、Cline 和 OpenCode 在有稳定消息、请求或步骤 ID 时合并同一记录的增量。无 ID 时不会仅凭数字相同去重。Antigravity 的规划响应只计一次，单独列出并计入 CHECKPOINT。`antigravity_fields` 为去重前日志字段合计，`usage_rows` 为逐条贡献。缺失的缓存字段保留为空。[官方上下文说明](https://www.antigravity.google/docs/cli/commands/context)介绍了检查点摘要，无法据此确认该日志的缓存是否包含在输入中，或压缩用量是否独立计费。
 
-**范围与隐私。** `--project` 提供明确选择的当前规则快照，无法自动还原历史版本。可用 `--after-project` 指定修改后的规则目录。项目级分析按文件顺序配对任务，每个文件一条会话，至少两份基线，避免混入同一会话的镜像。浏览器每组最多 32 份，整个请求限 64 MiB。至少两个会话存在相同问题才列入跨会话建议。识别范围为同参连续失败和选定项目内请求及返回均相同的复读。单会话发现数有上限，截断时查看 `omitted`。本地模型只接收统计和匿名信号。HTML 报告含日志详情，分享前务必脱敏。
+**范围与隐私。** `--project` 提供明确选择的当前规则快照，无法自动还原历史版本。可用 `--after-project` 指定修改后的规则目录。项目级分析按文件顺序配对任务，每个文件一条会话，至少两份基线，避免混入同一会话的镜像。浏览器每组最多 32 份，整个请求限 64 MiB。至少两个会话存在相同问题才列入跨会话建议。项目分析会统计同轮同目标的重复失败，允许中间穿插只读步骤。修改或成功后重新计数。汇总使用全部本机发现。`omitted` 表示超出兼容预览的条数。本地模型只接收统计和匿名信号。HTML 报告含日志详情，分享前务必脱敏。
