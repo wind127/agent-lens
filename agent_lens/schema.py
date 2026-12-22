@@ -203,6 +203,8 @@ def _path_from(value: Any) -> str:
 
 def _tool_kind(tool: str, payload: Any = None) -> str:
     t = tool.lower().replace("_", "-")
+    if t in {"write-stdin", "functions.write-stdin", "wait", "functions.wait", "update-steps"}:
+        return "tool_call"
     if any(x in t for x in ("read", "view-file", "cat", "grep", "glob", "list-dir", "search")):
         return "file_read"
     if any(x in t for x in ("write", "edit", "patch", "code-action", "mkdir", "delete", "rename", "move")):
@@ -343,7 +345,8 @@ def _codex_meta(raw: dict[str, Any], payload: dict[str, Any], payload_type: str)
         "codex_type": str(raw.get("type", "")),
         "codex_payload_type": payload_type,
     }
-    for key in ("cwd", "cli_version", "model_context_window", "turn_id", "call_id", "namespace"):
+    for key in ("cwd", "cli_version", "model_context_window", "turn_id", "call_id", "namespace",
+                "branch_id", "agent_path", "subagent_id"):
         value = payload.get(key, raw.get(key))
         if value not in (None, ""):
             meta[key] = value
@@ -362,7 +365,7 @@ class _CodexUsage:
 
     totals: tuple[int, ...] = (0, 0, 0)
     total: int = 0
-    unsplit: Event | None = None
+    unsplit: list[Event] = field(default_factory=list)
     responses: set[str] = field(default_factory=set)
     # Old rollouts have only token_count. New ones can send both streams in
     # either order; token_usage_record also covers context compaction.
@@ -382,7 +385,8 @@ class _CodexUsage:
         if not snapshot:
             tin, tout = _token_counts(detail)
             amount = _number(detail.get("total_tokens"))
-        if tin <= 0 and tout <= 0 and amount <= 0:
+        reset = payload.get('counter_reset') is True or info.get('counter_reset') is True
+        if tin <= 0 and tout <= 0 and amount <= 0 and not reset:
             return
 
         if modern and self.legacy is not None:
@@ -390,33 +394,49 @@ class _CodexUsage:
             for row in self.legacy:
                 row.tokens_in = row.tokens_out = 0
                 row.metadata.pop("cached_input_tokens", None)
+                row.metadata.pop("unsplit_tokens", None)
+                row.metadata["usage_basis"] = "superseded"
             self.legacy = None
             self.responses.clear()
             self.totals = (0, 0, 0)
             self.total = 0
+            self.unsplit.clear()
 
         response = str(payload.get("response_id") or info.get("response_id") or "")
         if response:
-            if response in self.responses and not snapshot:
+            if response in self.responses and (not snapshot or reset):
+                event.metadata['usage_basis'] = 'replay'
                 return
             self.responses.add(response)
+        if reset:
+            self.unsplit.clear()
+            self.total, self.totals = 0, (0, 0, 0)
+        event.metadata['usage_basis'] = ('reset' if reset else 'older_or_reset' if snapshot and
+            (tin + tout or amount) < self.total else 'snapshot' if snapshot else 'response')
         cached = _number(_first(cumulative if snapshot else detail, "cached_input_tokens", "cachedInputTokens"))
         counts = (tin, tout, min(cached, tin))
         # Repeated or out-of-order snapshots do not lower the high-water mark.
+        old_balance = self.total - sum(self.totals[:2])
         delta = tuple(max(0, value - old if snapshot else value) for value, old in zip(counts, self.totals))
         self.totals = tuple(old + change for old, change in zip(self.totals, delta))
         event.tokens_in, event.tokens_out, event.metadata["cached_input_tokens"] = delta
         # A total-only snapshot cannot be split into input and output. Reconcile
         # the outstanding balance if a later snapshot supplies the breakdown.
-        if self.unsplit:
-            self.unsplit.metadata.pop("unsplit_tokens", None)
-            self.unsplit = None
         amount = tin + tout if tin or tout else amount
         self.total = max(self.total, amount) if snapshot else self.total + amount
         remaining = self.total - self.totals[0] - self.totals[1]
-        if remaining > 0:
-            self.unsplit = event
-            event.metadata["unsplit_tokens"] = remaining
+        change = remaining - old_balance
+        while change < 0 and self.unsplit:
+            row = self.unsplit[-1]
+            removed = min(row.metadata["unsplit_tokens"], -change)
+            row.metadata["unsplit_tokens"] -= removed
+            change += removed
+            if not row.metadata["unsplit_tokens"]:
+                row.metadata.pop("unsplit_tokens")
+                self.unsplit.pop()
+        if change > 0:
+            self.unsplit.append(event)
+            event.metadata["unsplit_tokens"] = change
         if self.legacy is not None:
             self.legacy.append(event)
 
@@ -939,6 +959,9 @@ def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]
         if rows:
             for event in rows:
                 event.metadata["raw_index"] = i
+                for name in ("branch_id", "agent_path", "subagent_id", "agentId", "turn_id"):
+                    if isinstance(raw.get(name), str) and raw[name]:
+                        event.metadata[name] = raw[name]
             _record_identity(raw, rows[0])
             usage_record(raw, rows[0], usage_seen, i)
             events.extend(rows)

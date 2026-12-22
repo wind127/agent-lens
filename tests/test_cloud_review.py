@@ -37,8 +37,11 @@ class CloudReviewTests(unittest.TestCase):
         network = patch('agent_lens.advisor.request')
         self.send = network.start()
         self.addCleanup(network.stop)
-        result = {'id': 'E1', 'reason': 'Equal reads', 'change': 'Reuse results', 'verify': 'Count repeats'}
-        self.send.return_value = {'choices': [{'message': {'content': json.dumps({'advice': [result]})}}]}
+        def respond(endpoint, path, body, **kwargs):
+            meta = json.loads(body['messages'][-1]['content'].split('\n')[1])
+            answer = dict(snapshot=meta['snapshot'], status='priorities', advice=[meta['options'][0]])
+            return {'choices': [{'message': {'content': json.dumps(answer)}}]}
+        self.send.side_effect = respond
 
     def save(self, provider):
         return self.call('save', dict(provider=provider, base_url=PRESETS[provider] or 'https://gateway.example/api',
@@ -63,6 +66,8 @@ class CloudReviewTests(unittest.TestCase):
             self.assertEqual(preview['endpoint'], profile['base_url'])
             answer = self.call('review', dict(params, grant=preview['grant'], authorized=True))
             self.assertEqual(answer['included_rules'], 0)
+            self.assertEqual(answer['coverage'], preview['coverage'])
+            self.assertEqual(answer['rejected'], 0)
             self.send.assert_called_once_with(preview['endpoint'], 'chat/completions', preview['body'],
                                               key='KEY_PRIVATE')
 

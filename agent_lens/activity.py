@@ -4,6 +4,7 @@ import ntpath
 import re
 
 from .context import _command
+from .boundaries import checkpoint
 from .replay import _timestamp_ms as ms
 
 
@@ -12,13 +13,14 @@ def activity(events, ledger):
     totals.update(span_ms=0, tool_ms=0, turn_gap_ms=0, retry_gap_ms=0, unknown_ms=0)
     for i,event in enumerate(events):
         sessions[event.session_id].append(i)
+    starts = {t['indices'][0] for t in ledger['turns'] if not t['fragment'] and t['indices']}
     for sid, indices in sessions.items():
         observed = [(i,ms(events[i].ts)) for i in indices if ms(events[i].ts) is not None]
         boundaries = []
         phase = None
         for i in indices:
             e = events[i]
-            reason = ('turn' if e.kind == 'prompt' else 'checkpoint' if e.metadata.get('record_role') == 'compacted'
+            reason = ('turn' if i in starts else 'checkpoint' if checkpoint(e)
                       else 'plan_update' if e.tool == 'update_steps' else '')
             if not phase or reason:
                 phase = dict(reason=reason or 'start', index=i, indices=[])
@@ -26,17 +28,33 @@ def activity(events, ledger):
             phase['indices'].append(i)
         if not observed:
             continue
-        def add(kind, start, end, a, b):
+        def add(kind, start, end, a, b, basis='observed'):
             if start is not None and end is not None and end >= start:
-                intervals.append(dict(kind=kind, start=a, end=b, ms=end-start))
+                intervals.append(dict(kind=kind, start=a, end=b, ms=end-start, basis=basis))
                 boundaries.extend([(start,kind,1),(end,kind,-1)])
         for c in ledger['calls']:
             a,b = c['index'],c['end']
             r = events[b]
-            if events[a].session_id == sid and r.metadata.get('measured'):
-                add('tool',ms(events[a].ts),ms(r.ts),a,b)
+            call = events[a]
+            if call.session_id != sid or a == b:
+                continue
+            start, end = ms(call.ts), ms(r.ts)
+            if start is None or end is None or end < start:
+                continue
+            if r.metadata.get('measured'):
+                basis = 'measured'
+            elif (call.source != 'antigravity' and call.parent_id and call.parent_id == r.parent_id
+                  and c['status'] in ('ok', 'error') and c['launch'] is None and end > start
+                  and not r.metadata.get('notification') and call.kind != 'subagent'):
+                # Wall time from invocation to the paired response, including
+                # scheduling and transport. Never claim process CPU time.
+                basis = 'paired'
+            else:
+                continue
+            c['timing_basis'] = basis
+            add('tool', start, end, a, b, basis)
         for (a,start),(b,end) in zip(observed, observed[1:]):
-            if events[b].kind == 'prompt' and events[a].kind == 'assistant':
+            if b in starts and events[a].kind == 'assistant':
                 add('turn_gap',start,end,a,b)
             elif a in ledger['api_indices'] and (b in ledger['api_indices'] or
                                                  events[b].metadata.get('antigravity_type')=='PLANNER_RESPONSE'):
@@ -60,6 +78,9 @@ _ERROR = re.compile(r'(?m)^\s*(\w+(?:Error|Exception)):')
 
 def recovery(events, ledger):
     history = []
+    tests = defaultdict(list)
+    for check in ledger['tests']:
+        tests[check['index']].append(check)
     for pos,c in enumerate(ledger['calls']):
         if c['status'] != 'error':
             continue
@@ -69,6 +90,25 @@ def recovery(events, ledger):
         error = _ERROR.search(output)
         record = dict(index=i,end=j,state='unknown',reason=error[1] if error else 'failed')
         history.append(record)
+        if tests[i]:
+            failed = [t for t in tests[i] if t['status'] == 'error' and t['target']]
+            if len(failed) != 1:
+                continue
+            record['reason'] = 'test'
+            target = failed[0]['target']
+            for follow in ledger['tests']:
+                if (follow['index'] <= j or follow['turn'] != c['turn'] or follow['target'] != target
+                        or follow['status'] not in ('ok', 'error')):
+                    continue
+                if (follow['status'] == 'ok' and failed[0]['count'] and
+                        (follow['count'] or 0) < failed[0]['count']):
+                    continue
+                record.update(fix=follow['index'], verification=follow['end'], basis='same_test', target=target)
+                if follow['status'] == 'ok':
+                    record['state'] = 'recovered'
+                    break
+                record['state'] = 'unresolved'
+            continue
         cmd = _command(source)
         if not cmd:
             continue
@@ -76,7 +116,7 @@ def recovery(events, ledger):
         original = {ntpath.normcase(p) for p in _PATH.findall(cmd)}
         for next_call in ledger['calls'][pos+1:]:
             a,b = next_call['index'],next_call['end']
-            if a <= j or events[a].session_id != source.session_id:
+            if a <= j or next_call['turn'] != c['turn'] or tests[a]:
                 continue
             check = _command(events[a])
             if not check:

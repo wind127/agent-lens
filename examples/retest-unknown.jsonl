@@ -1,0 +1,3 @@
+{"id":"sample-unknown-0","session_id":"demo-unknown","ts":"2026-01-04T09:00:00Z","kind":"prompt","status":"ok","input":"Check the configuration defaults and verify both config and defaults.","metadata":{}}
+{"id":"sample-unknown-1","session_id":"demo-unknown","ts":"2026-01-04T09:00:01Z","kind":"file_read","status":"ok","tool":"read_file","path":"src/config.py","input":{"StartLine":1,"EndLine":40}}
+{"id":"sample-unknown-2","session_id":"demo-unknown","ts":"2026-01-04T09:00:02Z","kind":"file_read","status":"ok","tool":"read_file","path":"src/config.py","input":{"StartLine":1,"EndLine":40}}

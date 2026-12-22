@@ -8,12 +8,14 @@ const http = require('node:http');
 const path = require('node:path');
 const {chromium} = require('playwright-core');
 require('./model_settings.browser.cjs');
+require('./profiles.browser.cjs');
 
 async function openDashboard(t, timezoneId = 'Asia/Shanghai', options = {}) {
   const root = path.resolve(__dirname, '..');
   const home = options.home || path.join(__dirname, 'fixtures');
   const server = spawn('python', ['-m', 'agent_lens', 'serve', '--no-open', '--port', '0',
-    '--file', options.file || 'examples/rollout-auth.jsonl', '--project', options.project || 'examples/project',
+    '--file', options.file || 'examples/rollout-auth.jsonl',
+    ...(options.project === null ? [] : ['--project', options.project || 'examples/project']),
     ...(options.endpoint ? ['--ai-base-url', options.endpoint] : [])], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
     env: {...process.env, HOME: home, USERPROFILE: home, PYTHONUTF8: '1',
@@ -234,6 +236,165 @@ test('clock labels disambiguate a daylight saving rollback', {timeout: 30000}, a
 
 const contextExample = {file: 'examples/context-review.jsonl', project: 'examples/context-project'};
 
+async function captureDemo(page, locator, name) {
+  if (!process.env.AGENT_LENS_QA_SHOTS) return;
+  const root = path.resolve(__dirname, '../.agent-lens/qa');
+  require('node:fs').mkdirSync(root, {recursive:true});
+  await page.locator(locator).first().screenshot({path:path.join(root,name+'.png')});
+}
+
+test('insights identify incomplete outputs and keep cost, tokens and potential savings separate', {timeout:45000},async t=>{
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',{file:'examples/retest-unknown.jsonl',project:null});
+  await page.click('#lang-toggle');
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await page.innerText('.audit-overview'),/缺少可比较的完整返回/);
+  await captureDemo(page,'.local-analysis','insufficient');
+  await page.locator('.audit-overview > .metric-group').first().locator('summary').click();
+  const table=await page.innerText('.audit-overview');
+  assert.match(table,/缺少可归因的用量/);
+  assert.match(table,/费率版本/);
+  assert.match(table,/复测/);
+  await page.getByRole('button',{name:'查看缺失证据'}).first().click();
+  await page.waitForSelector('.proof-step');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(errors,[]);
+});
+
+test('insights keep an isolated failed command visible without a project or a model', {timeout:45000}, async t => {
+  const {page, errors} = await openDashboard(t);
+  await openRows(page, [
+    {kind:'prompt', input:'Run the checks.'},
+    {kind:'shell', tool:'exec_command', input:{cmd:'pytest -q'}, status:'error', output:'1 failed'},
+  ]);
+  await page.click('[data-view="diagnosis"]');
+  const overview = await page.innerText('#diagnosis');
+  assert.doesNotMatch(overview, /No alerts|No issues|No problems/);
+  assert.match(overview, /Failed calls\s*1/);
+  assert.match(overview, /Rules not checked/);
+  assert.match(overview, /Not verified/);
+  await page.click('#lang-toggle');
+  await page.click('#theme');
+  await page.setViewportSize({width:320,height:820});
+  const localized = await page.innerText('#diagnosis');
+  assert.doesNotMatch(localized, /未见异常|无异常/);
+  assert.match(localized, /失败调用\s*1/);
+  assert.match(localized, /未检查项目规则/);
+  assert.match(localized, /未验证/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
+  assert.deepEqual(errors, []);
+});
+
+test('insights follow a local fact through the original call, a draft and comparable retests', {timeout:90000}, async t => {
+  const file = name => path.resolve(__dirname, '../examples/retest-' + name + '.jsonl');
+  const {page, errors} = await openDashboard(t, 'Asia/Shanghai', {file:file('before'),project:null});
+  const noOverflow = async () => assert.equal(await page.evaluate(() =>
+    document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('dialog[open]')]
+      .some(node => node.scrollWidth > node.clientWidth)), false);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: {writeText: async value => window.copiedDraft = value},
+  }));
+  await page.click('[data-view="diagnosis"]');
+  for (const zh of [true,false]) {
+    await page.click('#lang-toggle');
+    for (const width of [1440,320]) {
+      await page.setViewportSize({width,height:850});
+      if (width===320) await page.click('#theme');
+      await page.selectOption('#review-scope','T1');
+      assert.match(await page.innerText('.audit-overview'), /2,400/);
+      assert.match(await page.innerText('.audit-overview'), zh ? /可能减少/ : /Could reduce/);
+      const card = page.locator('[data-issue="redundant_read"]').first();
+      assert.match(await card.innerText(), /config\.py/);
+      const shot = zh && width===1440;
+      if (shot) {
+        await page.locator('#review-scope').blur();
+        await captureDemo(page,'.audit-overview','overview');
+        await captureDemo(page,'.priorities','issue');
+      }
+      await noOverflow();
+      const link = card.locator('.see-proof');
+      await link.evaluate(n => n.scrollIntoView({block:'center'}));
+      const y = await page.evaluate(() => scrollY);
+      await link.press('Enter');
+      await page.locator('.proof-window .raw summary').first().click();
+      if (shot) await captureDemo(page,'.proof-window','evidence');
+      assert.match(await page.innerText('.proof-window .raw[open] pre'), /src\/config\.py/);
+      await noOverflow();
+      await page.locator('.proof-window .back-review').click();
+      assert.ok(await link.evaluate(n => document.activeElement === n));
+      assert.equal(await page.evaluate(() => scrollY),y);
+      assert.equal(await page.inputValue('#review-scope'),'T1');
+      await card.locator('.preview-draft').click();
+      const draft = await page.inputValue('.draft-window textarea');
+      assert.ok(draft.length>20);
+      await page.click('.draft-window .copy-draft');
+      assert.equal(await page.evaluate(() => window.copiedDraft),draft);
+      await page.keyboard.press('Escape');
+      await card.locator('.save-baseline').click();
+      const stored = await page.evaluate(()=>localStorage.getItem('agent-lens-baseline-v1'));
+      assert.doesNotMatch(stored,/config\.py|pytest|demo-before|Check the configuration/);
+      assert.equal(JSON.parse(stored).baseline.turn,'T1');
+      const retest = async (name,source=card) => {
+        const response = page.waitForResponse(r=>r.url().endsWith('/api/retest'));
+        await source.locator('.retest-file').setInputFiles(file(name));
+        assert.equal((await response).status(),200);
+        await page.waitForSelector('.pair-window .comparison');
+        if (shot && name==='after') await captureDemo(page,'.pair-window','comparison');
+        await noOverflow();
+        const output = await page.innerText('.pair-window');
+        await page.keyboard.press('Escape');
+        return output;
+      };
+      const ok = await retest('after');
+      assert.match(ok,zh ? /复测已验证/ : /Verified by retest/);
+      assert.match(ok,zh ? /减少 2 次/ : /2 fewer calls/);
+      assert.match(ok,/2,400/);
+      assert.match(ok,/92% → 92%/);
+      assert.match(await page.innerText('#comparison-state'),zh ? /复测已验证/ : /Verified by retest/);
+      if (shot) await captureDemo(page,'.audit-overview','verified-overview');
+      assert.match(await retest('missing',page.locator('.stored-pair')),zh ? /尚不能确认优化有效/ : /Improvement unconfirmed/);
+      assert.doesNotMatch(await page.innerText('#comparison-state'),zh ? /复测已验证/ : /Verified by retest/);
+      assert.match(await retest('before'),zh ? /同一日志/ : /Same log/);
+      await page.selectOption('#review-scope','');
+      assert.match(await page.innerText('#comparison-state'),zh ? /尚未验证/ : /Not verified/);
+      await page.selectOption('#review-scope','T1');
+      assert.match(await page.innerText('#comparison-state'),zh ? /尚不能确认优化有效/ : /Improvement unconfirmed/);
+      await page.selectOption('#review-scope','');
+    }
+  }
+  await page.reload();
+  await page.click('[data-view="diagnosis"]');
+  await page.locator('.stored-pair button').click();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('agent-lens-baseline-v1')),null);
+  assert.deepEqual(errors,[]);
+});
+
+test('insights show the delivered sample, zero or multiple suggestions, and offline checks after timeout', {timeout:45000},async t=>{
+  const {page,errors} = await openDashboard(t,'Asia/Shanghai',contextExample);
+  const coverage={findings:9,groups:4,selected:2,represented:7,sampled_steps:5,omitted:2,reason:{en:'Budget',zh:'容量限制'}};
+  const empty={advice:[],model:'example',coverage};
+  const advice = ['E1','E2'].map(id=>({id,reason:'Check '+id,change:'Keep tests',condition:'On rerun',verify:'Run checks'}));
+  const replies=[empty,{...empty,advice}];
+  await page.route('**/api/ai/models',route=>route.fulfill({json:{models:['example']}}));
+  await page.route('**/api/ai/review',route=>route.fulfill(replies.length ?
+    {json:replies.shift()} : {status:504,json:{error:'timeout'}}));
+  await page.click('[data-view="diagnosis"]');
+  await page.click('#ai-run');
+  await page.waitForSelector('#ai-model');
+  await page.click('#ai-run');
+  const note = await page.innerText('.model-notes .coverage-note');
+  assert.match(note,/findings 9 in 4 groups.*2 groups representing 7 findings.*5 sampled steps.*Excluded 2.*Budget/);
+  assert.match(note,/Suggestions returned 0/);
+  await page.click('#ai-run');
+  await page.waitForSelector('.model-note');
+  assert.equal(await page.locator('.model-note').count(),2);
+  await page.click('#ai-run');
+  await page.waitForSelector('.model-error');
+  assert.equal(await page.locator('.model-note').count(),0);
+  assert.ok(await page.locator('.insight-card .see-proof').first().isVisible());
+  assert.ok(await page.locator('.insight-card .save-baseline').first().isVisible());
+  assert.deepEqual(errors,[]);
+});
+
 test('diagnosis links the full session to exact event times and scoped rule lines', {timeout: 45000}, async t => {
   const {page, errors} = await openDashboard(t, 'Asia/Shanghai', contextExample);
   const tab = page.locator('[data-view="diagnosis"]');
@@ -252,13 +413,16 @@ test('diagnosis links the full session to exact event times and scoped rule line
   await link.click();
   assert.equal(await page.locator('.event[open] .row time').innerText(), '14:18:25');
   assert.match(await page.locator('.event[open]').innerText(), /pytest -q/);
-  await tab.click();
+  await page.click('#return-review');
+  assert.ok(await link.evaluate(n=>document.activeElement===n));
+  assert.equal(await page.locator('#audit-E1[open]').count(),1);
   await page.locator('.audit-filters button').filter({hasText: 'Project rules'}).click();
   assert.equal(await page.locator('.audit-item').count(), 1);
   await page.locator('.audit-refs button').filter({hasText: 'AGENTS.md:3'}).click();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'rule-0-3');
   assert.match(await page.locator('.rule-evidence:focus').innerText(), /read every file/);
-  await tab.click();
+  await page.click('#return-review');
+  assert.equal(await page.locator('.audit-item').count(),1);
   await page.click('#lang-toggle');
   assert.match(await page.locator('.audit-item').innerText(), /规则要求大范围读取/);
   await page.click('#theme');
@@ -280,13 +444,12 @@ test('local AI is opt-in and isolated from prompt copy, other traces and model f
     requests.push({path: req.url, body});
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/v1/models') return res.end(JSON.stringify({data: [{id: 'example:1'}]}));
-    if (JSON.parse(body).response_format.json_schema.name === 'context_priority') {
-      const content = JSON.stringify({id: responseId});
-      return res.end(JSON.stringify({choices: [{message: {content}}]}));
-    }
-    const advice = [{id: responseId, reason: '<img src=x> repeated read', change: 'Use a narrower range',
-      verify: 'Compare the output'}];
-    res.end(JSON.stringify({choices: [{message: {content: JSON.stringify({advice})}}]}));
+    const packet = JSON.parse(JSON.parse(body).messages.at(-1).content.split('\n')[1]);
+    const selected = packet.options.find(option => option.id === responseId);
+    const advice = [selected || {...packet.options[0], id:responseId}];
+    if (responseId === 'R1:3') advice.push({...selected, reason:'<img src=x> repeated read'});
+    const content = JSON.stringify({snapshot:packet.snapshot,status:'priorities',advice});
+    res.end(JSON.stringify({choices: [{message: {content}}]}));
   });
   chat.listen(0, '127.0.0.1');
   t.after(() => chat.close());
@@ -310,8 +473,6 @@ test('local AI is opt-in and isolated from prompt copy, other traces and model f
   await page.selectOption('#ai-focus', 'E3');
   await page.click('#ai-run');
   await page.waitForSelector('.model-note');
-  assert.match(await page.locator('.model-note').innerText(), /<img src=x>/);
-  assert.equal(await page.locator('.model-note img').count(), 0);
   assert.equal(requests[1].path, '/v1/chat/completions');
   assert.doesNotMatch(requests[1].body, /read every file|checkout\.py|pytest -q/);
   assert.deepEqual(JSON.parse(requests[1].body).response_format.json_schema.schema.properties.advice.items.properties.id.enum, ['E3']);
@@ -322,6 +483,9 @@ test('local AI is opt-in and isolated from prompt copy, other traces and model f
   responseId = 'R1:3';
   await page.click('#ai-run');
   await page.waitForSelector('.model-note');
+  assert.doesNotMatch(await page.locator('.model-note').innerText(), /<img src=x>/);
+  assert.match(await page.locator('.model-notes .coverage-note').innerText(), /已过滤无法核实的建议 1/);
+  assert.equal(await page.locator('.model-note img').count(), 0);
   assert.match(requests[2].body, /read every file/);
   assert.doesNotMatch(requests[2].body, /checkout\.py/);
   await page.click('#ai-preview');
@@ -343,8 +507,31 @@ test('local AI is opt-in and isolated from prompt copy, other traces and model f
   await page.waitForFunction(() => document.querySelector('#timeline').hidden === false);
   await page.click('[data-view="diagnosis"]');
   assert.equal(await page.locator('.audit-item').count(), 1);
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 4); // Discovery + one request per accepted user action.
   assert.deepEqual(errors, []);
+});
+
+test('insights ignore late model results after switching turns or replaying', {timeout:45000},async t=>{
+  const {page,errors} = await openDashboard(t,'Asia/Shanghai',contextExample);
+  await page.route('**/api/ai/models',route=>route.fulfill({json:{models:['fixture-model']}}));
+  await page.click('[data-view="diagnosis"]');
+  await page.click('#ai-run');
+  await page.waitForSelector('#ai-model');
+  let pending;
+  await page.route('**/api/ai/review',route=>{pending=route;});
+  for (const change of ['turn','replay','session']) {
+    await Promise.all([page.waitForRequest(r=>r.url().endsWith('/api/ai/review')), page.click('#ai-run')]);
+    if (change==='turn') await page.selectOption('#review-scope','T1');
+    if (change==='replay') await page.click('#replay-reset');
+    if (change==='session') await openRows(page,[{kind:'file_read',path:'unrelated.txt'}]);
+    if (change!=='turn') await page.click('[data-view="diagnosis"]');
+    await pending.fulfill({json:{advice:[{id:'E1',reason:'late output'}],model:'old-model'}}).catch(()=>{});
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.doesNotMatch(await page.innerText('#diagnosis'),/late output|old-model/);
+    assert.equal(await page.locator('.model-note').count(),0);
+    assert.equal(await page.locator('#ai-run').isDisabled(),false);
+  }
+  assert.deepEqual(errors,[]);
 });
 
 test('CLI evidence distinguishes task output, clocks and recovery', {timeout:45000},async t=>{

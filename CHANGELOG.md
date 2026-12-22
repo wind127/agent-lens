@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Review task boundaries, test failures and recoveries alongside reread reasons, measured time, usage and missing evidence. Follow a finding back to its call and result.
+- Inspect, copy and retest local suggestions. Compare checked tasks with a saved browser baseline or independent project pairs. See [the measurement guide](docs/verification.md).
+- Save named model profiles and switch in the review panel. Remote review still requires a fresh, single-use approval. A model can select up to three evidence-backed suggestions or return none.
+- 修正包装命令、分段读取、复测恢复和累计用量的识别。按问题、轮次与会话核对证据，在本机保存基线并检查复测质量。
+- 支持保存多套模型配置，在分析页快速切换。云端分析仍需预览和单次授权。模型可选择零至三项有证据的建议。
+
 ## 0.9.0 · 2026-12-22
 
 - Added **Model settings** to the dashboard. Choose a local server, DeepSeek, OpenAI, Qwen or a custom OpenAI-compatible endpoint. Fetch the catalog, enter a model ID, test a fixed message and save one active profile.

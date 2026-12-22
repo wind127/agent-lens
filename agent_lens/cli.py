@@ -19,7 +19,7 @@ from .report import export_report
 
 def cmd_analyze(args: argparse.Namespace) -> int:
     events = load_events(args.file, args.source, media_dir=args.media_dir, session_root=args.session_root)
-    summary = analyze(events, args.project)
+    summary = analyze(events, args.project, include_context=True)
     if args.normalized:
         dump_events(events, args.normalized)
     if args.json:
@@ -28,7 +28,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         print(f"Agent Lens · {len(events)} events · score {summary['rationality_score']}/100")
         tool_text = ", ".join([str(x["name"]) + " x" + str(x["count"]) for x in summary["tools"][:8]]) or "none"
         print("Tools: " + tool_text)
-        print(f"Files: {len(summary['files'])} · failures: {summary['failures']} · tokens: {summary['tokens']}")
+        print(f"Files: {len(summary['files'])} · failures: {summary['failures']} · tokens: {summary['context']['insights']['metrics']['tokens']}")
         print(f"Records {summary['raw_records']} · calls {summary['tool_calls']} · results {summary['tool_results']} · notifications {summary['notifications']}")
         for key in ('commands','file_sources','token_usage','activity','score_parts'):
             print(key, json.dumps(summary[key], ensure_ascii=False))
@@ -59,6 +59,14 @@ def _print_review(review, lang):
     else:
         print(f"{m['calls']} calls · {m['reads']} reads · {m['writes']} writes · "
               f"{m['rule_files']} AGENTS.md files · {review['issues']} to review")
+    if info := review.get('insights'):
+        failures = info['failures']
+        if zh:
+            print(f"失败信号 {failures['signals']} · 失败调用 {failures['failed_calls']} · 已恢复 {failures['recovered']} · 恢复未知 {failures['unknown']}")
+        else:
+            print(f"Failure signals {failures['signals']} · failed calls {failures['failed_calls']} · recovered {failures['recovered']} · recovery unknown {failures['unknown']}")
+        for card in info['cards'][:3]:
+            print(f"[{card['id']}] " + ' '.join(card[k][lang] for k in ('title', 'what', 'impact', 'action', 'verify')))
     if m['repeated_chars']:
         print(f"重复返回文本共 {m['repeated_chars']:,} 个字符。" if zh else
               f"Repeated output contained {m['repeated_chars']:,} characters.")
@@ -83,6 +91,8 @@ def _print_review(review, lang):
         print(f"+{review['omitted']} " + ('项未展示' if zh else 'more observations omitted'))
     if response := review.get('ai'):
         print(f"\nAI · {response['model']} · " + ('建议须核实' if zh else 'Verify these suggestions'))
+        if not response['advice']:
+            print('暂无优先建议，请核对本机证据。' if zh else 'No priority suggestion. Check local evidence.')
         for item in response['advice']:
             verify = '复验' if zh else 'Verify'
             ref = item['id']
@@ -107,7 +117,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     review = diagnose(events, scan)
     if args.focus and not (args.prompt or args.ai_model):
         raise ValueError('Use --focus with --prompt or --ai-model.')
-    if args.focus and args.focus not in {f['id'] for f in review['findings']}:
+    if args.focus and args.focus not in {f['id'] for f in review['insights']['cards']}:
         raise ValueError('Unknown evidence ID for this snapshot.')
     if args.prompt:
         print(prompt(evidence(review, args.focus), args.lang))
@@ -132,8 +142,8 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 def cmd_compare(args: argparse.Namespace) -> int:
     before_events = load_events(args.before, args.before_source)
     after_events = load_events(args.after, args.after_source)
-    before_summary = analyze(before_events, args.before_project or args.project)
-    after_summary = analyze(after_events, args.after_project or args.project)
+    before_summary = analyze(before_events, args.before_project or args.project, include_context=True)
+    after_summary = analyze(after_events, args.after_project or args.project, include_context=True)
     result = compare(before_summary, after_summary)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -141,8 +151,14 @@ def cmd_compare(args: argparse.Namespace) -> int:
         delta = result['delta']
         agents = result['agents_md']['delta']
         print(f"Agent Lens · before {before_summary['rationality_score']}/100 → after {after_summary['rationality_score']}/100 ({delta['score_delta']:+d})")
-        print(f"Events: {before_summary['events']} → {after_summary['events']} · failures: {before_summary['failures']} → {after_summary['failures']} · tokens: {before_summary['tokens']} → {after_summary['tokens']}")
+        print(f"Events: {before_summary['events']} → {after_summary['events']} · failures: {before_summary['failures']} → {after_summary['failures']} · tokens: {before_summary['context']['insights']['metrics']['tokens']} → {after_summary['context']['insights']['metrics']['tokens']}")
         print(f"AGENTS.md: {agents['lines']:+d} lines · {agents['bytes']:+d} bytes · focus {agents['focus_score']:+.2f}")
+        pair = result['verification']
+        print('Verified in this pair' if pair['verified'] else 'Improvement unconfirmed')
+        for reason in pair['reasons']:
+            print('- ' + reason['en'])
+        for row in pair['metrics']:
+            print(f"{row['label']['en']} ({row['unit']}) {row['before']} → {row['after']} · reduction {row['delta']} · {row['coverage']['en']}")
         for rec in after_summary['recommendations']:
             print(f"- [{rec['severity']}] {rec['title']}: {rec['detail']}")
     return 0
@@ -159,11 +175,11 @@ def cmd_replay(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     after_events = load_events(args.after, args.after_source, session_root=args.session_root,media_dir=args.media_dir)
-    after_summary = analyze(after_events, args.after_project or args.project)
+    after_summary = analyze(after_events, args.after_project or args.project, include_context=True)
     comparison = None
     if args.before:
         before_events = load_events(args.before, args.before_source)
-        before_summary = analyze(before_events, args.before_project or args.project)
+        before_summary = analyze(before_events, args.before_project or args.project, include_context=True)
         comparison = compare(before_summary, after_summary)
     output = export_report(args.output, after_events, after_summary, comparison, args.title)
     print(f"Wrote {output} · {len(after_events)} events · score {after_summary['rationality_score']}/100")

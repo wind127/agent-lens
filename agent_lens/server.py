@@ -25,7 +25,7 @@ if not WEB.exists():
     WEB = ROOT / 'web'
 
 MAX_UPLOAD = 64 * 1024 * 1024
-MODEL_SETTINGS = {'settings', 'save', 'test', 'discover'}
+MODEL_SETTINGS = {'settings', 'save', 'test', 'discover', 'activate', 'remove'}
 MODEL_ACTIONS = MODEL_SETTINGS | {'review', 'models', 'prompt', 'preview', 'consent', 'cancel'}
 DEMO = (DATA_ROOT / 'examples' / 'demo.jsonl').resolve()
 
@@ -176,9 +176,35 @@ class Handler(BaseHTTPRequestHandler):
             status = {'expired': 410, 'invalid_request': 400, 'unknown_model': 400,
                       'consent_required': 403, 'settings_changed': 409,
                       'invalid_endpoint': 400, 'invalid_model': 400, 'invalid_key': 400,
+                      'invalid_profile': 400, 'profile_limit': 400,
                       'key_required': 400, 'rate_limit': 429, 'unauthorized': 401,
                       'no_evidence': 422, 'timeout': 504, 'busy': 429}.get(code, 502)
             self._send(status, body=json.dumps({'error': code}).encode())
+
+    def _retest(self):
+        """Only compare the selected bytes. Do not open referenced paths or contact a provider."""
+        from .verification import verify
+        if self.headers.get_content_type() != 'application/json':
+            self._reject_post(415)
+            return
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= MAX_UPLOAD:
+                self._reject_post(413)
+                return
+            data = json.loads(self.rfile.read(size))
+            entry = data['file']
+            name = Path(entry['name'].replace('\\', '/')).name
+            adapter = 'cursor' if name.lower().endswith('.txt') else 'auto'
+            events = read_events(io.StringIO(entry['body'].lstrip('\ufeff')), Path(name), adapter)
+            result = analyze(events, include_context=True)['context']['insights']
+            if data.get('turn'):
+                result = next(t for t in result['turns'] if t['id']==data['turn'])
+            pair = verify(data['baseline'], result['baseline'], data.get('issue'))
+            self._send(body=json.dumps(pair, allow_nan=False).encode())
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError,
+                StopIteration, OSError, RecursionError):
+            self._send(422)
 
     def _cohort(self):
         """Only the startup project is eligible. Parse selected bytes in memory."""
@@ -216,6 +242,9 @@ class Handler(BaseHTTPRequestHandler):
         operation = url.path.removeprefix('/api/ai/')
         if url.path.startswith('/api/ai/') and operation in MODEL_ACTIONS:
             self._advisor(operation)
+            return
+        if url.path == '/api/retest':
+            self._retest()
             return
         if url.path == '/api/cohort':
             self._cohort()

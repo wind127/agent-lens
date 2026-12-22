@@ -1,0 +1,172 @@
+"""Compute measured lower bounds once per attributed call, never from adjacent gaps."""
+from collections import Counter, defaultdict
+from math import isfinite
+
+from .replay import _timestamp_ms
+
+
+def bi(en, zh):
+    return {'en': en, 'zh': zh}
+
+
+METRICS = {
+    'candidate_calls': ('call', bi('Potentially reusable calls', '可能减少的调用')),
+    'candidate_bytes': ('byte', bi('Reusable returns', '可能复用的内容')),
+    'duplicate_bytes': ('byte', bi('Confirmed identical bytes', '已确认重复的字节')),
+    'calls': ('call', bi('Tool calls', '工具调用')),
+    'failed_calls': ('call', bi('Failed calls', '失败调用')),
+    'reads': ('call', bi('File reads', '读取次数')),
+    'paths': ('path', bi('Distinct files read', '读取路径')),
+    'read_steps': ('call', bi('Steps with reads', '读取步骤')),
+    'rereads': ('call', bi('Rereads', '重读次数')),
+    'tool_ms': ('ms', bi('Sum of tool durations', '工具用时之和')),
+    'activity_ms': ('ms', bi('Union of tool intervals', '工具活动区间并集')),
+    'untimed': ('call', bi('Untimed calls', '缺少计时的调用')),
+    'tokens': ('token', bi('Reported usage', '已记录用量')),
+    'cost': ('USD', bi('Reported charge', '已记录费用')),
+    'duplicate_tokens': ('token', bi('Estimated text tokens', '重复文本估算 Token')),
+    'savable_ms': ('ms', bi('Potential time saving', '可能节省时间')),
+    'savable_tokens': ('token', bi('Potential usage saving', '可能节省 Token')),
+    'savable_cost': ('USD', bi('Potential fee saving', '可能节省费用')),
+}
+
+MISSING = {
+    'tokens': bi('No attributable usage. Session totals cannot be split by read count.',
+                 '缺少可归因的用量，不能把会话 Token 按读取次数分配。'),
+    'cost': bi('Need a charge for each usage record, matching model, rate version, cache basis and USD currency.',
+               '需逐项提供匹配模型的账单金额、费率版本、缓存口径和美元币种。'),
+    'tool_ms': bi('No measured durations or paired timestamps.', '没有实测时长或配对时间。'),
+    'activity_ms': bi('No tool intervals with both boundaries.', '没有可确定起止的工具区间。'),
+    'duplicate_tokens': bi('No matching tokenizer. Use confirmed UTF-8 bytes.', '没有匹配的分词器，可核对相同内容的 UTF-8 字节数。'),
+    'duplicate_bytes': bi('Comparable, complete returns are missing.', '缺少可比较的完整返回内容。'),
+    'candidate_bytes': bi('No measurable reusable fragment. Capture the range and complete output.', '无法核算可复用片段，请保留读取范围和完整输出。'),
+    'savable_ms': bi('Parallel work and waits may overlap. Rerun with comparable timings.', '工具可能并行或等待，请在相同条件下复测计时。'),
+    'savable_tokens': bi('Need usage from a matched rerun. Repeated bytes are not billed tokens.', '需配对复测用量，重复字节不能直接换算成计费 Token。'),
+    'savable_cost': bi('Need matched, itemized bills for both runs.', '需两次可比执行的分项账单。'),
+}
+
+
+def read_stats(rows):
+    reads = [a for a in rows if a['mode']=='read' and a['counted']]
+    repeated = [a for a in reads if a['reason'] != 'first']
+    examples = defaultdict(list)
+    for a in repeated:
+        examples[a['reason']].append(a['index'])
+    return dict(reads=len(reads), paths=len({a['path'] for a in reads}),
+                steps=len({a['index'] for a in repeated}), rereads=len(repeated),
+                reasons=dict(Counter(a['reason'] for a in repeated)), examples=dict(examples),
+                candidates=len({a['index'] for a in repeated if a.get('candidate')}),
+                sources=dict(Counter(a['source'] for a in reads if 'source' in a)))
+
+
+def _charge(event):
+    m = event.metadata
+    bill = m.get('billing')
+    if not isinstance(bill, dict):
+        return None
+    amount = bill.get('amount')
+    cache = any(m.get(k) for k in ('cache_read_tokens','cached_input_tokens','cache_write_tokens'))
+    basis = m.get('cache_relation') or {'codex':'included', 'claude_code':'separate'}.get(event.source)
+    if cache and (basis not in ('included', 'separate') or bill.get('cache_relation') != basis):
+        return None
+    if (bill.get('currency') == 'USD' and isinstance(bill.get('rate_version'), str) and bill['rate_version']
+            and isinstance(bill.get('model'), str) and bill['model']
+            and bill.get('model') == m.get('model') and bill.get('cache_relation') in ('included', 'separate', 'none')
+            and type(amount) in (float, int) and 0 <= amount <= 1e12 and isfinite(amount)):
+        return amount
+    return None
+
+
+def _union(intervals):
+    total = 0
+    for spans in intervals.values():
+        last = None
+        for left, right in sorted(spans):
+            total += right - (max(left, last) if last is not None else left)
+            last = right if last is None else max(right, last)
+    return total
+
+
+class Accountant:
+    def __init__(self, events, summary):
+        self.events = events
+        self.summary = summary
+        self.calls = {c['index']: c for c in summary['calls']}
+        self.ends = {c['end']: c['index'] for c in self.calls.values()}
+        self.access = defaultdict(list)
+        for a in summary['accesses']:
+            if a['mode'] == 'read' and a['counted']:
+                self.access[a['index']].append(a)
+        self.usage = {r['index']: r for r in summary['usage_rows']}
+        self.timed = {r['start'] for r in summary['intervals'] if r['kind']=='tool'}
+
+    def metrics(self, indices, scope, path=''):
+        ids = set(indices)
+        starts = {self.ends.get(i, i) for i in ids} & self.calls.keys()
+        refs, spans = {}, defaultdict(list)
+        measured, timed, failed = [], [], []
+        duration = 0
+        for i in sorted(starts):
+            c = self.calls[i]
+            j = c['end']
+            ids.add(j)
+            if c['status'] == 'error':
+                failed.append(i)
+            event, result = self.events[i], self.events[j]
+            start, end = _timestamp_ms(event.ts), _timestamp_ms(result.ts)
+            if i in self.timed and j != i and start is not None and end is not None and end >= start:
+                elapsed = end - start
+            else:
+                elapsed = event.duration_ms or result.duration_ms
+                if elapsed <= 0:
+                    continue
+                # Only a documented start + a duration can locate an interval.
+                if j == i and event.source in ('codex', 'antigravity', 'claude_code', 'cursor', 'opencode', 'cline') and event.metadata.get('time_basis') != 'start':
+                    start = None
+            measured.append(i)
+            duration += elapsed
+            if start is not None:
+                spans[event.session_id].append((start, start + elapsed))
+                timed.append(i)
+        reads = [a for i in sorted(starts) for a in self.access.get(i, ()) if not path or a['path'] == path]
+        repeated = [a for a in reads if a['reason'] != 'first']
+        duplicate = [a for a in repeated if a.get('duplicate_bytes') is not None]
+        candidates = [a for a in repeated if a.get('candidate')]
+        reusable = [a for a in candidates if a.get('duplicate_bytes') is not None]
+        def steps(items):
+            return sorted({a['index'] for a in items})
+
+        refs.update(calls=sorted(starts), failed_calls=failed, reads=steps(reads), paths=steps(reads),
+                    read_steps=steps(reads), rereads=steps(repeated), duplicate_bytes=steps(duplicate),
+                    candidate_calls=steps(candidates), candidate_bytes=steps(reusable),
+                    tool_ms=measured, activity_ms=timed, untimed=sorted(starts.difference(measured)))
+        usage = []
+        for i in sorted(ids & self.usage.keys()):
+            row = self.usage[i]
+            if not row['input'] + row['output'] + row['unsplit']:
+                continue
+            if scope == 'issue' and (row['basis'] in ('snapshot', 'reset', 'older_or_reset')
+                                     or (i not in starts and self.ends.get(i) not in starts)):
+                continue
+            usage.append(row)
+        refs['tokens'] = [r['index'] for r in usage]
+        amounts = [_charge(self.events[i]) for i in refs['tokens']]
+        billed = bool(amounts) and None not in amounts
+        refs['cost'] = refs['tokens'] if billed else []
+        values = {k: None for k in METRICS}
+        values.update(calls=len(starts), failed_calls=len(failed), reads=len(reads),
+                      read_steps=len(refs['reads']), paths=len({a['path'] for a in reads}),
+                      rereads=len(repeated), candidate_calls=len(refs['candidate_calls']),
+                      duplicate_bytes=sum(a['duplicate_bytes'] for a in duplicate) if duplicate or not repeated else None,
+                      candidate_bytes=sum(a['duplicate_bytes'] for a in reusable) if reusable or not repeated else None,
+                      tool_ms=duration if measured else None, activity_ms=_union(spans) if timed else None,
+                      untimed=len(refs['untimed']),
+                      tokens=sum(r['input'] + r['output'] + r['unsplit'] for r in usage) if usage else None,
+                      cost=round(sum(amounts), 10) if billed else None)
+        reasons = {k: MISSING[k] for k, v in values.items() if v is None}
+        for key, count in (('tool_ms', len(measured)), ('activity_ms', len(timed))):
+            if count and count < len(starts):
+                reasons[key] = bi(f'Measured {count}/{len(starts)} calls.', f'仅测得 {count}/{len(starts)} 次调用。')
+        return dict(**values, units={k: v[0] for k,v in METRICS.items()}, evidence=refs, reasons=reasons,
+                    coverage=dict(timed=len(timed), measured=len(measured), compared=len(duplicate),
+                                  usage=len(usage), estimated=False, scope=scope))

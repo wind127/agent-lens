@@ -1,13 +1,16 @@
 """Conservative file access evidence from log inputs. Never execute trace text or open paths."""
 from __future__ import annotations
 
+import ast
 import json
 import ntpath
 import posixpath
 import re
 from collections import defaultdict
+from hashlib import sha256
 from typing import Iterable
 
+from .instructions import runner
 from .schema import Event
 
 
@@ -17,7 +20,8 @@ def _path(value, cwd, *, directory=False):
         return ''
     if not directory and (value in ('.', '..') or value.endswith(('/', '\\'))):
         return ''
-    if re.search(r'[\x00-\x1f*?$`]|://|[<>|]', value):
+    if (not value.strip() or re.search(r'[\x00-\x1f*?$`{}]|://|[<>|]|%[^%]+%', value)
+            or value.strip(' \'"(),;=[]') == '' or value.count('(') != value.count(')')):
         return ''
     if value.startswith(('~/', '~\\')):
         cwd = ''
@@ -31,7 +35,7 @@ def _path(value, cwd, *, directory=False):
 # and script bodies are not commands. A single compound invocation can read many files.
 _SHELL = re.compile(
     r"""(?m)#[^\n]*|"(?:[^"`\\]|\\.|`.)*"|'(?:[^']|'')*'|"""
-    r"""[;|&\n(),=<>]|(?:\\ |[^\s'"();|&,=<>])+"""
+    r"""(?<!\S)\d*>&\d+|&&|\|\||[;|&\n(),=<>]|(?:\\ |[^\s'"();|&,=<>])+"""
 )
 _READERS = {'get-content', 'gc', 'cat', 'type', 'head', 'tail', 'bat', 'less', 'more', 'nl',
             'select-string', 'sls', 'grep', 'rg', 'sed', 'awk'}
@@ -70,26 +74,86 @@ def _operands(name, args, variables):
         yield value
 
 
-def _shell(command, cwd, *, nested=False, writes=None):
-    if not isinstance(command, str):
+def _op(ops, mode, **fields):
+    ops.append(dict(mode=mode, order=len(ops), **fields))
+
+
+def _test(words, cwd, ops, conditional=False):
+    name = runner(' '.join(words))
+    if (not name or not words or any(ch.isspace() for ch in words[0]) or
+            any(w in ('--version', '--help', '-h', '--collect-only', '--listTests') for w in words)):
+        return False
+    # Match the actual target and cwd. Keep case and argument boundaries. An
+    # unresolved parameter cannot establish recovery even if its spelling repeats.
+    identity = json.dumps([cwd, words, name])
+    target = '' if any(re.search(r'[$`{}]', w) for w in words) else sha256(identity.encode()).hexdigest()
+    _op(ops, 'test', runner=name, target=target, conditional=conditional)
+    return True
+
+
+def _python(code, cwd, ops, depth):
+    """Only unconditional, top-level, literal Python calls. No eval or imports from the trace."""
+    if len(code) > 100_000:
         return
-    # Do not tokenize scripts piped via here-strings or here-docs as shell commands.
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, OverflowError):
+        return
+    for line in tree.body:
+        node = getattr(line, 'value', None)
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        fn, obj = node.func.attr, node.func.value
+        if isinstance(obj, ast.Name) and node.args:
+            arg = node.args[0]
+            if obj.id == 'subprocess' and fn in ('run', 'call', 'check_output', 'check_call', 'Popen'):
+                if isinstance(arg, (ast.List, ast.Tuple)) and all(
+                        isinstance(x, ast.Constant) and isinstance(x.value, str) for x in arg.elts):
+                    _test([x.value for x in arg.elts], cwd, ops)
+                elif isinstance(arg, ast.Constant) and isinstance(arg.value, str) and depth < 3:
+                    _shell(arg.value, cwd, ops, depth+1)
+                else:
+                    _op(ops, 'dynamic')
+        if (isinstance(obj, ast.Call) and isinstance(obj.func, ast.Name) and obj.func.id == 'Path'
+                and len(obj.args) == 1 and isinstance(obj.args[0], ast.Constant)):
+            if fn in ('write_text', 'write_bytes', 'read_text', 'read_bytes'):
+                _op(ops, fn.split('_')[0], path=_path(obj.args[0].value, cwd))
+
+
+def _shell(command, cwd, ops, depth=0):
+    """Record operations in lexical order. Conditional branches are not proof of execution."""
+    if not isinstance(command, str) or depth >= 4:
+        _op(ops, 'dynamic')
+        return
+    # Consume here-strings as one token. Only the interpreter in the pipeline
+    # runs the body. Literal examples and comments must never create operations.
+    ps_script = re.compile(r"""(?ms)^[ \t]*@(['"])\s*\n(.*?)^\1@[ \t]*\|[ \t]*python(?:3)?[ \t]+-""")
+    py_script = re.compile(r"""(?ms)^[ \t]*python(?:3)?\s+-\s*<<-?\s*['"]?(\w+)['"]?\s*\n(.*?)^\1\s*$""")
+    scripts = []
+
+    def replace(m):
+        scripts.append(m[2])
+        return f'__script_{len(scripts)}'
+    command = ps_script.sub(replace, py_script.sub(replace, command))
     command = re.split(r"""(?m)^\s*@['"]\s*$|<<-?\s*['"]?\w+""", command, maxsplit=1)[0]
+    command = re.sub(r'(?s)<#.*?#>', '', command)
     variables = {}
     words = []
     redirect = False
+    conditional = ''
     for match in _SHELL.finditer(command + '\n'):
         token = match[0]
         if token.isdigit() and command[match.end():match.end()+1] == '>':
-            continue  # File descriptor in e.g. 2>/dev/null.
-        if token.startswith('#') or token == ',':
             continue
-        if token not in (';', '|', '&', '\n', '(', ')', '<', '>'):
+        if token.startswith('#') or token == ',' or re.fullmatch(r'\d*>&\d+', token):
+            continue
+        if token not in (';', '|', '&', '&&', '||', '\n', '(', ')', '<', '>'):
             if token.startswith(("'", '"')):
+                if not words and not redirect and command[:match.start()].rstrip().endswith('('):
+                    words.append('__quoted_value__')
                 token = token[1:-1]
-            if redirect and writes is not None:
-                if path := _path(token, cwd):
-                    writes.append(path)
+            if redirect:
+                _op(ops, 'write', path=_path(token, cwd))
                 redirect = False
                 continue
             words.append(token.replace('\\ ', ' '))
@@ -106,22 +170,43 @@ def _shell(command, cwd, *, nested=False, writes=None):
                 continue
         name, *args = words
         words = []
-        name = ntpath.basename(name).lower().removesuffix('.exe')
+        name = ntpath.basename(variables.get(name, name)).lower().removesuffix('.exe')
+        guarded, conditional = conditional, token if token in ('&&', '||') else ''
+        before = len(ops)
         if name in ('cd', 'set-location') and args:
             cwd = _path(variables.get(args[-1], args[-1]), cwd, directory=True) or cwd
-        elif not nested and name in ('sh', 'bash', 'zsh', 'pwsh', 'powershell'):
+        elif name in ('sh', 'bash', 'zsh', 'pwsh', 'powershell'):
             if len(args) >= 2 and args[-2].lower() in ('-c', '-lc', '-command'):
-                yield from _shell(args[-1], cwd, nested=True, writes=writes)
-        elif name in ('set-content','add-content','out-file','tee') and writes is not None:
+                _shell(args[-1], cwd, ops, depth+1)
+        elif (name in ('set-content', 'add-content', 'out-file', 'tee', 'tee-object', 'touch', 'apply_patch')
+              or name == 'new-item' and any(a.lower() in ('-itemtype', '-type') and
+                     args[n+1].lower() == 'file' for n,a in enumerate(args[:-1]))):
             flags = [a.lower() for a in args]
             index = next((flags.index(k)+1 for k in ('-path','-literalpath','-filepath') if k in flags), 0)
-            if index < len(args) and not args[index].startswith('-'):
-                if path := _path(variables.get(args[index], args[index]), cwd):
-                    writes.append(path)
+            value = args[index] if index < len(args) and not args[index].startswith('-') else ''
+            _op(ops, 'write', path=_path(variables.get(value, value), cwd))
         elif name in _READERS:
             for arg in _operands(name, args, variables):
-                if path := _path(arg, cwd):
-                    yield path
+                _op(ops, 'read', path=_path(arg, cwd))
+        elif name.startswith('__script_') and scripts and name[9:].isdigit() and len(name) < 16:
+            index = int(name[9:]) - 1
+            if 0 <= index < len(scripts):
+                _python(scripts[index], cwd, ops, depth)
+        elif name.startswith('python') and args[:1] == ['-c'] and len(args) >= 2:
+            _python(args[1], cwd, ops, depth)
+        elif name.startswith('$') or name in ('iex', 'invoke-expression'):
+            _op(ops, 'dynamic')
+        else:
+            args = [variables.get(a, a) for a in args]
+            words_for_check = [name, *args]
+            if name in ('npx', 'uv', 'poetry') and args:
+                words_for_check = args[1:] if args[0] == 'run' else args
+            _test(words_for_check, cwd, ops, guarded)
+        if len(ops) == before:
+            _op(ops, 'other', echo=name in ('echo', 'write-output', 'printf', 'write-host'))
+        if guarded:
+            for op in ops[before:]:
+                op['conditional'] = guarded
 
 
 # Lex literals before inspecting JS tool calls. A patch containing "tools.exec_command"
@@ -133,15 +218,17 @@ _JS_TOKEN = re.compile(
 _PATCH = re.compile(r'(?m)^\*\*\* (?:Add|Update|Delete) File: (.+)$')
 
 
-def _literal(tokens, index, stored):
+def _literal(tokens, index, stored, variables):
     if tokens[index:index + 3] == ['String', '.', 'raw']:
         literal = tokens[index + 3]
         return literal[1:-1] if literal.startswith('`') and tokens[index + 4] != '+' else ''
     if tokens[index:index + 2] == ['load', '(']:
         return stored.get(tokens[index + 2][1:-1], '')
     literal = tokens[index]
-    if not literal.startswith(('"', "'", '`')) or tokens[index + 1] == '+':
+    if tokens[index + 1] in ('+', '.', '['):
         return ''
+    if not literal.startswith(('"', "'", '`')):
+        return variables.get(literal, '')
     try:
         if literal.startswith('"'):
             return json.loads(literal)
@@ -151,44 +238,94 @@ def _literal(tokens, index, stored):
         return ''
 
 
-def _javascript(code, cwd, stored, reads, writes):
+def _javascript(code, cwd, stored, ops):
     commands = []
     tokens = [m[0] for m in _JS_TOKEN.finditer(code) if not m[0].startswith(('//', '/*'))]
-    tokens += [''] * 10  # Sentinel look-ahead for truncated records.
-    for i in range(len(tokens) - 10):
+    tokens += [''] * 14
+    variables = {}
+    parallel = bool(re.search(r'\bPromise\.(?:all|race|allSettled|any)\s*\(', code))
+    literal = lambda index: _literal(tokens, index, stored, variables)
+    # A function definition in a script is not an invocation. Keep known trivial
+    # command wrappers separate from the commands later passed to them.
+    skip = 0
+    wrappers = set()
+    for i in range(len(tokens) - 14):
+        if i < skip:
+            continue
+        if tokens[i] in ('const', 'let', 'var') and tokens[i+2] == '=':
+            variables[tokens[i+1]] = literal(i+3)
+        if tokens[i:i+2] == ['=', '>'] or tokens[i] == 'function':
+            level = 0
+            skip = i+1
+            while skip < len(tokens)-14:
+                if tokens[skip] in ('{', '(', '['):
+                    level += 1
+                elif tokens[skip] in ('}', ')', ']'):
+                    level -= 1
+                    if level < 0 or (level == 0 and tokens[skip] == '}'):
+                        break
+                elif tokens[skip] in (';', ',') and level < 1:
+                    break
+                skip += 1
+            start = max(0, i-12)
+            if 'exec_command' in tokens[i:skip] and 'cmd' in tokens[i:skip]:
+                for j in range(start, i):
+                    if tokens[j] in ('const', 'let', 'var'):
+                        wrappers.add(tokens[j+1])
+            continue
         if tokens[i:i+2] == ['store', '('] and tokens[i+3] == ',':
-            stored[tokens[i+2][1:-1]] = _literal(tokens, i+4, stored)
+            stored[tokens[i+2][1:-1]] = literal(i+4)
+        elif tokens[i] in wrappers and tokens[i+1] == '(':
+            commands.append(literal(i+2))
+            _shell(commands[-1] or None, cwd, ops)
         elif tokens[i:i+4] == ['eval', '(', 'load', '('] and tokens[i+5:i+8] == [')', ')', '(']:
-            # Codex often stores a small reusable exec_command wrapper with a workdir.
             wrapper = stored.get(tokens[i+4][1:-1], '')
-            if 'tools.exec_command(' in wrapper and re.search(r'\bcmd\b', wrapper):
-                key = re.search(r"""workdir\s*:\s*load\(['"](\w+)['"]\)""", wrapper)
-                directory = stored.get(key[1], '') if key else ''
-                commands.append(_literal(tokens, i+8, stored))
-                reads.extend(_shell(commands[-1], _path(directory, cwd, directory=True) or cwd))
+            folder = re.search(r"""workdir\s*:\s*load\(['"](\w+)['"]\)""", wrapper)
+            directory = stored.get(folder[1], '') if folder else ''
+            root = _path(directory, cwd, directory=True) or cwd
+            arg = literal(i+8)
+            if re.search(r'WriteAll(?:Text|Bytes)|Set-Content|\.write_(?:text|bytes)\(', wrapper, re.I):
+                _op(ops, 'write', path=_path(arg, root))
+            elif 'tools.exec_command(' in wrapper and re.search(r'\bcmd\b', wrapper):
+                commands.append(arg)
+                _shell(arg or None, root, ops)
+            else:
+                # Excerpts can omit the wrapper definition. Its argument is a
+                # hint only, requiring a paired runner result for confirmation.
+                possible = []
+                _shell(arg, root, possible)
+                check = next((op for op in possible if op['mode'] == 'test'), {})
+                _op(ops, 'dynamic', runner=check.get('runner', ''), target=check.get('target', ''),
+                    no_test=bool(arg and not check))
         elif tokens[i:i+2] == ['tools', '.'] and tokens[i+3] == '(':
             tool = tokens[i+2]
             if tool == 'apply_patch':
-                patch = _literal(tokens, i+4, stored)
-                writes.extend(p for name in _PATCH.findall(patch) if (p := _path(name.strip(), cwd)))
-            elif tool == 'exec_command' and tokens[i+4] == '{':
+                names = _PATCH.findall(literal(i+4))
+                for name in names or ['']:
+                    _op(ops, 'write', path=_path(name.strip(), cwd))
+            elif tool == 'exec_command':
                 args = {}
-                for j in range(i+5, len(tokens) - 6):
-                    if tokens[j] in ('}', '{'):
-                        break
-                    if tokens[j+1] == ':' and tokens[j].strip('"\'') in ('cmd', 'workdir', 'cwd'):
-                        args[tokens[j].strip('"\'')] = _literal(tokens, j+2, stored)
+                if tokens[i+4] == '{':
+                    for j in range(i+5, len(tokens) - 12):
+                        if tokens[j] in ('}', '{'):
+                            break
+                        name = tokens[j].strip('"\'')
+                        if name in ('cmd', 'workdir', 'cwd'):
+                            args[name] = literal(j+2) if tokens[j+1] == ':' else variables.get(name)
                 directory = args.get('workdir') or args.get('cwd') or ''
                 commands.append(args.get('cmd'))
-                reads.extend(_shell(commands[-1], _path(directory, cwd, directory=True) or cwd))
+                _shell(commands[-1] or None, _path(directory, cwd, directory=True) or cwd, ops)
+    if parallel:
+        for op in ops:
+            op['order'] = None
     return commands
 
 
 def literal_exec_command(code: str) -> str:
     """Extract a single literal nested command. A batch has no unambiguous exit status."""
-    writes = []
-    commands = _javascript(code, '', {}, [], writes)
-    if writes or len(commands) != 1 or not commands[0] or '$' in commands[0]:
+    ops = []
+    commands = _javascript(code, '', {}, ops)
+    if any(x['mode'] == 'write' for x in ops) or len(commands) != 1 or not commands[0] or '$' in commands[0]:
         return ''
     return commands[0]
 
@@ -234,14 +371,15 @@ def _direct(event):
 def annotate_file_access(events: Iterable[Event], session_root='') -> None:
     """Mark each evidenced operation once, on the invocation, in session order."""
     from .analyze import is_failure
+    from .boundaries import scope
 
     events = list(events)
-    failed = {(e.session_id, e.parent_id) for e in events
+    failed = {(scope(e), e.parent_id) for e in events
               if e.parent_id and e.kind in ('tool_result', 'error') and is_failure(e)}
     directories = {}
     stores = defaultdict(dict)
     for e in events:
-        sid = e.session_id
+        sid = scope(e)
         if (e.source == 'antigravity' or e.metadata.get('record_role') in ('session_meta', 'turn_context')) and isinstance(e.metadata.get('cwd'), str):
             directories[sid] = e.metadata['cwd']
         if e.kind not in ('shell', 'tool_call', 'file_read', 'file_write'):
@@ -250,23 +388,36 @@ def annotate_file_access(events: Iterable[Event], session_root='') -> None:
             continue
         reads = e.metadata['read_paths'] = []
         writes = e.metadata['write_paths'] = []
+        ops = e.metadata['operations'] = []
         excluded = e.status in ('pending', 'running','cancelled','canceled') or is_failure(e) or (sid, e.parent_id) in failed
         cwd = directories.get(sid, session_root or '')
         if isinstance(e.input, dict):
             directory = e.input.get('workdir') or e.input.get('cwd')
             cwd = _path(directory, cwd, directory=True) or cwd
         name = (e.tool or e.name).lower()
+        if name in ('write_stdin', 'functions.write_stdin', 'wait', 'functions.wait', 'update_steps'):
+            e.metadata.update(attempt_reads=[], attempt_writes=[])
+            continue
         if e.kind in ('file_read', 'file_write') or name in ('read_file', 'read', 'view_file', 'write_file', 'write'):
             paths = writes if e.kind == 'file_write' or name in ('write_file', 'write') else reads
             original = [v for v in _direct(e) if _path(v, cwd)]
             e.metadata['display_paths'] = original
-            paths.extend(_path(v, cwd) for v in original)
+            for v in _direct(e) or ['']:
+                _op(ops, 'write' if paths is writes else 'read', path=_path(v, cwd))
             if e.source == 'antigravity':
                 e.path = original[0] if original else ''
-        elif name in ('exec', 'functions.exec') and isinstance(e.input, str) and ('tools.' in e.input or 'load(' in e.input):
-            _javascript(e.input, cwd, stores[sid], reads, writes)
+        elif name in ('exec', 'functions.exec') and (isinstance(e.input, str)
+                or isinstance(e.input, dict) and isinstance(e.input.get('code'), str)):
+            script = e.input if isinstance(e.input, str) else e.input['code']
+            if name == 'functions.exec' or e.source == 'codex' or 'tools.' in script or 'load(' in script:
+                _javascript(script, cwd, stores[sid], ops)
+            else:
+                _shell(script, cwd, ops)
         elif e.kind == 'shell' or isinstance(e.input, dict):
-            reads.extend(_shell(_command(e.input), cwd, writes=writes))
+            if command := _command(e.input):
+                _shell(command, cwd, ops)
+        reads.extend(op['path'] for op in ops if op['mode'] == 'read' and op['path'])
+        writes.extend(op['path'] for op in ops if op['mode'] == 'write' and op['path'])
         e.metadata.update(attempt_reads=list(reads), attempt_writes=list(writes))
         if excluded:
             reads.clear()

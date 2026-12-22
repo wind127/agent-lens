@@ -27,6 +27,21 @@ def usage_record(raw, head, seen, index):
     # Codex reconciles thread totals and legacy snapshots inside _CodexUsage.
     # These formats report a message, request or step, possibly in fragments.
     source = head.source
+    if raw.get('kind') == head.kind and (raw.get('response_id') or head.metadata.get('response_id')):
+        # Repeated normalized records can carry the same response identity.
+        uid = str(raw.get('response_id') or head.metadata['response_id'])
+        prior = seen.setdefault((head.session_id, source, 'response', uid), {})
+        head.metadata['usage_basis'] = 'replay' if prior else 'response'
+        def difference(key, value):
+            old = prior.get(key, 0)
+            prior[key] = max(old, _number(value))
+            return prior[key] - old
+        head.tokens_in = difference('tokens_in', head.tokens_in)
+        head.tokens_out = difference('tokens_out', head.tokens_out)
+        for key in ('cache_read_tokens', 'cache_write_tokens', 'cached_input_tokens', 'unsplit_tokens'):
+            if key in head.metadata:
+                head.metadata[key] = difference(key, head.metadata[key])
+        return
     if source in ('claude_code','cursor'):
         msg = raw.get('message') if isinstance(raw.get('message'),dict) else raw
         if source == 'claude_code' and raw.get('type') != 'assistant':
