@@ -166,11 +166,15 @@ class InstructionReview(unittest.TestCase):
         self.assertEqual(len(report['findings']), 50)
         self.assertEqual(report['omitted'], 53)
         packet = evidence(report)
-        self.assertEqual(len(packet['signals']), 8)
+        self.assertEqual(len(packet['signals']), 4)
+        # All 103 context findings plus 100 execution cards, with overlapping
+        # failure and retry references grouped into one intervention.
+        self.assertEqual(packet['coverage']['represented'], 203)
+        self.assertEqual(packet['coverage']['omitted'], 0)
         self.assertEqual({f['signal'] for f in packet['signals']},
                          {'failed_retry', 'broad_rule', 'verification_gap', 'redundant_read'})
         focus = evidence(report, 'E50')
-        self.assertEqual(focus['other_signals'], 102)
+        self.assertEqual(focus['other_signals'], 202)
         self.assertTrue(set(focus['signals'][0]['steps']).issubset(s['step'] for s in focus['steps']))
 
     def test_rule_limits_and_opt_out_are_visible(self):

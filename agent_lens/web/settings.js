@@ -25,8 +25,15 @@ window.ModelSettings = (() => {
     save: ['Save settings', '保存配置'], saved: ['Settings saved', '配置已保存'],
     cancel: ['Cancel', '取消'],
     remote: ['Cloud · Ask first', '云端需授权'],
-    storage: ['Saving replaces the current profile on this device.', '本机仅保留一份配置，保存后会替换原配置。'],
-    replaceKey: ['Saving this connection replaces the previous profile and key on this device.', '本机仅保留一份配置，更换服务或地址后保存将替换原配置和密钥。'],
+    profiles: ['Profile', '模型配置'], profileName: ['Name (optional)', '配置名称（选填）'],
+    addProfile: ['+ New profile', '＋ 新建配置'], startup: ['Startup settings', '启动配置'],
+    quick: ['Switch model profile', '切换模型配置'], deleteProfile: ['Delete', '删除'],
+    deleted: ['Profile deleted', '配置已删除'], deleting: ['Deleting profile…', '正在删除配置…'],
+    confirmDelete: ['Delete the selected profile and its saved key from this device?', '确认删除所选配置及该配置保存在本机的密钥？'],
+    invalid_profile: ['Check the profile and its name.', '请检查配置及名称。'],
+    profile_limit: ['Up to 48 profiles can be saved. Delete an unused profile first.', '可保存 48 套配置，请先删除不用的配置。'],
+    storage: ['Save to update and use this profile.', '保存后更新并启用所选配置。'],
+    newConnection: ['Saving creates and activates a new profile on this device.', '保存后在本机新增并启用一套配置。'],
     localHint: ['Use a trusted server. Testing sends a fixed message without trace data.',
       '请选择可信的本地服务。测试连接只发送固定消息，不含日志。'],
     cloudHint: ['Testing sends a fixed message without trace data and may incur charges. Each cloud review requires your approval.',
@@ -61,7 +68,57 @@ window.ModelSettings = (() => {
   const key = $('#settings-api-key'), clear = $('#settings-clear-key'), region = $('#settings-region');
   const model = $('#settings-model'), list = $('#settings-list'), status = $('#settings-status');
   const preview = $('#cloud-confirm'), consent = $('#cloud-consent'), send = $('#cloud-send');
-  let saved, pending, saveTimer, cloud = false;
+  const profiles = $('#settings-profile'), profileName = $('#settings-name'), remove = $('#settings-delete');
+  let saved, selected, pending, saveTimer, cloud = false;
+
+  function flash(text) {
+    const toast = $('#settings-saved');
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { toast.hidden = true; }, 3000);
+  }
+
+  function options(data) {
+    const labels = {local: lang === 'zh' ? '本地' : 'Local', custom: lang === 'zh' ? '自定义' : 'Custom',
+      openai:'OpenAI', deepseek:'DeepSeek', qwen:'Qwen'};
+    const items = (data.profiles || []).map((item, _, all) => {
+      const duplicate = all.some(p => p.id !== item.id && p.name === item.name
+        && p.provider === item.provider && p.model === item.model);
+      const label = [item.name, labels[item.provider], item.model].filter(Boolean).join(' · ');
+      return new Option(duplicate ? label + ' · ' + item.id.slice(-4) : label, item.id);
+    });
+    if (!data.profile_id) items.unshift(new Option(phrase('startup'), 'startup'));
+    return items;
+  }
+
+  function quickSwitch(ai) {
+    const menu = el('select', 'ai-profile-select');
+    label(menu, phrase('quick'));
+    menu.replaceChildren(...options(ai));
+    if (!ai.profile_id) menu.options[0].disabled = true;
+    menu.value = ai.profile_id || 'startup';
+    menu.hidden = !ai.profiles?.length;
+    menu.onchange = async () => {
+      menu.disabled = true;
+      const revision = ai.revision;
+      try {
+        const response = await fetch('/api/ai/activate', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({revision, profile_id:menu.value}),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        if (summary.ai?.revision === revision) applyModelSettings(result);
+      } catch (error) {
+        menu.value = ai.profile_id || 'startup';
+        flash(phrase(error.message));
+      } finally {
+        menu.disabled = false;
+      }
+    };
+    return menu;
+  }
 
   function updateBadge(ai) {
     cloud = Boolean(ai?.cloud);
@@ -100,11 +157,11 @@ window.ModelSettings = (() => {
   }
 
   function sameConnection() {
-    return provider.value === saved.provider && base.value.trim().replace(/\/+$/, '') === saved.base_url;
+    return provider.value === selected.provider && base.value.trim().replace(/\/+$/, '') === selected.base_url;
   }
 
   function describeKey() {
-    const stored = saved.has_key && sameConnection();
+    const stored = selected.has_key && sameConnection();
     $('#settings-remove').hidden = !stored;
     key.disabled = clear.checked;
     key.placeholder = phrase(clear.checked ? 'removed' : stored ? 'replace' :
@@ -129,15 +186,15 @@ window.ModelSettings = (() => {
     const local = provider.value === 'local' || (provider.value === 'custom' && /^http:\/\//i.test(base.value));
     const hint = $('#settings-hint');
     hint.classList.toggle('remote', !local);
-    const storage = phrase(saved.has_key && !sameConnection() ? 'replaceKey' : 'storage');
+    const storage = phrase(selected.id && sameConnection() ? 'storage' : 'newConnection');
     hint.replaceChildren(icon(local ? 'lock' : 'globe'), el('span', '', storage + ' ' + phrase(local ? 'localHint' : 'cloudHint')));
   }
 
   function changeProvider() {
-    const id = provider.value, current = id === saved.provider;
-    base.value = current ? saved.base_url : saved.presets[id];
+    const id = provider.value, current = id === selected.provider;
+    base.value = current ? selected.base_url : saved.presets[id];
     base.readOnly = id === 'openai' || id === 'deepseek';
-    model.value = current ? saved.model : '';
+    model.value = current ? selected.model : '';
     $('#settings-region-field').hidden = id !== 'qwen';
     changeEndpoint();
   }
@@ -145,9 +202,9 @@ window.ModelSettings = (() => {
   function busy(action) {
     const disabled = Boolean(action) || !saved;
     $('#settings-fields').disabled = $('#settings-test').disabled = $('#settings-save').disabled = disabled;
-    $('#settings-close').disabled = $('#settings-cancel').disabled = action === 'save';
+    $('#settings-close').disabled = $('#settings-cancel').disabled = ['save', 'remove'].includes(action);
     dialog.setAttribute('aria-busy', String(Boolean(action)));
-    if (action) notice(phrase({settings:'settings', discover:'discovering', test:'testing', save:'saving'}[action]));
+    if (action) notice(phrase({settings:'settings', discover:'discovering', test:'testing', save:'saving', remove:'deleting'}[action]));
   }
 
   async function request(action) {
@@ -155,7 +212,9 @@ window.ModelSettings = (() => {
     const job = pending = new AbortController();
     busy(action);
     try {
-      const payload = action === 'settings' ? {} : {
+      const payload = action === 'settings' ? {} : action === 'remove' ?
+        {revision:saved.revision, profile_id:profiles.value} : {
+        profile_id: profiles.value === 'startup' ? undefined : profiles.value, name:profileName.value.trim(),
         provider: provider.value, base_url: base.value.trim(), model: model.value.trim(),
         api_key: key.value.trim(), clear_key: clear.checked, revision: saved.revision,
       };
@@ -168,19 +227,16 @@ window.ModelSettings = (() => {
       if (action === 'settings') {
         saved = data;
         if (summary.ai && summary.ai.revision !== data.revision) applyModelSettings(data);
-        provider.value = saved.provider;
-        changeProvider();
+        profiles.replaceChildren(...options(saved), new Option(phrase('addProfile'), ''));
+        profiles.value = saved.profile_id || 'startup';
+        changeProfile();
       } else if (action === 'discover') showModels(data.models);
       else if (action === 'test') notice(phrase('connected'), 'ok');
       else {
         key.value = '';
         dialog.close();
         applyModelSettings(data);
-        const notice = $('#settings-saved');
-        notice.textContent = phrase('saved');
-        notice.hidden = false;
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => { notice.hidden = true; }, 2200);
+        flash(phrase(action === 'remove' ? 'deleted' : 'saved'));
       }
     } catch (error) {
       if (!job.signal.aborted) notice(phrase(error.message), 'error');
@@ -205,6 +261,16 @@ window.ModelSettings = (() => {
     request('settings');
   }
 
+  function changeProfile() {
+    selected = saved.profiles?.find(p => p.id === profiles.value)
+      || (profiles.value === 'startup' ? saved : {provider:'local', base_url:saved.presets.local, model:''});
+    profileName.value = selected.name || '';
+    remove.hidden = !selected.id;
+    provider.value = selected.provider;
+    changeProvider();
+  }
+  profiles.onchange = changeProfile;
+  remove.onclick = () => { if (selected.id && window.confirm(phrase('confirmDelete'))) request('remove'); };
   provider.onchange = changeProvider;
   region.onchange = () => {
     const suffix = region.value === 'cn' ? '' : '-' + region.value;
@@ -245,6 +311,7 @@ window.ModelSettings = (() => {
     const destination = $('#cloud-destination'), payload = $('#cloud-payload');
     const name = [...provider.options].find(option => option.value === data.provider)?.textContent;
     destination.replaceChildren(el('b', '', name + ' · ' + data.model), el('code', '', data.endpoint));
+    if (data.coverage) destination.append(Diagnosis.coverageNote(data.coverage, null, true));
     const messages = $('#cloud-messages');
     messages.replaceChildren();
     for (const message of data.body.messages) {
@@ -274,5 +341,5 @@ window.ModelSettings = (() => {
   $('#cloud-close').onclick = $('#cloud-cancel').onclick = () => preview.close();
   translate();
   updateBadge(summary.ai);
-  return {open, translate, updateBadge, authorize};
+  return {open, translate, updateBadge, authorize, quickSwitch};
 })();

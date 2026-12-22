@@ -41,30 +41,36 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
     failures = [i for i, event in enumerate(events) if is_failure(event)]
     # A command can read several files. Count operations, and keep the step
     # indices separately so that one command still appears once in the timeline.
-    if any('read_paths' not in e.metadata for e in events
+    if any('operations' not in e.metadata for e in events
            if e.kind in {'file_read', 'file_write', 'shell', 'tool_call'}):
         from .file_access import annotate_file_access
         annotate_file_access(events)
-    reads, read_counts, write_counts = Counter(), Counter(), Counter()
-    repeated_steps = []
-    for i, event in enumerate(events):
-        read_again = False
-        for path in event.metadata.get('read_paths', []):
-            key = (event.session_id, path)
-            reads[key] += 1
-            read_again |= reads[key] > 1
-            read_counts[path] += 1
-        if read_again:
-            repeated_steps.append(i)
-        write_counts.update(event.metadata.get('write_paths', []))
+    from .evidence import collect, usage
+    ledger = collect(events, set(failures))
+    initial = set(failures)
+    failures = sorted(initial | {c['end'] for c in ledger['calls'] if c['status']=='error'
+                                       and c['index'] not in initial})
+    read_counts, write_counts, reads = Counter(), Counter(), Counter()
+    repeated_steps = set()
+    for a in ledger['accesses']:
+        if not a['counted']:
+            continue
+        path, i = a['path'], a['index']
+        if a['mode'] == 'write':
+            write_counts[path] += 1
+            continue
+        key = (events[i].session_id, path)
+        reads[key] += 1
+        read_counts[path] += 1
+        if reads[key] > 1:
+            repeated_steps.add(i)
+    repeated_steps = sorted(repeated_steps)
     files = read_counts + write_counts
     repeated_reads = [(p, n) for (_, p), n in reads.items() if n > 1]
     reread_count = sum(n - 1 for _, n in repeated_reads)
-    from .evidence import collect, usage
-    ledger = collect(events, set(failures))
     from .activity import activity, recovery
     ledger.update(activity(events, ledger), recoveries=recovery(events,ledger))
-    token_usage, usage_rows = usage(events)
+    token_usage, usage_rows = usage(events, ledger.get('replicas', {}))
     output_chars = sum(len(str(e.output)) for e in events)
     completed = [c for c in ledger['calls'] if c['status'] in ('ok','error')]
     failed_calls = [c for c in completed if c['status']=='error']
@@ -113,6 +119,8 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
     if include_context:
         from .context import audit
         result['context'] = audit(events, instructions, result)
+        from .insights import insights
+        result['context']['insights'] = insights(events, result)
         # Only the local rule view gets the cited lines. The model receives aliases instead.
         references = {(ref['file'], ref['line']) for finding in result['context']['findings']
                       for ref in finding['rules']}
@@ -133,12 +141,16 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
     after_agents = _agents_rollup(after)
     agent_delta = {key: after_agents[key] - before_agents[key] for key in ('files', 'bytes', 'lines', 'headings', 'bullets', 'focus_score')}
     delta['agents_md'] = agent_delta
-    return {
+    result = {
         'before': before,
         'after': after,
         'delta': delta,
         'agents_md': {'before': before_agents, 'after': after_agents, 'delta': agent_delta},
     }
+    if all('insights' in s.get('context', {}) for s in (before, after)):
+        from .verification import verify
+        result['verification'] = verify(*(s['context']['insights']['baseline'] for s in (before, after)))
+    return result
 
 
 def _agents_rollup(summary: dict[str, Any]) -> dict[str, Any]:

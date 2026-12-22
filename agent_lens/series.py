@@ -7,7 +7,8 @@ from collections import Counter, defaultdict
 
 from .analyze import analyze
 from .context import _command
-from .instructions import read_instructions, runner
+from .instructions import read_instructions
+from .verification import cohort
 
 
 def _identity(events):
@@ -30,28 +31,24 @@ def _group(events, scan):
     if not summary['tool_calls']:
         raise ValueError('One selected session contains no tool calls.')
     signals = defaultdict(list)
-    checks = {}
-    for c in summary['calls']:
-        command = _command(events[c['index']])
-        if runner(command):
-            checks[command] = c['status']
-    for start,end in summary['retries']:
+    checks = {t['target']: t['status'] for t in summary['tests'] if t['target']}
+    for start,end in summary['repeated_failures']:
         event = events[start]
         key = _command(event) or json.dumps(event.input,sort_keys=True)
         signals['failed_retry',event.tool or event.kind,key].extend([start,end])
     # Only compare equal requests with equal returns inside one uninterrupted
     # turn. Never group all reads of the same filename or a binary placeholder.
-    for finding in summary['context']['findings']:
+    for finding in summary['context']['all_findings']:
         if finding['code'] != 'redundant_read':
             continue
         path = scan.relative(finding['path'])
         if path:
             signals['redundant_read',path,''].extend(finding['indices'])
     metrics = Counter(sessions=1, calls=summary['tool_calls'], failures=summary['failures'],
-                      retries=len(summary['retries']), reads=sum(f['reads'] for f in summary['files']),
+                      retries=len(summary['repeated_failures']), reads=sum(f['reads'] for f in summary['files']),
                       same_text=sum(a['reason']=='same_text' for a in summary['accesses']),
                       verified=sum(x=='ok' for x in checks.values()), omitted=summary['context']['omitted'])
-    return metrics,signals,checks
+    return metrics,signals,checks,summary['context']['insights']['baseline']
 
 
 def _rule(code, name):
@@ -69,8 +66,10 @@ def review_series(before, after, project, after_project=None):
     if not all(scan.root for scan in scans):
         raise ValueError('Choose the trusted project for this comparison.')
     ids, hashes, stats, datasets = set(), set(), [], []
+    baselines = []
     for traces, scan in zip((before,after),scans):
         dataset = []
+        baselines.append([])
         total = Counter()
         for events in traces:
             sid, fingerprint = _identity(events)
@@ -78,7 +77,8 @@ def review_series(before, after, project, after_project=None):
                 raise ValueError('Duplicate session or export. Select distinct runs, not mirrors.')
             ids.add(sid)
             hashes.add(fingerprint)
-            metrics, signals, checks = _group(events, scan)
+            metrics, signals, checks, snapshot = _group(events, scan)
+            baselines[-1].append(snapshot)
             total.update(metrics)
             dataset.append((signals,checks))
         stats.append(dict(total))
@@ -92,6 +92,9 @@ def review_series(before, after, project, after_project=None):
         refs = [dict(session=i,indices=sorted(set(signals[key]))) for i,(signals,_) in enumerate(datasets[0],1) if key in signals]
         uid = 'E'+str(len(groups)+1)
         groups.append(dict(id=uid,code=code,target=name,evidence=refs,rule=_rule(code,name),
+                           counterexamples=[i for i,(signals,_) in enumerate(datasets[0],1) if key not in signals],
+                           verify={'en':'Compare the same task and test coverage in independent sessions.',
+                                   'zh':'在独立会话中复做同一任务，核对相同测试和覆盖范围。'},
                            after_sessions=sum(key in signals for signals,_ in datasets[1]) if after else None))
         findings.append(dict(id=uid,code=code,count=n,indices=[],rule_ids=[],sessions=[r['session'] for r in refs]))
     paired = []
@@ -102,7 +105,7 @@ def review_series(before, after, project, after_project=None):
     matched = sum(x['verified'] for x in paired)
     evaluation = dict(before=stats[0],after=stats[1] or None,
                       delta={k:stats[1][k]-v for k,v in stats[0].items()} if after else None,
-                      pairs=paired, matched_checks=matched, comparable=matched==len(before),
+                      pairs=paired, verification=cohort(*baselines), matched_checks=matched, comparable=matched==len(before),
                       rules=[dict(files=len(scan.documents),lines=sum(d['stats']['lines'] for d in scan.documents))
                              for scan in scans] if after_project else None)
     review = dict(metrics={**stats[0], 'rule_files':len(scans[0].documents)}, project_status='selected',

@@ -13,6 +13,8 @@
   <script defer src="/ui.js"></script>
   <script defer src="/diagnosis.js"></script>
   <script defer src="/evidence.js"></script>
+  <script defer src="/insights.js"></script>
+  <script defer src="/retest.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/settings.js"></script>
 </head>
@@ -197,6 +199,19 @@
       <button id="settings-close" class="quiet" data-label="close"><i data-icon="close"></i></button>
     </div>
     <fieldset id="settings-fields" disabled>
+      <div class="settings-row profile-row">
+        <div>
+          <div class="settings-label">
+            <label for="settings-profile" data-settings="profiles"></label>
+            <button class="link" id="settings-delete" data-settings="deleteProfile" hidden></button>
+          </div>
+          <select id="settings-profile" autocomplete="off"></select>
+        </div>
+        <div>
+          <label for="settings-name" data-settings="profileName"></label>
+          <input id="settings-name" maxlength="50" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
       <div class="settings-row">
         <div>
           <label for="settings-provider" data-settings="provider"></label>

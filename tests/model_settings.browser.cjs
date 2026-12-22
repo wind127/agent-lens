@@ -2,93 +2,12 @@
 // dashboard, settings store and review handlers. Only the model peers are fake.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {spawn} = require('node:child_process');
-const {once} = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {chromium} = require('playwright-core');
 
-const serverScript = String.raw`
-import http.client, json, sys
-from pathlib import Path
-from agent_lens.server import serve
-
-def no_network(event, args):
-    if event == 'socket.connect':
-        raise AssertionError('The browser test must not connect to a model service')
-
-class Peer:
-    def __init__(self, host, port=None, **kwargs):
-        self.host = host
-
-    def request(self, method, path, payload=None, headers=None):
-        body = json.loads(payload) if payload else None
-        auth = headers.get('Authorization') == 'Bearer lens-fake-key'
-        with (Path.home() / 'requests.jsonl').open('a', encoding='utf8') as out:
-            print(json.dumps(dict(host=self.host, method=method, path=path, body=body, auth=auth)), file=out)
-        if method == 'GET':
-            self.data = {'data': [{'id': 'example-1'}, {'id': 'example-2'}]}
-        else:
-            advice = {'id':'E1', 'reason':'Identical retry', 'change':'Check the exit code', 'verify':'Repeat the test'}
-            content = json.dumps({'advice':[advice]}) if 'E1' in json.dumps(body) else 'OK'
-            self.data = {'choices':[{'message':{'content':content}}]}
-
-    status = 200
-    def getresponse(self):
-        return self
-    def read(self, limit):
-        return json.dumps(self.data).encode()[:limit]
-    def close(self):
-        pass
-
-sys.addaudithook(no_network)
-http.client.HTTPSConnection = Peer
-http.client.HTTPConnection = Peer
-serve('examples/context-review.jsonl', 'examples/context-project', port=0, open_browser=False)
-`;
-
-async function start(home, page, lang) {
-  const server = spawn('python', ['-c', serverScript], {
-    cwd: path.resolve(__dirname, '..'), windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
-    env: {...process.env, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
-      XDG_CONFIG_HOME: home, PYTHONUTF8: '1', AGENT_LENS_AI_MODEL: '', AGENT_LENS_AI_BASE_URL: '', AGENT_LENS_AI_KEY: ''},
-  });
-  const exited = once(server, 'exit');
-  const stop = async () => { server.kill(); await exited; };
-  try {
-    const [line] = await Promise.race([once(server.stdout, 'data'), exited]);
-    const [url] = String(line).match(/http:\/\/127\.0\.0\.1:\d+/) || [];
-    assert.ok(url, 'Agent Lens did not start');
-    await page.goto(url + '/?view=diagnosis&lang=' + lang);
-    await page.waitForSelector('#ai-run');
-    return stop;
-  } catch (e) {
-    await stop();
-    throw e;
-  }
-}
-
-async function narrow(page, selector) {
-  await page.setViewportSize({width: 320, height: 800});
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  // The longer privacy notice must wrap before it squeezes the GitHub link.
-  assert.equal(await page.locator('footer a').evaluate(link => link.scrollWidth > link.clientWidth), false);
-  assert.equal(await page.locator(selector).evaluate(d => d.scrollWidth > d.clientWidth), false);
-  await page.setViewportSize({width: 1320, height: 900});
-}
-
-async function clickAndRead(page, button, operation) {
-  const [response] = await Promise.all([
-    page.waitForResponse(r => new URL(r.url()).pathname === '/api/ai/' + operation),
-    page.click(button),
-  ]);
-  const data = await response.json();
-  assert.equal(response.ok(), true, data.error);
-  assert.doesNotMatch(JSON.stringify(data), /lens-fake-key/);
-  if (operation === 'settings') await page.waitForSelector('#settings-fields:enabled');
-  return data;
-}
+const {start, narrow, clickAndRead} = require('./model_peers.cjs');
 
 test('model settings persist and cloud requests exactly match each approved preview', {timeout: 90000}, async t => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lens-model-'));
@@ -183,9 +102,10 @@ test('model settings persist and cloud requests exactly match each approved prev
   const single = await preview('#ai-run');
   assert.equal(requests().length, 2);
   await page.check('#cloud-consent');
-  await clickAndRead(page, '#cloud-send', 'review');
+  const singleReview = await clickAndRead(page, '#cloud-send', 'review');
   await page.waitForSelector('.model-note');
-  assert.match(await page.innerText('.model-note'), /Check the exit code/);
+  assert.equal(singleReview.advice[0].id, 'E1');
+  assert.ok(singleReview.advice[0].change && (await page.innerText('.model-note')).includes(singleReview.advice[0].change));
   assert.deepEqual(requests()[2].body, single);
 
   await page.click('#project-review summary');
@@ -197,8 +117,9 @@ test('model settings persist and cloud requests exactly match each approved prev
   assert.match(JSON.stringify(project), /cohort/);
   assert.equal(requests().length, 3);
   await page.check('#cloud-consent');
-  await clickAndRead(page, '#cloud-send', 'review');
-  await page.locator('.series-output').getByText(/Check the exit code/).waitFor();
+  const projectReview = await clickAndRead(page, '#cloud-send', 'review');
+  assert.equal(projectReview.advice[0].id, 'E1');
+  await page.locator('.series-output').getByText(projectReview.advice[0].change).first().waitFor();
   assert.equal(requests().length, 4);
   assert.deepEqual(requests()[3].body, project);
   assert.ok(requests().every(r => r.auth && r.host === 'api.openai.com'));
@@ -214,7 +135,8 @@ test('model settings persist and cloud requests exactly match each approved prev
   assert.equal(await page.locator('#series-before').evaluate(input => input.files.length), 2);
   assert.match(await page.innerText('#series-ai'), /本地/);
   assert.match(await page.innerText('.series-output'), /2\/2/);
-  assert.doesNotMatch(await page.innerText('.series-model'), /api\.openai\.com|Check the exit code/);
+  assert.doesNotMatch(await page.innerText('.series-model'), /api\.openai\.com/);
+  assert.ok(!(await page.innerText('.series-model')).includes(projectReview.advice[0].change));
   await page.selectOption('#ai-focus', 'E1');
   await clickAndRead(page, '#ai-run', 'review');
   await page.waitForSelector('.model-note');

@@ -1,20 +1,24 @@
 /* Review the complete snapshot. Model calls run only in response to a user action. */
 const Diagnosis = (() => {
   let state;
+  let restoring = false;
   const say = (en, zh) => lang === 'zh' ? zh : en;
-  const status = value => ({
-    review: say('Review', '待核查'), clear: say('No alerts', '未见异常'),
-    insufficient: say('No tool evidence', '缺少调用证据'), missing: say('No rules found', '未发现规则'),
-    not_selected: say('No project', '未选择项目'), partial: say('Partial scan', '扫描不完整'),
-  })[value];
+  const active = () => summary.context?.insights?.turns.find(r => r.id === state.turn);
+  const visible = report => {
+    const task = active();
+    if (!task) return report;
+    const ids = new Set(task.cards);
+    return {...report, findings: report.findings.filter(item => ids.has(item.id))};
+  };
   const labelFor = area => ({
     all: say('All', '全部'), chain: say('Tool chain', '工具链'),
     files: say('File reads', '文件读取'), rules: say('Project rules', '项目规则'),
   })[area];
 
   function reset() {
-    state?.request?.abort();
-    state = {filter: 'all', focus: '', model: summary.ai?.model || '', models: [], answers: {},
+    cancel();
+    document.querySelector('.insight-window[open]')?.close();
+    state = {filter: 'all', turn: '', focus: '', model: summary.ai?.model || '', models: [], answers: {},
       open: new Set(summary.context?.findings.slice(0, 1).map(item => item.id))};
     $('#diagnosis').replaceChildren();
     const issues = summary.context?.issues;
@@ -22,49 +26,26 @@ const Diagnosis = (() => {
     $('#ai-count').textContent = issues ? count(issues) : '';
   }
 
-  function overview(report) {
-    const {metrics: m, issues} = report;
-    const section = el('div', 'audit-overview');
-    const title = el('div', 'audit-heading');
-    const head = el('h2');
-    head.append(icon('assistant'), say('Context review', '上下文诊断'));
-    const badge = el('b', 'review-badge ' + (issues ? 'medium' : 'info'),
-      issues ? say(issues + ' to review', issues + ' 项待核查') : say('Local checks', '本地检查'));
-    title.append(head, badge);
-    const hint = el('p', 'audit-scope', say('Full session', '完整会话') + ' · ' +
-      (report.project || status(report.project_status)) + ' · ' +
-      say('Scores unchanged', '不改变运行评分'));
-    const facts = el('div', 'audit-metrics');
-    const sessionIssues = (report.issue_counts.chain || 0) + (report.issue_counts.files || 0);
-    const ruleIssues = report.issue_counts.rules || 0;
-    const rereads = say(count(m.rereads) + (m.rereads === 1 ? ' reread' : ' rereads'), '重读 ' + count(m.rereads) + ' 次');
-    const repeated = m.repeated_chars ? say(' · ' + count(m.repeated_chars) + ' repeated chars',
-      ' · 重复 ' + count(m.repeated_chars) + ' 字符') : '';
-    for (const [name, value, info] of [
-      [say('Tool calls', '工具调用'), m.calls, sessionIssues ? say(
-        sessionIssues + (sessionIssues === 1 ? ' session alert' : ' session alerts'),
-        '会话待核查 ' + sessionIssues + ' 项') : status(report.session_status)],
-      [say('Reads', '文件读取'), m.reads, rereads + repeated],
-      [say('Paths touched', '涉及文件'), m.paths, say(m.writes + (m.writes === 1 ? ' write' : ' writes'), '写入 ' + m.writes + ' 次')],
-      ['AGENTS.md', m.rule_files, ruleIssues ? say(ruleIssues + (ruleIssues === 1 ? ' rule alert' : ' rule alerts'),
-        '规则待核查 ' + ruleIssues + ' 项') : status(report.project_status)],
-    ]) {
-      const cell = el('div');
-      cell.append(el('span', '', name), el('b', '', count(value)), el('small', '', info));
-      facts.append(cell);
-    }
-    section.append(title, hint, facts);
-    if (report.omitted) {
-      const shown = count(report.findings.length);
-      const found = count(report.findings.length + report.omitted);
-      section.append(el('p', 'audit-note', say(
-        'Showing ' + shown + ' of ' + found + ' observations, with examples from each category.',
-        '共 ' + found + ' 条观察，展示其中 ' + shown + ' 条，优先覆盖不同类型。')));
-    }
-    if (report.partial) section.append(el('p', 'audit-note', say(
-      'Some rules could not be scanned fully. Check file sizes, links and permissions.',
-      '部分规则未能完整扫描，请核对文件大小、链接和读取权限。')));
-    return section;
+  function captureCursor(position) {
+    if (state && position < total()) state.position = position;
+    else if (state) state.position = null;
+  }
+
+  function cancel() {
+    if (!state) return;
+    state.request?.abort();
+    state.request = null;
+    if (state.series) state.series.abort();
+  }
+
+  function selectTurn(turn) {
+    cancel();
+    state = {turn, position: state.position, filter:'all', focus:'', open:new Set(), pairs:state.pairs,
+      model: state.model, models:state.models, answers:{}};
+    const first = visible(summary.context).findings[0];
+    if (first) state.open.add(first.id);
+    render();
+    $('#review-scope').focus({preventScroll:true});
   }
 
   function warning(code) {
@@ -80,6 +61,8 @@ const Diagnosis = (() => {
       timeout: say('Model timed out. The local checks are still available.', '模型响应超时，本地检查结果已保留。'),
       invalid_response: say('The reply lacked valid evidence references or structured advice. Try a different model.',
         '模型返回的证据编号或建议格式无效，请重试或更换模型。'),
+      unsupported_format: say('This service declined structured output. Local findings are preserved.',
+        '服务不支持本次结构化输出，本机诊断结果已保留。'),
       busy: say('A review is already running. Try again shortly.', '已有分析正在运行，请稍后再试。'),
       no_evidence: say('No tool or rule evidence to review.', '没有可供分析的工具调用或项目规则。'),
     })[code] || say('Check the model and endpoint. Local findings are preserved.', '请检查模型和服务地址。本地诊断结果已保留。');
@@ -87,16 +70,35 @@ const Diagnosis = (() => {
 
   function refreshControls() {
     if (view !== 'diagnosis') return;
-    $('#ai-controls')?.replaceWith(controls(summary.context));
+    $('#ai-controls')?.replaceWith(controls(visible(summary.context)));
+    if ($('#analysis-model')) text('#analysis-model', state.model || say('Local checks only','仅本机检查'));
   }
 
   function configure() {
     // Preserve the current finding and any selected project files across a save.
     state.request?.abort();
-    state = {filter: state.filter, open: state.open, focus: state.focus,
+    state = {filter: state.filter, open: state.open, focus: state.focus, turn: state.turn,
+      position:state.position, series:state.series, pairs:state.pairs,
       model: summary.ai.model, models: [], answers: {}};
     refreshControls();
     $('#project-review')?.dispatchEvent(new Event('modelchange'));
+  }
+
+  function locate(open, anchor = document.activeElement) {
+    const position = [window.scrollX,window.scrollY], original = state;
+    open();
+    if (view === 'diagnosis') return;
+    const back = button('return-review',() => {
+      restoring = original === state && anchor?.isConnected;
+      setView('diagnosis');
+      restoring = false;
+      if (anchor?.isConnected) {
+        anchor.focus({preventScroll:true});
+        window.scrollTo(...position);
+      }
+    },say('Back to analysis','返回分析'));
+    back.id = 'return-review';
+    $('#'+view).prepend(back);
   }
 
   async function modelAction(ai, operation, options, signal) {
@@ -129,13 +131,17 @@ const Diagnosis = (() => {
     const current = state, language = lang;
     const controller = current.request = new AbortController();
     current.error = current.copied = current.manual = '';
+    if (operation === 'review') {
+      current.answers = {};
+      current.promptCoverage = null;
+    }
     current.operation = operation;
     refreshControls();
     try {
-      const params = {model: current.model, focus: current.focus};
+      const params = {model: current.model, focus: current.focus, turn: current.turn};
       if (operation === 'review' && !summary.ai.cloud && current.includeRules) params.rules_key = current.preview.rules_key;
       const data = await modelAction(summary.ai, operation, params, controller.signal);
-      if (!data || current !== state) return;
+      if (!data || current !== state || controller.signal.aborted || language !== lang) return;
       if (operation === 'preview') {
         current.preview = data;
         current.showPreview = true;
@@ -144,6 +150,7 @@ const Diagnosis = (() => {
         current.models = data.models;
         current.model = data.models[0];
       } else if (operation === 'prompt') {
+        current.promptCoverage = data.coverage;
         try {
           await navigator.clipboard.writeText(data.prompt);
           current.copied = language;
@@ -156,11 +163,34 @@ const Diagnosis = (() => {
     } catch (err) {
       if (!controller.signal.aborted) current.error = err.message;
     } finally {
-      if (current === state) {
+      if (current === state && current.request === controller) {
         current.request = null;
         refreshControls();
       }
     }
+  }
+
+  function coverageNote(c, answer, planned = false) {
+    const note = el('p', 'audit-scope coverage-note');
+    if (c) {
+      const heading = answer ? say('Sent to model','已送达模型') : planned ? say('Planned','计划纳入') : say('Prompt only','仅脱敏提示词');
+      const local = say('Local findings ' + c.findings + ' in ' + c.groups + ' groups',
+        '本机发现 ' + c.findings + ' 条，合并为 ' + c.groups + ' 组');
+      const selected = say(c.selected + ' groups representing ' + c.represented + ' findings, ' + c.sampled_steps + ' sampled steps',
+        c.selected + ' 组，覆盖 ' + c.represented + ' 条，抽样 ' + c.sampled_steps + ' 步');
+      note.append(local + ' · ' + heading + ' ' + selected);
+      if (c.omitted) note.append(say(' · Excluded ', ' · 未纳入 ') + c.omitted + ' · ' +
+        (c.reason?.[lang] || say('Selection or request budget', '所选范围或请求容量限制')));
+      note.append(say('. Unresolved failures and missing checks take priority over repeated work.',
+        '。优先核对未解决的故障和缺失的验证，再看重复工作。'));
+    }
+    if (answer) {
+      note.append(say(' Suggestions returned ', ' 模型建议 ') + answer.advice.length);
+      if (answer.rejected) note.append(say(' · Unverified items removed ', ' · 已过滤无法核实的建议 ') + answer.rejected);
+      if (!answer.advice.length || answer.rejected) note.append(say('. Refer to local evidence and retest steps.',
+        '。请以本机证据与复测步骤为准。'));
+    }
+    return note;
   }
 
   function modelNotes(answer, report) {
@@ -168,12 +198,14 @@ const Diagnosis = (() => {
     response.append(el('h3', '', say('Model suggestions · Verify before applying',
       '模型建议 · 请核对后再采用')), el('small', '', answer.model + (answer.included_rules
       ? say(' · Includes rule excerpts', ' · 已附带规则原文') : '')));
+    response.append(coverageNote(answer.coverage, answer));
     for (const item of answer.advice) {
       const block = el('article', 'model-note');
       const evidence = report.findings.find(f => f.id === item.id);
+      const local = report.insights?.cards.find(f => f.id === item.id);
       const ref = item.rule;
       const title = ref ? Review.shortPath(ref.file, 44) + ':' + ref.line :
-        evidence ? evidence.text[lang].title : say('Overview', '整体概览');
+        local ? local.title[lang] : evidence ? evidence.text[lang].title : say('Overview', '整体概览');
       const jump = button('evidence-ref', () => {
         if (ref) {
           state.showPreview = true;
@@ -183,6 +215,7 @@ const Diagnosis = (() => {
           sample?.scrollIntoView({block: 'center'});
           return;
         }
+        if (!evidence && local) return Insights.openProof(local.indices, local.title[lang]);
         state.filter = 'all';
         if (evidence) state.open.add(evidence.id);
         renderList(report);
@@ -191,8 +224,12 @@ const Diagnosis = (() => {
         target.scrollIntoView({block: 'center'});
       }, icon('external'), item.id + ' · ' + title);
       block.append(jump);
-      for (const [name, value] of [[say('Reason', '判断'), item.reason], [say('Change', '建议'), item.change],
-        [say('Verify', '复验'), item.verify]]) {
+      for (const [name, value] of [[say('Evidence','证据'), item.metric_value == null ? '' :
+        [item.metric_id, count(item.metric_value), item.unit].join(' ')],
+        [say('Reason', '判断'), item.reason], [say('Impact','影响'), item.impact], [say('When','适用前提'),item.condition],
+        [say('Change', '建议'), item.change], [say('Keep','保留检查'),item.exception],
+        [say('Verify', '复验'), item.verify], [say('Quality','质量要求'),item.quality]]) {
+        if (!value) continue;
         const line = el('p');
         line.append(el('b', '', name), el('span', '', value));
         block.append(line);
@@ -204,6 +241,7 @@ const Diagnosis = (() => {
 
   function resetAdvice() {
     state.answers = {};
+    state.promptCoverage = null;
     state.error = state.copied = state.manual = '';
     refreshControls();
   }
@@ -269,14 +307,21 @@ const Diagnosis = (() => {
     const copyPrompt = button('quiet', () => run('prompt'), icon(state.copied === lang ? 'check' : 'copy'),
       state.copied === lang ? say('Copied', '已复制') : say('Copy redacted prompt', '复制脱敏提示词'));
     copyPrompt.id = 'ai-copy';
-    start.disabled = copyPrompt.disabled = waiting || (!report.metrics.calls && !report.metrics.rule_files);
-    if (report.findings.length > 1) {
+    const task = active();
+    start.disabled = copyPrompt.disabled = waiting || (task ?
+      !task.metrics.calls && !task.cards.length : !report.metrics.calls && !report.metrics.rule_files && !report.insights?.cards.length);
+    const selectedIds = task && new Set(task.cards);
+    const options = new Map(report.findings.map(item => [item.id,item.text[lang].title]));
+    for (const card of report.insights?.cards || []) {
+      if (!task || selectedIds.has(card.id)) options.set(card.id,card.title[lang]);
+    }
+    if (options.size) {
       const focus = el('select');
       focus.id = 'ai-focus';
       label(focus, say('Evidence to review', '选择分析范围'));
       focus.append(new Option(say('Full review', '综合分析'), ''));
-      for (const item of report.findings) {
-        focus.append(new Option(item.id + ' · ' + item.text[lang].title, item.id));
+      for (const [id,title] of options) {
+        focus.append(new Option(id + ' · ' + title, id));
       }
       focus.value = state.focus;
       focus.disabled = waiting;
@@ -302,6 +347,8 @@ const Diagnosis = (() => {
       };
       row.append(select);
     }
+    const picker = window.ModelSettings?.quickSwitch?.(summary.ai);
+    if (picker) row.append(picker);
     row.append(start, copyPrompt);
     const note = el('div', 'model-info');
     const where = (summary.ai.cloud ? say('Cloud · ', '云端 · ') : '') + (state.model || summary.ai.endpoint);
@@ -319,10 +366,9 @@ const Diagnosis = (() => {
       el('code', '', summary.ai.endpoint),
       button('link', () => ModelSettings.open(), say('Model settings', '模型设置')));
     group.append(row, details);
-    if (report.findings.length > 8 && !state.focus) group.append(el('p', 'audit-scope', say(
-      'Full review samples up to eight findings. Choose a specific ID to examine it directly.',
-      '综合分析最多选取八项发现。可通过上方列表选定其他编号单独分析。')));
-    if (summary.ai.sample_count && !summary.ai.cloud) group.append(rulePreview());
+    if (state.promptCoverage) group.append(coverageNote(state.promptCoverage));
+    else if (!answer && !state.focus && !state.turn && summary.ai.coverage) group.append(coverageNote(summary.ai.coverage, null, true));
+    if (summary.ai.sample_count && !summary.ai.cloud && !state.turn) group.append(rulePreview());
     if (state.error) {
       const alert = el('p', 'model-error', warning(state.error));
       alert.setAttribute('role', 'alert');
@@ -373,7 +419,7 @@ const Diagnosis = (() => {
     }
     const refs = el('div', 'audit-refs');
     for (const rule of item.rules) {
-      const link = button('evidence-ref', () => showRule(rule), icon('rules'),
+      const link = button('evidence-ref', () => locate(()=>showRule(rule)), icon('rules'),
         Review.shortPath(rule.file, 44) + ':' + rule.line);
       link.title = rule.file + ':' + rule.line;
       refs.append(link);
@@ -381,7 +427,7 @@ const Diagnosis = (() => {
     for (const i of item.indices) {
       const step = steps.get(i);
       if (!step) continue;
-      const ref = button('evidence-ref', () => jumpTo(step),
+      const ref = button('evidence-ref', () => locate(()=>jumpTo(step)),
         icon(step.failed || step.result?.failed ? 'fail' : iconFor(step)), '#' + (i + 1) + ' ' + t(step.event.kind));
       ref.dataset.record = i + 1;
       if (step.instant != null) ref.append(timestamp(step));
@@ -446,7 +492,11 @@ const Diagnosis = (() => {
   }
 
   function render() {
-    const container = $('#diagnosis'), report = summary.context;
+    if (restoring) {
+      Insights.updateScope();
+      return;
+    }
+    const container = $('#diagnosis'), report = visible(summary.context);
     container.tabIndex = -1;
     if (!report || !summary.ai) {
       container.replaceChildren(el('p', 'empty', say('Restart Agent Lens to enable context review.',
@@ -455,9 +505,12 @@ const Diagnosis = (() => {
     }
     const list = el('div');
     list.id = 'audit-list';
-    container.replaceChildren(overview(report), controls(report), projectReview(), list);
+    state.series?.abort();
+    state.series = new AbortController();
+    container.replaceChildren(Insights.overview(report, state, selectTurn), controls(report),
+      projectReview(state.series.signal), list);
     renderList(report);
   }
 
-  return {reset, render, configure, modelAction, warning};
+  return {reset, render, configure, modelAction, warning, cancel, captureCursor, coverageNote, locate};
 })();

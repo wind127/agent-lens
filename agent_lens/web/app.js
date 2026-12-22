@@ -152,8 +152,8 @@ function translate() {
 function applyModelSettings(data) {
   window.ModelSettings.updateBadge(data);
   if (!summary.ai) return;
-  const {provider, base_url: endpoint, model, cloud, revision} = data;
-  summary.ai = {...summary.ai, provider, endpoint, model, cloud, revision};
+  const {provider, base_url: endpoint, model, cloud, revision, profile_id, profiles} = data;
+  summary.ai = {...summary.ai, provider, endpoint, model, cloud, revision, profile_id, profiles};
   Diagnosis.configure();
 }
 
@@ -570,6 +570,7 @@ function pause() {
 }
 
 function changeCursor(next, position = null) {
+  Diagnosis.cancel();
   seekPosition = position;
   cursor = Math.max(0, Math.min(total(), next));
   if (isFull()) playing = false;
@@ -647,6 +648,7 @@ function fullTraceView() {
 }
 
 function setView(key) {
+  if (key === 'diagnosis') Diagnosis.captureCursor(cursor);
   view = key;
   page = 0;
   expanded = null;
@@ -1018,6 +1020,7 @@ function agentsView() {
 }
 
 function renderView(follow = false) {
+  $('#return-review')?.remove();
   $('#pagination').hidden = true;
   highlightStep(expanded);
   for (const tab of $$('[data-view]')) {
@@ -1080,6 +1083,7 @@ async function load(file, key, refresh = false, bind = false) {
   request?.abort();
   const controller = request = new AbortController();
   const signal = controller.signal;
+  Diagnosis.cancel();
   pause();
   hideTip();
   $('#loading').hidden = false;
@@ -1145,6 +1149,7 @@ $('#zone-toggle').onclick = () => {
   localStorage.setItem('agent-lens-zone', utc ? 'utc' : 'local');
   chart();
   $$('time[data-instant]').forEach(renderStamp);
+  if (view === 'diagnosis') Insights.updateScope();
 };
 $('#collapse-all').onclick = collapseAll;
 $('#token-stat').onclick = () => dialog('tokenDetails');
@@ -1178,6 +1183,7 @@ $('#theme').onclick = () => {
   theme();
 };
 $('#lang-toggle').onclick = () => {
+  Diagnosis.cancel();
   lang = lang === 'zh' ? 'en' : 'zh';
   localStorage.setItem('agent-lens-lang', lang);
   translate();

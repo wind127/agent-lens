@@ -35,7 +35,19 @@
 #settings-fields #settings-base-url:read-only { background: var(--quiet); color: var(--soft); }
 #settings-fields #settings-api-key:disabled { background: var(--quiet); }
 #settings-fields .settings-label, .settings-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
-.settings-row > div { flex: 1; }
+.settings-row > div { flex: 1; min-width: 0; }
+#settings-fields > div { min-width: 0; }
+#settings-fields .profile-row { align-items: end; }
+#settings-delete { font-size: 13px; color: var(--danger); padding: 0; }
+.ai-profile-select {
+  min-width: 0; max-width: min(100%, 270px); height: 36px; padding: 0 8px;
+  background: var(--paper); color: var(--ink); font: inherit; text-overflow: ellipsis;
+  border: 1px solid var(--edge); border-radius: 9px; cursor: pointer;
+}
+.ai-profile-select:disabled { opacity: .6; cursor: wait; }
+@media (max-width: 450px) {
+  #settings-fields .profile-row { flex-direction: column; align-items: stretch; }
+}
 #settings-region-field { flex: none; width: 38%; }
 #settings-remove, #settings-discover { font-size: 13px; gap: 6px; padding: 0; }
 #settings-remove input { width: 14px; height: 14px; }

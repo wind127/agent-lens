@@ -4,7 +4,22 @@ const { execFileSync } = require('node:child_process');
 const { readFileSync } = require('node:fs');
 const Review = require('../agent_lens/web/review.js');
 
-for (const file of ['diagnosis.js', 'evidence.js']) {
+test('use the ledger across all adapters for matching, replicas and last access', () => {
+  const row = {kind:'file_read', session_id:'s', parent_id:'reused', source:'codex',
+    metadata:{read_paths:['fragment']}};
+  const rows = [row, row, {...row,kind:'tool_result'}, {...row,kind:'tool_result'}, row];
+  const recorded = {index:0, end:2, mode:'read', path:'src/verified.py', counted:true};
+  const calls = [{index:0,end:2},{index:1,end:3}];
+  const r = Review.build(rows,{calls, replicas:{4:0}, accesses:[recorded], failure_indices:[2]});
+  assert.deepEqual(r.steps.map(s=>s.result.index), [2,3]);
+  assert.deepEqual(r.steps.map(s=>s.files.reads), [['src/verified.py'], []]);
+  assert.equal(Review.select(r, 5, 'failed')[0].index, 0);
+  const map = new Map([[0,[recorded]]]);
+  assert.equal(Review.fileStats(rows, 2, map).length, 0);
+  assert.deepEqual(Review.fileStats(rows, 5, map).map(f=>[f.path,f.lastIndex]), [['src/verified.py',2]]);
+});
+
+for (const file of ['diagnosis.js', 'evidence.js', 'insights.js', 'retest.js']) {
   test(`${file} parses and loads before the dashboard initializes`, () => {
     execFileSync(process.execPath, ['--check', require.resolve(`../agent_lens/web/${file}`)]);
     const html = readFileSync(require.resolve('../agent_lens/web/index.html'), 'utf8');

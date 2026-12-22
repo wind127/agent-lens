@@ -4,6 +4,8 @@
 
 **What did your coding agent read, change and run?** Replay a session on your machine. Follow a failed command to the fix and the passing retest. Get a second opinion from a local model or preview exactly what a cloud model will receive.
 
+**In the development checkout** you can [verify an improvement](#verify-an-improvement) without an API key and [save multiple model profiles](#model-settings). These features are newer than the v0.9.0 wheel.
+
 [![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
 <p align="center"><img src="docs/dashboard.png" alt="Agent Lens shows the auth test failing at 16:00:04, a second read of src/auth.py, a patch and a passing test at 16:00:08 (UTC+08:00)" width="100%"></p>
@@ -86,6 +88,8 @@ Terminal replay follows observed operation times, keeps record order when timest
 
 ### Model settings
 
+**Switch models without retyping keys.** Choose **+ New profile** for each account, even when two accounts use the same URL. Give it a recognizable name. Saving activates it. Use the profile selector in **AI review** or project analysis to switch back. Switching invalidates previous approval. Preview the new destination before sending.
+
 Open **Model settings** in the upper right. The session header shows the model that produced the log. You can choose a different model to review it.
 
 1. **Choose a provider.** Use a local server such as Ollama or LM Studio, a preset for DeepSeek, OpenAI or Qwen, or a custom OpenAI-compatible API. Check the base URL before entering a key. For Qwen, match your key to its region or workspace.
@@ -109,10 +113,22 @@ The screenshots use a synthetic session. `example-chat` is a placeholder. Use a 
 
 - **Local** uses HTTP on a loopback address with an explicit port. Try `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:1234/v1` for LM Studio.
 - **Custom** accepts local HTTP or remote HTTPS. Enter the API base, such as `https://gateway.example/v1`. Agent Lens appends `/models` or `/chat/completions`.
-- The dashboard saves **one active profile** per user in `~/.config/agent-lens/model.json`. For the same provider and URL, leave the key blank to reuse it. Select **Remove saved key** and save to clear it. Saving another provider or URL replaces the previous profile without transferring the key.
+- Store up to **48 profiles** in `~/.config/agent-lens/model.json`. Older single-profile files remain readable. An explicit save writes the new format. Leave the key blank to reuse it for the selected profile at the same provider and URL. Changing either creates a separate profile with no inherited key. To clear a key, select **Remove saved key** and save. Removing a profile requires confirmation.
 - Windows protects the stored key with DPAPI. On POSIX systems the file contains the key in plaintext and is restricted to the owner. See [security notes](SECURITY.md). The CLI review commands remain local.
 
 </details>
+
+### Verify an improvement
+
+```bash
+python -m agent_lens serve --no-open --port 0 --file examples/retest-before.jsonl
+```
+
+1. Open the printed URL and choose **AI review**. The example reads lines 1–40 of `src/config.py` three times. **See evidence** links the original and the two identical returns. The two later reads account for **2,400 bytes**. Their token usage and charge are unknown.
+2. Preview **Copy suggestion**. Reuse the excerpt while it is current. Keep checks after edits, truncation or context loss. Use **Set baseline** to retain one comparison in this browser at this host and port. You can also compare immediately.
+3. Choose **Select retest session** and open `examples/retest-after.jsonl`. This pair has two fewer reads and the same two passing test targets. Choose `retest-missing.jsonl` instead and one required test is missing. Improvement is unconfirmed. Open `retest-unknown.jsonl` as the main session to inspect incomplete evidence.
+
+The baseline stores fingerprints, scope, step references and metrics locally. Use **Clear baseline** to remove it. A second analysis of the same log checks recognition only. See [how evidence and paired tests work](docs/verification.md#english).
 
 ### Review a session
 
@@ -127,7 +143,7 @@ python -m agent_lens serve --file examples/context-review.jsonl --project exampl
 Checks run locally over the full session and its explicitly bound project, regardless of replay position. They flag repeated output, unchanged retries, missing test evidence, broad reading rules, duplicates, conflicting test instructions and large stacks of nested instructions. A missing log entry does not prove that a check was skipped. Findings do not change the replay score.
 
 - **Without a model**, inspect the linked evidence or choose **Copy redacted prompt**. You decide where to paste it.
-- **With a local model**, click **Run AI review**. If you have not selected a model, use **Find local models** first. In **Full review**, the model first selects a priority when there are multiple candidates. A second request asks for an action and a way to verify it. Choose a single finding such as `E3` to skip the selection step. Check the source before adopting a suggestion.
+- **With a local model**, select a saved profile or click **Find local models**, then **Run AI review**. A single request can return up to three priorities or none. Focusing on one item allows at most one suggestion. The app checks references and fills values from the current snapshot. Local results stay available if validation fails.
 - **To review rule wording with a local model**, select **Preview AGENTS.md excerpts**. Inspect the text and explicitly opt in before running the model. At most 16 lines and 1,800 characters are included.
 
 <details>
@@ -144,7 +160,7 @@ python -m agent_lens diagnose examples/context-review.jsonl --project examples/c
 
 Replace `YOUR_MODEL_ID` with the local server's model ID. Add `--lang zh` for Simplified Chinese. The CLI contacts a model only with `--ai-model`. To include original rule excerpts add `--ai-include-rules` to that command. Use `--focus E3` to review just the matching evidence. The dashboard also accepts `AGENT_LENS_AI_MODEL`. Both commands support `AGENT_LENS_AI_BASE_URL` and the optional server-side `AGENT_LENS_AI_KEY`.
 
-By default only counters, up to eight signals and a sample of actions with anonymous request and file IDs reach the model. Raw log paths, prompts, commands, outputs and original rules are excluded. The copyable prompt always uses this mode. A local server can still forward data, so check its settings first. A failed model call leaves the local findings available.
+Local selection groups related findings and sends counters, up to 12 groups and at most 48 sampled actions with anonymous IDs. The review shows coverage and omissions. Raw log paths, prompts, commands, outputs and original rules are excluded. The copyable prompt always uses this mode. A local server can still forward data, so check its settings first. A failed model call leaves the local findings available.
 
 </details>
 
@@ -234,7 +250,7 @@ The 16 deterministic cases cover both walkthroughs, useful rereads, failed retri
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>
 
-- **Review score.** Subtract 60 times the failed group fraction and 40 times the failed retry fraction from 100, then round. Later failures in an identical sequence enter only the retry term. Tool volume, rereads and API errors have no penalty. When there are no known outcomes, the dashboard shows a dash. Reanalyze older logs with v0.9.0 before comparing scores.
+- **Review score.** Subtract 60 times the failed group fraction and 40 times the failed retry fraction from 100, then round. Later failures in an identical sequence enter only the retry term. Tool volume, rereads and API errors have no penalty. When there are no known outcomes, the dashboard shows a dash. Reanalyze older logs with the same analyzer version before comparing scores.
 - **Failure signals.** Status, exit codes and output patterns help locate problems. A passing rerun may be essential. Check the actual result before judging task success. Elapsed time includes idle periods.
 - **Rereads.** Each further read of a normalized path in a session counts. One step can reread several files. Agent Lens recognizes file tools and commands such as `Get-Content`, `cat` and `sed`. It skips explicit failures and paths mentioned only in passing. A continuation, an overlapping range and a check after an edit have different labels. Identical output alone cannot establish waste. Dynamic paths, wildcards and reads inside scripts may be missed.
 - **Codex tokens.** Agent Lens counts increases in `token_usage_record` thread totals, including context compaction. It falls back to usage deduplicated by response ID. Older `token_count` logs use changes in cumulative totals or individual increments.

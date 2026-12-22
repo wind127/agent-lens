@@ -21,13 +21,12 @@ from agent_lens.server import Handler
 
 
 def reply(ref='E1', **overrides):
-    advice = {'id': ref, 'reason': 'Same result twice', 'change': 'Narrow the range',
-              'verify': 'Compare reads after retesting', **overrides}
-    return {'choices': [{'message': {'content': json.dumps({'advice': [advice]})}}]}
-
-
-def choose(ref):
-    return {'choices': [{'message': {'content': json.dumps({'id': ref})}}]}
+    def respond(body):
+        meta = json.loads(body['messages'][-1]['content'].split('\n')[1])
+        item = next((x for x in meta['options'] if x['id'] == ref), {'id': ref})
+        result = dict(snapshot=meta['snapshot'], status='priorities', advice=[{**item, **overrides}])
+        return {'choices': [{'message': {'content': json.dumps(result)}}]}
+    return respond
 
 
 class Chat(BaseHTTPRequestHandler):
@@ -38,6 +37,8 @@ class Chat(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers['Content-Length']))) if self.command == 'POST' else None
         self.server.calls.append((self.path, data, self.headers.get('Authorization')))
         status, answer = self.server.responses.pop(0)
+        if callable(answer):
+            answer = answer(data)
         self.send_response(status)
         self.end_headers()
         self.wfile.write(json.dumps(answer).encode())
@@ -99,19 +100,19 @@ class ModelReview(unittest.TestCase):
         with self.assertRaisesRegex(AdvisorError, 'unknown_model'):
             reviews.handle('review', dict(data, model='other'))
         self.chat.responses.extend([(200, {'data': [{'id': 'qwen:local'}, {'id': '<script>'}, {}]}),
-                                    (200, choose('E1')), (200, reply())])
+                                    (200, reply())])
         self.assertEqual(reviews.handle('models', data), {'models': ['qwen:local']})
         result = reviews.handle('review', dict(data, model='qwen:local'))
         self.assertEqual(result['included_rules'], 0)
         self.assertEqual(result['advice'][0]['id'], 'E1')
         paths, bodies, auth = zip(*self.chat.calls)
-        self.assertEqual(paths, ('/v1/models', '/v1/chat/completions', '/v1/chat/completions'))
-        self.assertEqual(auth, ('Bearer fake-auth-private',) * 3)
+        self.assertEqual(paths, ('/v1/models', '/v1/chat/completions'))
+        self.assertEqual(auth, ('Bearer fake-auth-private',) * 2)
         self.assert_private(bodies)
         self.assertIn('简体中文', bodies[1]['messages'][-1]['content'])
         self.assertEqual(bodies[1]['response_format']['type'], 'json_schema')
         self.assertIn('E2', bodies[1]['messages'][-1]['content'])
-        self.assertNotIn('E2', bodies[2]['messages'][-1]['content'])
+        self.assertEqual(result['coverage']['selected'], 2)
 
     def test_preview_opt_in_is_bound_to_exact_snapshot_and_never_changes_copy(self):
         reviews = Reviews(LocalModel(self.endpoint, 'local'), capacity=2)
@@ -128,8 +129,7 @@ class ModelReview(unittest.TestCase):
             with self.assertRaisesRegex(AdvisorError, 'invalid_request'):
                 reviews.handle(op, request)
         self.assertEqual(self.chat.calls, [])
-        self.chat.responses.extend([(200, choose('R1:2')), (200, reply('R1:2')),
-                                    (200, choose('E1')), (200, reply('E1'))])
+        self.chat.responses.extend([(200, reply('R1:2')), (200, reply('E1'))])
         result = reviews.handle('review', dict(first, rules_key=key))
         self.assertEqual(result['included_rules'], 2)
         self.assertEqual(result['advice'][0]['rule'], {'file': 'AGENTS.md', 'line': 2})
@@ -147,7 +147,7 @@ class ModelReview(unittest.TestCase):
 
     def test_untrusted_or_ambiguous_model_replies_are_not_displayed(self):
         client = LocalModel(self.endpoint, 'local')
-        self.chat.responses.append((200, choose('E999')))
+        self.chat.responses.append((200, reply('E999')))
         with self.assertRaisesRegex(AdvisorError, 'invalid_response'):
             client.review(self.packet)
         self.assertEqual(len(self.chat.calls), 1)
@@ -160,8 +160,11 @@ class ModelReview(unittest.TestCase):
             with self.assertRaisesRegex(AdvisorError, 'invalid_response'):
                 client.review(self.packet)
         self.chat.responses.extend([(422, {'error': 'unsupported schema'}), (200, reply())])
+        with self.assertRaisesRegex(AdvisorError, 'unsupported_format'):
+            client.review(self.packet)
+        self.assertEqual(len(self.chat.responses), 1, 'No unapproved repair request')
         self.assertEqual(client.review(self.packet)['advice'][0]['id'], 'E1')
-        self.assertEqual(self.chat.calls[-1][1]['response_format'], {'type': 'json_object'})
+        self.assertEqual(self.chat.calls[-1][1]['response_format']['type'], 'json_schema')
         self.chat.responses.append((302, {'error': 'PRIVATE'}))
         with self.assertRaisesRegex(AdvisorError, '^model_error$'):
             client.review(self.packet)

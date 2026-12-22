@@ -131,7 +131,7 @@ const Review = (() => {
     const files = new Map();
     for (let index = 0; index < cursor && index < rows.length; index++) {
       const paths = access(rows[index]);
-      if (accesses && rows[index].source === 'antigravity') {
+      if (accesses) {
         const hits = accesses.get(index) || [];
         for (const a of hits) {
           if (!a.counted || a.end >= cursor) continue;
@@ -208,6 +208,21 @@ const Review = (() => {
   function build(rows, summary) {
     const failed = Array.isArray(summary.failure_indices) ? new Set(summary.failure_indices) : null;
     const pending = new Map(), reads = new Map(), messages = new Map();
+    // A provider may reuse a parent ID in another branch. Prefer the backend's
+    // correlated operation over a second, less precise match in the browser.
+    const ledger = Array.isArray(summary.calls) && Array.isArray(summary.accesses);
+    const matches = new Map(), files = new Map();
+    if (ledger) {
+      for (const c of summary.calls) {
+        if (c.end !== c.index) matches.set(c.end, c.index);
+        if (c.launch != null && c.launch !== c.index) matches.set(c.launch, c.index);
+      }
+      for (const a of summary.accesses) {
+        if (!a.counted) continue;
+        if (!files.has(a.index)) files.set(a.index, {reads:[], writes:[]});
+        files.get(a.index)[a.mode+'s'].push(a.path);
+      }
+    }
     const steps = [], system = [], checkpoints = [];
     let start = null;
     rows.forEach((e, index) => {
@@ -217,14 +232,18 @@ const Review = (() => {
       const step = {
         index, event: e, instant, failed: problem, lane: lanes[e.kind] || 'system',
         text: description(e), offset: e.offset_ms || 0, repeat: false,
-        files: access(e), repeatedPaths: [],
+        files: ledger ? files.get(index) || {reads:[], writes:[]} : access(e), repeatedPaths: [],
       };
       if (e.metadata?.record_role === 'task_complete') {
         step.lane = 'messages';
         step.text = preview(e.output);
       }
-      const key = e.parent_id && JSON.stringify([e.session_id, e.parent_id]);
-      if (key && e.kind === 'tool_result' && pending.has(key)) {
+      if (ledger && Object.hasOwn(summary.replicas || {}, index)) {
+        system.push({...step,system:true,duplicate:true,lane:'system',text:e.name});
+        return;
+      }
+      const key = ledger ? matches.get(index) ?? index : e.parent_id && JSON.stringify([e.session_id, e.parent_id]);
+      if ((ledger ? matches.has(index) : key && e.kind === 'tool_result') && pending.has(key)) {
         const call = pending.get(key);
         call.result = step;
         if (e.metadata?.launch) call.launch = step;
@@ -232,7 +251,7 @@ const Review = (() => {
         checkpoints.push(index);
         return;
       }
-      if (key && actions.has(e.kind)) pending.set(key, step);
+      if ((ledger || key) && actions.has(e.kind)) pending.set(key, step);
       // Codex can publish the same turn as both an event and a response item.
       // Keep both records, but move the duplicate into the system filter.
       let auxiliary = isSystem(e);

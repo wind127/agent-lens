@@ -4,6 +4,8 @@
 
 ## English
 
+See [attribution and retest criteria](verification.md#english) for worked examples and the development schema.
+
 **Units.** One input record can produce multiple events. The timeline merges a matched result and any background completion into the invocation. System metadata stays in a separate filter. A notification updates a task, and a real subagent remains a distinct operation. Compare `raw_records`, `events`, `tool_calls`, `tool_results` and `notifications` separately. The interface counts visible steps after pairing and system filtering. `raw_index` is zero-based. `step_index` is the provider's original ordinal. Evidence links use replay indices internally.
 
 **Matching.** Explicit IDs are scoped to the session. For ID-less CLI frames the adapter uses the planner batch, type, ordered timestamps, serialized steps and compatible result headers. A missing or conflicting result can stay unmatched. A numbered batch still relies on the provider preserving order among indistinguishable operands. Only explicit errors or a command envelope can establish a command failure. DONE alone is inconclusive. The command rate is successes divided by successes plus errors. Cancellation and unknown outcomes are shown separately. An API error remains a failure signal even if a later retry succeeds.
@@ -21,6 +23,8 @@ A successful intervening write takes precedence over range changes. Byte continu
 **Scope and privacy.** Only an explicitly selected `--project` supplies current rule files. There is no reconstruction of historical instructions. Use a separate rules checkout with `--after-project` when available. Project comparisons accept one session per file, at least two baseline sessions and optional ordered pairs. Select only one export per session. The browser accepts up to 32 files per group within a 64 MiB request. Distinct sessions must share a problem before it appears as recurrent. Signals cover exact failed retries and repeated matching reads in the selected tree. Repeated reads depend on the bounded per-session findings list. Inspect `omitted` when findings are truncated. The model receives counts and numbered signals. HTML reports contain local trace details. Sanitize logs before sharing.
 
 ## 简体中文
+
+开发版的计算示例和字段定义见[开销归因与复测标准](verification.md#简体中文)。
 
 **计量单位。** 一条原始记录可展开为多个事件。时间线把已配对结果和后台完成通知归回原操作，系统元数据单独筛选。真实子 Agent 保留独立操作。原始记录、展开事件、工具调用、工具返回、后台通知和界面可见步骤分别计量。`raw_index` 从 0 开始，`step_index` 保留提供方的步骤编号。界面用回放索引定位。
 

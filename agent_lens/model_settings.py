@@ -1,4 +1,4 @@
-"""Server-side dashboard profile. A saved endpoint never inherits another endpoint's key."""
+"""Server-side dashboard profiles. A saved endpoint never inherits another endpoint's key."""
 from __future__ import annotations
 
 import base64
@@ -24,7 +24,7 @@ PRESETS = {
 _QWEN = re.compile(
     r'https://(?:dashscope(?:-intl|-us)?|[a-z0-9-]+\.(?:cn-beijing|cn-hongkong|us-east-1|'
     r'ap-southeast-1|ap-northeast-1|eu-central-1)\.maas)\.aliyuncs\.com/compatible-mode/v1')
-_FIELDS = {'provider', 'base_url', 'model', 'api_key', 'clear_key', 'revision'}
+_FIELDS = {'provider', 'base_url', 'model', 'api_key', 'clear_key', 'revision', 'name', 'profile_id'}
 
 
 def _endpoint(provider, address):
@@ -195,29 +195,52 @@ def _probe(client):
 
 
 class Settings:
-    """One active profile, versioned across tabs. Discovery and tests are transient."""
+    """One active selection, multiple named profiles, versioned across tabs. Discovery and tests are transient."""
 
     def __init__(self, initial: LocalModel, *, path=None, load_saved=True):
         self.path = Path(path) if path is not None else Path.home() / '.config' / 'agent-lens' / 'model.json'
         self._lock = threading.RLock()
         self._revision = secrets.token_urlsafe(18)
-        self.client, self._inherited = initial, bool(initial._key)
-        if not load_saved:
-            return  # An explicit local startup override must win over saved cloud settings.
+        self._initial = initial
+        self.client = initial
+        self._active, self._profiles = '', {}
         try:
-            self.client, self._inherited = self._load(initial)
+            active, profiles = self._load()
         except (OSError, ValueError, TypeError, KeyError, RecursionError, AdvisorError):
-            # Keep the dashboard usable if a profile cannot be read on this machine.
-            # Don't overwrite it until the next explicit save.
-            pass
+            # Keep startup usable without silently overwriting unreadable credentials.
+            self._unreadable = self.path.is_symlink() or self.path.exists()
+        else:
+            self._unreadable = False
+            self._profiles = profiles
+            if load_saved and active:
+                self._active, self.client = active, profiles[active][0]
 
-    def _load(self, initial):
+    def _load(self):
         if self.path.is_symlink() or self.path.parent.is_symlink():
             raise ValueError
         info = self.path.stat()
-        if info.st_size > 32768 or (os.name != 'nt' and (info.st_uid != os.getuid() or info.st_mode & 0o077)):
+        if info.st_size > 1024 * 1024 or (os.name != 'nt' and (info.st_uid != os.getuid() or info.st_mode & 0o077)):
             raise ValueError
         record = json.loads(self.path.read_text(encoding='utf-8'))
+        if not isinstance(record, dict):
+            raise ValueError
+        # The active record stays compatible with v0.9. No replacement until an explicit save.
+        if 'version' not in record:
+            record['id'] = secrets.token_urlsafe(12)
+        elif record['version'] != 2:
+            raise ValueError
+        if not record.get('id') and record.get('others') == []:
+            return '', {}
+        records = [record] + record.get('others', [])
+        profiles = {}
+        for row in records:
+            if not isinstance(row, dict) or not re.fullmatch(r'[\w-]{16}', row['id']) or row['id'] in profiles:
+                raise ValueError
+            profiles[row['id']] = self._decode(row)
+        return record['id'], profiles
+
+    def _decode(self, record):
+        initial = self._initial
         provider, base, model = record['provider'], record['base_url'], record['model']
         endpoint = _endpoint(provider, base)
         if not model and endpoint.startswith('https://'):
@@ -236,58 +259,102 @@ class Settings:
             key = record['key']
         if not isinstance(key, str):
             raise ValueError
-        return _client(provider, endpoint, model, key), inherited
+        client = _client(provider, endpoint, model, key)
+        return client, inherited, self._name(record.get('name', ''), key)
 
-    def _save(self, client, inherited):
-        record = dict(provider=client.provider, base_url=client.endpoint, model=client.model)
+    @staticmethod
+    def _name(name, key):
+        if (not isinstance(name, str) or len(name) > 50 or (name and not name.isprintable())
+                or (key and (key == name or len(key) >= 8 and key in name))):
+            raise AdvisorError('invalid_profile')
+        return name.strip()
+
+    @staticmethod
+    def _encode(identifier, profile):
+        client, inherited, name = profile
+        record = dict(id=identifier, name=name, provider=client.provider, base_url=client.endpoint, model=client.model)
+        if inherited:
+            record['inherit_key'] = True
+        elif os.name == 'nt':
+            if client._key:
+                binding = (client.provider + '\n' + client.endpoint).encode()
+                record['protected_key'] = base64.b64encode(_dpapi(client._key.encode(), binding)).decode()
+        else:
+            record['key'] = client._key
+        return record
+
+    def _save(self, active, profiles):
+        if self._unreadable:
+            raise AdvisorError('save_failed')
+        if len(profiles) > 48:
+            raise AdvisorError('profile_limit')
         try:
-            if inherited:
-                record['inherit_key'] = True
-            elif os.name == 'nt':
-                if client._key:
-                    binding = (client.provider + '\n' + client.endpoint).encode()
-                    record['protected_key'] = base64.b64encode(_dpapi(client._key.encode(), binding)).decode()
-            else:
-                record['key'] = client._key
+            record = self._encode(active, profiles[active]) if active else {}
+            record['version'] = 2
+            record['others'] = [self._encode(k, v) for k, v in profiles.items() if k != active]
             _store(self.path, record)
         except (ValueError, OSError):
             raise AdvisorError('save_failed') from None
-        self.client, self._inherited = client, inherited
+        self._active, self._profiles = active, profiles
+        self.client = profiles[active][0] if active else self._initial
         self._revision = secrets.token_urlsafe(18)
         return self.public()
 
+    @staticmethod
+    def _summary(client):
+        return dict(provider=client.provider, base_url=client.endpoint, model=client.model,
+                    has_key=bool(client._key), cloud=client.cloud)
+
     def public(self):
         with self._lock:
-            client = self.client
-            return dict(provider=client.provider, base_url=client.endpoint, model=client.model,
-                        has_key=bool(client._key), cloud=client.cloud, revision=self._revision,
-                        presets=PRESETS.copy())
+            profiles = [dict(id=k, name=name, **self._summary(client))
+                        for k, (client, _, name) in self._profiles.items()]
+            return dict(**self._summary(self.client), revision=self._revision, presets=PRESETS.copy(),
+                        profile_id=self._active, profiles=profiles)
 
     def handle(self, op, data):
         if op == 'settings' and data == {}:
             return self.public()
-        if (op not in ('discover', 'test', 'save') or not isinstance(data, dict)
+        if (op not in ('activate', 'remove', 'discover', 'test', 'save') or not isinstance(data, dict)
                 or data.keys() - _FIELDS or type(data.get('clear_key', False)) is not bool
                 or any(not isinstance(v, str) for k, v in data.items() if k != 'clear_key')):
             raise AdvisorError('invalid_request')
-        provider, model = data.get('provider', ''), data.get('model', '').strip()
-        endpoint = _endpoint(provider, data.get('base_url', ''))
-        key, clear = data.get('api_key', ''), data.get('clear_key', False)
-        if clear and key:
-            raise AdvisorError('invalid_key')
-        if not model and (op == 'test' or (op == 'save' and endpoint.startswith('https://'))):
-            raise AdvisorError('invalid_model')
         with self._lock:
             if self._revision != data.get('revision'):
                 raise AdvisorError('settings_changed')
+            pid = data.get('profile_id', self._active)
+            if pid and pid not in self._profiles:
+                raise AdvisorError('invalid_profile')
+            if op in ('activate', 'remove'):
+                if not pid or set(data) != {'profile_id', 'revision'}:
+                    raise AdvisorError('invalid_request')
+                if op == 'activate':
+                    return self._save(pid, self._profiles)
+                profiles = self._profiles.copy()
+                del profiles[pid]
+                active = self._active if self._active in profiles else next(iter(profiles), '')
+                return self._save(active, profiles)
+
+            provider, model = data.get('provider', ''), data.get('model', '').strip()
+            endpoint = _endpoint(provider, data.get('base_url', ''))
+            key, clear = data.get('api_key', ''), data.get('clear_key', False)
+            if clear and key:
+                raise AdvisorError('invalid_key')
+            if not model and (op == 'test' or (op == 'save' and endpoint.startswith('https://'))):
+                raise AdvisorError('invalid_model')
+            current, inherit, name = self._profiles.get(pid, (self._initial, bool(self._initial._key), ''))
             inherited = False
-            if (not key and not clear and provider == self.client.provider and endpoint == self.client.endpoint):
-                key, inherited = self.client._key, self._inherited
+            if provider != current.provider or endpoint != current.endpoint:
+                pid, name = '', ''  # A new destination always creates a separate profile.
+            elif not key and not clear and (pid or 'profile_id' not in data):
+                key, inherited = current._key, inherit
             if not key and provider not in ('local', 'custom') and not (clear and op == 'save'):
                 raise AdvisorError('key_required')
             client = _client(provider, endpoint, model, key)
             if op == 'save':
-                return self._save(client, inherited)
+                pid = pid or secrets.token_urlsafe(12)
+                name = self._name(data.get('name', name), key)
+                return self._save(pid, {**self._profiles, pid: (client, inherited, name)})
         # No lock during network operations. The request has its own immutable selection.
         if op == 'discover':
             return {'models': _discover(client)}
