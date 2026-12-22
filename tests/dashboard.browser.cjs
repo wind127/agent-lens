@@ -7,6 +7,7 @@ const {once} = require('node:events');
 const http = require('node:http');
 const path = require('node:path');
 const {chromium} = require('playwright-core');
+require('./model_settings.browser.cjs');
 
 async function openDashboard(t, timezoneId = 'Asia/Shanghai', options = {}) {
   const root = path.resolve(__dirname, '..');

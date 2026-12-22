@@ -25,6 +25,8 @@ if not WEB.exists():
     WEB = ROOT / 'web'
 
 MAX_UPLOAD = 64 * 1024 * 1024
+MODEL_SETTINGS = {'settings', 'save', 'test', 'discover'}
+MODEL_ACTIONS = MODEL_SETTINGS | {'review', 'models', 'prompt', 'preview', 'consent', 'cancel'}
 DEMO = (DATA_ROOT / 'examples' / 'demo.jsonl').resolve()
 
 
@@ -160,8 +162,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if not 0 < size <= 2048:
-                self._reject_post(413 if size > 2048 else 400)
+            limit = 16384 if operation in MODEL_SETTINGS else 2048
+            if not 0 < size <= limit:
+                self._reject_post(413 if size > limit else 400)
                 return
             data = json.loads(self.rfile.read(size))
             result = self.reviews.handle(operation, data)
@@ -171,6 +174,9 @@ class Handler(BaseHTTPRequestHandler):
         except AdvisorError as exc:
             code = str(exc)
             status = {'expired': 410, 'invalid_request': 400, 'unknown_model': 400,
+                      'consent_required': 403, 'settings_changed': 409,
+                      'invalid_endpoint': 400, 'invalid_model': 400, 'invalid_key': 400,
+                      'key_required': 400, 'rate_limit': 429, 'unauthorized': 401,
                       'no_evidence': 422, 'timeout': 504, 'busy': 429}.get(code, 502)
             self._send(status, body=json.dumps({'error': code}).encode())
 
@@ -207,8 +213,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local_request():
             self._reject_post(403)
             return
-        if url.path in ('/api/ai/review', '/api/ai/models', '/api/ai/prompt', '/api/ai/preview'):
-            self._advisor(url.path.rsplit('/', 1)[1])
+        operation = url.path.removeprefix('/api/ai/')
+        if url.path.startswith('/api/ai/') and operation in MODEL_ACTIONS:
+            self._advisor(operation)
             return
         if url.path == '/api/cohort':
             self._cohort()
@@ -289,7 +296,9 @@ def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, 
 
     Dashboard.events = load_events(trace_path, source, media_dir=media_dir, session_root=session_root)
     Dashboard.sessions = Sessions(trace_path, Dashboard.events, source, media_dir=media_dir, session_root=session_root)
-    Dashboard.reviews = Reviews(advisor or LocalModel())
+    from .model_settings import Settings
+    initial = advisor or LocalModel()
+    Dashboard.reviews = Reviews(initial, settings=Settings(initial, load_saved=advisor is None))
     # A working directory label is never used to open an instruction tree.
     # An explicit conflict requires a local binding in the rules view.
     bound = bool(project)

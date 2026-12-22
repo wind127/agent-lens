@@ -14,6 +14,12 @@ for (const file of ['diagnosis.js', 'evidence.js']) {
   });
 }
 
+test('model settings parse and load after dashboard helpers', () => {
+  execFileSync(process.execPath, ['--check', require.resolve('../agent_lens/web/settings.js')]);
+  const html = readFileSync(require.resolve('../agent_lens/web/index.html'), 'utf8');
+  assert.match(html, /<script defer src="\/app\.js"><\/script>\s*<script defer src="\/settings\.js">/);
+});
+
 function event(kind, data = {}) {
   return {kind, session_id: 'one', name: kind, offset_ms: 0, source: 'codex', ...data};
 }

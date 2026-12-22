@@ -145,6 +145,16 @@ function translate() {
   text('#lang-toggle span', lang === 'zh' ? 'English' : '简体中文');
   $('#search').placeholder = t('search');
   $('#session-search').placeholder = t('findSession');
+  window.ModelSettings?.translate();
+  window.ModelSettings?.updateBadge(summary.ai);
+}
+
+function applyModelSettings(data) {
+  window.ModelSettings.updateBadge(data);
+  if (!summary.ai) return;
+  const {provider, base_url: endpoint, model, cloud, revision} = data;
+  summary.ai = {...summary.ai, provider, endpoint, model, cloud, revision};
+  Diagnosis.configure();
 }
 
 function theme() {
@@ -1038,6 +1048,7 @@ function init(rows, data) {
   }
   $('#events').classList.toggle('precise', review.start != null && review.duration < 1000);
   summary = data;
+  window.ModelSettings?.updateBadge(data.ai);
   Diagnosis.reset();
   const info = data.trace ||= {};
   info.source ||= rows.find(row => Object.hasOwn(harness, row.source))?.source || 'generic';

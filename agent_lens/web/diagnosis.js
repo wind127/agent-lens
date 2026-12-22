@@ -69,8 +69,13 @@ const Diagnosis = (() => {
 
   function warning(code) {
     return ({
+      consent_required: say('Approval expired. Preview the request again.', '授权已过期，请重新预览并确认。'),
+      settings_changed: say('Model settings changed. Refresh or reopen Model settings.', '模型设置已更改，请刷新或重新打开模型设置。'),
+      unauthorized: say('Check your API key and provider permissions.', '请核对 API Key 和模型访问权限。'),
+      key_required: say('Add a key in Model settings.', '请先在模型设置中填写 API Key。'),
+      rate_limit: say('The provider rate limit was reached. Try again later.', '模型服务已限流，请稍后重试。'),
       expired: say('This snapshot expired. Refresh the session to try again.', '快照已过期，请刷新当前会话后重试。'),
-      unreachable: say('Start a local model server or copy the anonymous prompt.', '请先启动本地模型服务，或复制脱敏提示词。'),
+      unreachable: say('Cannot reach the model. Check the endpoint in Model settings.', '无法连接模型，请在模型设置中检查服务地址。'),
       empty: say('No local models found. Load a chat model first.', '未发现本地模型，请先在本地服务中加载对话模型。'),
       timeout: say('Model timed out. The local checks are still available.', '模型响应超时，本地检查结果已保留。'),
       invalid_response: say('The reply lacked valid evidence references or structured advice. Try a different model.',
@@ -85,6 +90,40 @@ const Diagnosis = (() => {
     $('#ai-controls')?.replaceWith(controls(summary.context));
   }
 
+  function configure() {
+    // Preserve the current finding and any selected project files across a save.
+    state.request?.abort();
+    state = {filter: state.filter, open: state.open, focus: state.focus,
+      model: summary.ai.model, models: [], answers: {}};
+    refreshControls();
+    $('#project-review')?.dispatchEvent(new Event('modelchange'));
+  }
+
+  async function modelAction(ai, operation, options, signal) {
+    const params = {ticket: ai.ticket, revision: ai.revision, lang, ...options};
+    async function post(action, body) {
+      const response = await fetch('/api/ai/' + action, {
+        method: 'POST', signal, headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      return data;
+    }
+    if (operation === 'review' && ai.cloud) {
+      const preview = await post('consent', params);
+      if (signal?.aborted) return null;
+      const approved = await ModelSettings.authorize(preview);
+      params.grant = preview.grant;
+      if (!approved || signal?.aborted) {
+        await post('cancel', params).catch(() => {});
+        return null;
+      }
+      params.authorized = true;
+    }
+    return post(operation, params);
+  }
+
   async function run(operation) {
     if (state.request) return;
     const current = state, language = lang;
@@ -93,15 +132,10 @@ const Diagnosis = (() => {
     current.operation = operation;
     refreshControls();
     try {
-      const params = {ticket: summary.ai.ticket, lang: language, model: current.model, focus: current.focus};
-      if (operation === 'review' && current.includeRules) params.rules_key = current.preview.rules_key;
-      const response = await fetch('/api/ai/' + operation, {
-        method: 'POST', signal: controller.signal, headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(params),
-      });
-      const data = await response.json();
-      if (current !== state) return;
-      if (!response.ok) throw new Error(data.error);
+      const params = {model: current.model, focus: current.focus};
+      if (operation === 'review' && !summary.ai.cloud && current.includeRules) params.rules_key = current.preview.rules_key;
+      const data = await modelAction(summary.ai, operation, params, controller.signal);
+      if (!data || current !== state) return;
       if (operation === 'preview') {
         current.preview = data;
         current.showPreview = true;
@@ -228,6 +262,7 @@ const Diagnosis = (() => {
     const answer = state.answers[lang];
     const start = button('primary', () => run(selected ? 'review' : 'models'), icon('assistant'),
       waiting && state.operation !== 'prompt' ? say('Working…', '处理中…') :
+        summary.ai.cloud ? say('Preview cloud review', '预览云端分析') :
         !selected ? say('Find local models', '连接本地模型') :
           answer ? say('Analyze again', '重新分析') : say('Run AI review', '开始 AI 分析'));
     start.id = 'ai-run';
@@ -269,24 +304,25 @@ const Diagnosis = (() => {
     }
     row.append(start, copyPrompt);
     const note = el('div', 'model-info');
-    const where = state.model || summary.ai.endpoint;
+    const where = (summary.ai.cloud ? say('Cloud · ', '云端 · ') : '') + (state.model || summary.ai.endpoint);
     note.append(icon('lock'), el('span', '', where + ' · ' +
       (state.includeRules ? say('Rule excerpts included', '将附带规则原文') :
         say('Anonymous evidence only', '仅使用脱敏证据'))));
     const details = el('details', 'model-privacy');
     const toggle = el('summary');
     toggle.append(note);
-    details.append(toggle, el('p', '', say(
-      'Local checks use the full session and startup project. By default, only counts, sampled steps and anonymous evidence go to the model. Raw prompts, commands, outputs and paths from logs stay out. Original rule lines require a separate opt-in. Use a trusted local server.',
-      '本地检查覆盖完整会话和启动时选择的项目。默认仅把统计、操作样本和匿名证据交给模型，不附带日志中的提示词、命令、返回内容和原始路径。规则原文需单独勾选。请使用可信的本地服务。')),
-      el('p', '', say('To use another local server, restart the dashboard with this option and your port.',
-        '如需更换本地模型服务，请将端口替换为实际端口，并带上这个参数重启仪表盘。')),
-      el('code', '', '--ai-base-url ' + summary.ai.endpoint));
+    details.append(toggle, el('p', '', summary.ai.cloud ? say(
+      'Preview the exact request each time. Only anonymized evidence is shared after approval. Rule excerpts stay local.',
+      '每次分析前可查看完整请求，确认后仅发送脱敏证据。规则原文留在本机。') : say(
+      'Only counters, sampled actions and anonymous evidence go to the local model by default. Rule excerpts require a separate opt-in. Use a trusted server.',
+      '默认仅把统计、操作样本和匿名证据交给本地模型。规则原文需单独勾选。请使用可信的本地服务。')),
+      el('code', '', summary.ai.endpoint),
+      button('link', () => ModelSettings.open(), say('Model settings', '模型设置')));
     group.append(row, details);
     if (report.findings.length > 8 && !state.focus) group.append(el('p', 'audit-scope', say(
       'Full review samples up to eight findings. Choose a specific ID to examine it directly.',
       '综合分析最多选取八项发现。可通过上方列表选定其他编号单独分析。')));
-    if (summary.ai.sample_count) group.append(rulePreview());
+    if (summary.ai.sample_count && !summary.ai.cloud) group.append(rulePreview());
     if (state.error) {
       const alert = el('p', 'model-error', warning(state.error));
       alert.setAttribute('role', 'alert');
@@ -423,5 +459,5 @@ const Diagnosis = (() => {
     renderList(report);
   }
 
-  return {reset, render};
+  return {reset, render, configure, modelAction, warning};
 })();

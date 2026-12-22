@@ -1,8 +1,8 @@
 # Agent Lens
 
-[English](README.md) · **简体中文** · [v0.8.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.8.0) · [一分钟启动](#一分钟启动) · [AI 分析](#ai-分析) · [统计证据](#统计证据) · [多会话分析](#项目级多会话分析)
+[English](README.md) · **简体中文** · [v0.9.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.9.0) · [一分钟启动](#一分钟启动) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
 
-**AI 编程助手读了哪些文件，改了什么，跑过哪些命令？** 在本机回放会话，从失败的命令追到助手重新打开的文件，再看它改完代码后，有没有用同一个测试验证修复。
+**AI 编程助手读了哪些文件，改了什么，跑过哪些命令？** 在本机回放会话，从一条失败命令追到修复和复测结果。你可以让本地模型帮忙复核，也可以先看清云端模型将收到什么，再决定是否发送。
 
 [![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -31,14 +31,14 @@ python -m agent_lens serve
 ```
 
 <details>
-<summary>不用 Git，直接安装 v0.8.0 的 wheel 包</summary>
+<summary>不用 Git，直接安装 v0.9.0 的 wheel 包</summary>
 
 ```bash
-python -m pip install https://github.com/wind127/agent-lens/releases/download/v0.8.0/agent_lens-0.8.0-py3-none-any.whl
+python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.9.0/agent_lens-0.9.0-py3-none-any.whl
 python -m agent_lens serve
 ```
 
-[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.8.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
+[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.9.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
 
 </details>
 
@@ -84,6 +84,38 @@ python -m agent_lens replay path/to/session.jsonl --speed 0 --json
 
 ## AI 分析
 
+### 模型设置
+
+点击右上角的 **模型设置**。会话标题下显示的是执行任务时使用的模型，分析这份日志时可以另选模型。
+
+1. **选择服务商。** 可使用 Ollama、LM Studio 等本地服务，选择 DeepSeek、OpenAI、Qwen 预设，或填写自定义 OpenAI 兼容接口。输入密钥前先核对地址。使用 Qwen 时，地域或工作空间需与密钥匹配。
+2. **选择对话模型。** 按服务要求填写 API Key，点击 **获取模型列表** 自动查询。如果服务没有提供列表，可以手填模型 ID。列表中也可能包含不支持对话的模型。
+3. **测试并保存。** 点击 **测试连接** 会发送一条固定短消息，不含会话数据，服务商可能收费。点击 **保存配置** 后，单会话和项目分析立即生效，重启后自动恢复。保存本身不会调用模型。
+
+| 模型设置 | 云端分析授权 |
+| --- | --- |
+| ![DeepSeek 配置窗口中的密钥输入框、模型选择和测试连接按钮](docs/model-settings.zh-CN.png) | ![云端分析前核对目标地址和脱敏消息，授权框默认未勾选](docs/cloud-approval.zh-CN.png) |
+
+截图使用合成会话。`example-chat` 是占位名称，实际使用时请填写服务商提供的模型 ID。
+
+### 云端分析授权
+
+1. 打开 **AI 分析**，可选定一条发现，再点击 **预览云端分析**。评测项目时，先[对比多次会话](#项目级多会话分析)，再点击重复问题下方的预览按钮。
+2. 核对目标地址和模型，阅读 **消息正文**，也可切换到 **完整 JSON** 检查全部请求参数。统计、匿名编号和操作样本仍可能反映工作习惯。请求正文不含原始提示词、命令、文件路径、工具输出或 `AGENTS.md` 原文。API Key 单独用于身份验证。
+3. 勾选同意后，点击 **授权并发送**，只允许发送这一次请求，服务商可能收费。点击 **取消** 不会发送分析数据。授权有效期为 5 分钟，重试或修改配置后需重新预览。
+
+<details>
+<summary>接口地址、密钥保存与服务商切换</summary>
+
+- **本地模型** 使用带端口的 HTTP 回环地址。Ollama 可用 `http://127.0.0.1:11434/v1`，LM Studio 可用 `http://127.0.0.1:1234/v1`。
+- **自定义接口** 支持本机 HTTP 回环地址或远程 HTTPS。填写基础地址即可，例如 `https://gateway.example/v1`。Agent Lens 会自动拼接 `/models` 或 `/chat/completions`。
+- 每位用户只保存**一份活动配置**，位置为 `~/.config/agent-lens/model.json`。服务商和地址都不变时，密钥留空可沿用已保存的值。勾选 **删除已保存的密钥** 并保存即可清除。更换服务商或地址后保存会替换旧配置，旧密钥不会带到新地址。
+- Windows 使用 DPAPI 保护密钥。POSIX 系统将密钥明文保存在仅文件所有者可读写的配置文件中。详见[安全说明](SECURITY.md)。命令行分析仍只连接本地模型。
+
+</details>
+
+### 分析单次会话
+
 **第二次读取有必要吗？** 在鉴权示例中打开 **AI 分析**，可以看到一次有价值的回读。测试失败后，助手重新检查代码、修改文件，随后复测通过。换成下面的结账示例，同一读取请求两次返回相同内容，同一测试连续失败，日志停在修改之后。点击 **#5** 可以核对失败命令，点击 **AGENTS.md:3** 可以查看要求大范围读取的规则。
 
 ```bash
@@ -94,14 +126,14 @@ python -m agent_lens serve --file examples/context-review.jsonl --project exampl
 
 检查覆盖完整会话和显式绑定的项目，不受回放进度影响。除了重复内容、原样重试和缺少复测记录，还会检查要求通读项目的规则、重复指令、相反的测试要求和父子目录叠加后的规则体量。日志里缺少记录不能证明助手跳过了验证。分析结果不改变回放评分。
 
-- **没有本地模型**时，可以直接查看证据，或点击 **复制脱敏提示词**，自行选择粘贴到哪个助手。
-- **已有本地模型**时，点击 **连接本地模型**，选择对话模型，再点 **开始 AI 分析**。**综合分析** 遇到多个候选项时，先请模型选出优先项，再发起第二次请求，生成具体建议和复验方法。直接选择 `E3` 等单项证据可跳过筛选。采纳前请核对原始记录。
-- **想检查具体措辞**时，点击 **预览 AGENTS.md 片段**。核对后主动勾选，模型才能收到这些原文。每次最多附带 16 行、共 1,800 个字符。
+- **不使用模型**时，可以直接查看证据，或点击 **复制脱敏提示词**，自行选择粘贴到哪个助手。
+- **已有本地模型**时，点击 **开始 AI 分析**。还没有选定模型时，先点 **连接本地模型** 并选择对话模型。**综合分析** 遇到多个候选项时，先请模型选出优先项，再发起第二次请求，生成具体建议和复验方法。直接选择 `E3` 等单项证据可跳过筛选。采纳前请核对原始记录。
+- **用本地模型检查规则措辞**时，点击 **预览 AGENTS.md 片段**。核对后主动勾选，模型才能收到这些原文。每次最多附带 16 行、共 1,800 个字符。
 
 <details>
 <summary>配置本地模型和使用命令行</summary>
 
-使用可信的本机 OpenAI 兼容对话服务，例如 [Ollama](https://docs.ollama.com/api/openai-compatibility)、[LM Studio](https://lmstudio.ai/docs/developer/openai-compat) 或 [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)。默认地址为 `http://127.0.0.1:11434/v1`。如需更换端口，启动时加上 `--ai-base-url http://127.0.0.1:1234/v1`。只允许带明确端口号的本机 HTTP 回环地址。Agent Lens 不内置模型，也不会自动下载模型。
+使用可信的本机 OpenAI 兼容对话服务，例如 [Ollama](https://docs.ollama.com/api/openai-compatibility)、[LM Studio](https://lmstudio.ai/docs/developer/openai-compat) 或 [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)。默认地址为 `http://127.0.0.1:11434/v1`。如需更换端口，启动时加上 `--ai-base-url http://127.0.0.1:1234/v1`。命令行只接受本机 HTTP 回环地址。显式传入 `serve --ai-base-url` 或 `serve --ai-model` 可临时覆盖已保存的仪表盘配置。Agent Lens 不内置模型，也不会自动下载模型。
 
 ```bash
 python -m agent_lens diagnose --project . --lang zh
@@ -132,7 +164,7 @@ python -m agent_lens serve --file tests/fixtures/antigravity-cli.jsonl --port 0
 
 ## 项目级多会话分析
 
-**哪些问题在不同会话里反复出现？** 选择同一项目的至少两条独立会话。Agent Lens 会归纳反复出现的失败重试和重复读取，标出会话与步骤编号，并为具体工具和文件给出 `AGENTS.md` 修改建议。还可以让本地模型根据匿名信号选出优先改动。
+**哪些问题在不同会话里反复出现？** 选择同一项目的至少两条独立会话。Agent Lens 会归纳反复出现的失败重试和重复读取，标出会话与步骤编号，并为具体工具和文件给出 `AGENTS.md` 修改建议。还可以让已配置的模型根据匿名信号选出优先改动。云端分析同样需要先预览再授权。
 
 ```bash
 python -m agent_lens serve --file examples/series-before-1.jsonl --project examples/context-project --port 0
@@ -202,7 +234,7 @@ python -m agent_lens eval
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>
 
-- **运行评分。** 从 100 分中扣除 60 × 失败操作组占比和 40 × 连续同参重试失败占比，再取整。后续重复失败仅在第二项计入。正常工作量、复核和 API 异常不扣分。缺少明确成败记录时，界面显示横线。对比历史分数前，请用 v0.8.0 重新分析旧日志。
+- **运行评分。** 从 100 分中扣除 60 × 失败操作组占比和 40 × 连续同参重试失败占比，再取整。后续重复失败仅在第二项计入。正常工作量、复核和 API 异常不扣分。缺少明确成败记录时，界面显示横线。对比历史分数前，请用 v0.9.0 重新分析旧日志。
 - **失败信号。** 状态、退出码和输出文本能帮助定位问题。修改后重新运行测试往往很有必要。判断任务是否成功，还需要核实实际结果。运行时长包含空闲时间。
 - **重复读取。** 在同一会话中，规范化后的同一路径从第二次读取起计为重读。一个步骤可能重读多个文件。Agent Lens 能识别文件工具和 `Get-Content`、`cat`、`sed` 等命令，会跳过明确失败的调用和仅在文本里提及的路径。分段续读、区间重叠和修改后复核会分别标注。仅凭两次返回的文本相同，无法断定存在浪费。动态路径、通配符和脚本内部的读取可能漏计。
 - **Codex 的 Token 统计。** 优先按 `token_usage_record` 的线程累计值计算增量，包含上下文压缩。缺少累计值时，按响应 ID 去重后累加。旧版 `token_count` 日志按累计值的变化或单次增量统计。
@@ -212,7 +244,7 @@ python -m agent_lens eval
 
 ## 隐私
 
-服务只监听 `127.0.0.1`。Agent Lens 不发送遥测数据，日志留在本机。日志和导出的报告可能包含提示词、凭据、源代码或工具输出，分享前请先检查。
+服务只监听 `127.0.0.1`。Agent Lens 不发送遥测数据，原始日志留在本机。可选的云端分析只发送[你已授权的脱敏证据](#云端分析授权)。日志和导出的报告可能包含提示词、凭据、源代码或工具输出，分享前请先检查。
 
 ## About | 关于
 

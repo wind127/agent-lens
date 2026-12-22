@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 · 2026-12-22
+
+- Added **Model settings** to the dashboard. Choose a local server, DeepSeek, OpenAI, Qwen or a custom OpenAI-compatible endpoint. Fetch the catalog, enter a model ID, test a fixed message and save one active profile.
+- Added a redacted preview for session and project reviews. Inspect the destination, messages and complete JSON before approving one cloud request. Approval expires after five minutes. Canceling, changing settings or using the approval invalidates it.
+- Raw logs and rule excerpts stay out of cloud requests. The browser never receives stored keys. Windows uses user-scoped DPAPI and POSIX uses an owner-only configuration file.
+- Added browser and backend coverage for persistence, profile switching, redaction, cancellation, concurrent approvals and the exact request sent. Updated both guides and walkthrough screenshots.
+
 ## 0.8.0 · 2026-12-21
 
 - Open **Evidence** to trace calls, results, background notices, read ranges, token contributions and failure recovery back to the original steps. Filter the replay by phase and distinguish measured tool time from gaps.

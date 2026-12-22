@@ -82,7 +82,7 @@ const UI = (() => {
     rereadFlag: ['Reread', '重复读取'],
     system: ['System', '系统记录'], search: ['Search steps or paths', '搜索步骤或文件路径'],
     prev: ['Previous page', '上一页'], next: ['Next page', '下一页'], close: ['Close', '关闭'],
-    privateNote: ['Your trace stays on this device.', '日志只在本机处理。'],
+    privateNote: ['Raw logs stay local. Cloud reviews require approval.', '原始日志留在本机。云端分析需逐次授权。'],
     drop: ['Drop a trace to inspect it', '松开文件，查看日志'],
     prompt: ['Request', '用户请求'], assistant: ['Reply', '助手回复'], file_read: ['Read', '读取'],
     file_write: ['Write', '写入'], shell: ['Command', '命令'], tool_call: ['Tool call', '工具调用'],
