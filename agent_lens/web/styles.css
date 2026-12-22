@@ -149,7 +149,7 @@ h2 i { color: var(--accent); }
 #loading, #notice { margin-top: 22px; border-radius: 9px; padding: 14px 18px; color: var(--soft); background: var(--paper); }
 #notice { color: var(--danger); background: var(--rose); }
 footer { padding: 20px 2px 26px; font-size: 13px; color: var(--muted); gap: 18px; }
-footer a { gap: 4px; }
+footer a { flex: none; gap: 4px; }
 footer .icon { width: 14px; }
 
 /* Lanes, guide lines, elapsed position and wall-clock ticks share one track. */

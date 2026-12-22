@@ -72,6 +72,8 @@ async function start(home, page, lang) {
 async function narrow(page, selector) {
   await page.setViewportSize({width: 320, height: 800});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  // The longer privacy notice must wrap before it squeezes the GitHub link.
+  assert.equal(await page.locator('footer a').evaluate(link => link.scrollWidth > link.clientWidth), false);
   assert.equal(await page.locator(selector).evaluate(d => d.scrollWidth > d.clientWidth), false);
   await page.setViewportSize({width: 1320, height: 900});
 }
