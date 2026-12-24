@@ -9,6 +9,12 @@ authors = [{name = "Agent Lens contributors"}]
 keywords = ["ai-agents", "observability", "codex", "claude-code", "antigravity", "cursor", "cline", "opencode", "developer-tools"]
 classifiers = ["Development Status :: 3 - Alpha", "License :: OSI Approved :: MIT License", "Programming Language :: Python :: 3"]
 
+[project.urls]
+Homepage = "https://github.com/wind127/agent-lens"
+Repository = "https://github.com/wind127/agent-lens"
+Issues = "https://github.com/wind127/agent-lens/issues"
+Changelog = "https://github.com/wind127/agent-lens/blob/master/CHANGELOG.md"
+
 [project.scripts]
 agent-lens = "agent_lens.cli:main"
 
