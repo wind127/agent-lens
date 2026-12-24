@@ -1,0 +1,63 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/agent-lens
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Run unit tests and deterministic eval
+        run: |
+          python -m unittest discover -s tests -v
+          python -m agent_lens eval
+      - name: Rewrite relative links in README for PyPI rendering
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          ref = "master"
+          raw_base = f"https://raw.githubusercontent.com/wind127/agent-lens/{ref}/"
+          blob_base = f"https://github.com/wind127/agent-lens/blob/{ref}/"
+          p = Path("README.md")
+          txt = p.read_text(encoding="utf-8")
+          # Rewrite local image src="..." and ![...](docs/...)
+          txt = re.sub(r'src="(docs/[^"]+)"', lambda m: f'src="{raw_base}{m.group(1)}"', txt)
+          txt = re.sub(r'!\[([^\]]*)\]\((docs/[^)]+)\)', lambda m: f'![{m.group(1)}]({raw_base}{m.group(2)})', txt)
+          # Rewrite relative markdown links (excluding anchors and absolute URLs)
+          def repl_link(m):
+              label, target = m.group(1), m.group(2)
+              if target.startswith(("http://", "https://", "#", "mailto:")):
+                  return m.group(0)
+              return f"[{label}]({blob_base}{target})"
+          txt = re.sub(r'(?<!!)\[([^\]]+)\]\(([^)\s]+)\)', repl_link, txt)
+          p.write_text(txt, encoding="utf-8")
+          PY
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check dist/*
+      - name: Smoke-test built wheel in clean venv
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-test"
+          "$RUNNER_TEMP/wheel-test/bin/python" -m pip install dist/agent_lens-*.whl
+          "$RUNNER_TEMP/wheel-test/bin/agent-lens" --help
+          "$RUNNER_TEMP/wheel-test/bin/agent-lens" eval
+      - name: Publish to PyPI (Trusted Publisher)
+        uses: pypa/gh-action-pypi-publish@release/v1
