@@ -753,7 +753,7 @@ function detailPane(s) {
     for (const path of new Set(s.files[kind])) {
       const again = kind === 'reads' && s.repeatedPaths.includes(path);
       const link = button('link file-jump', () => narrow('file', path),
-        icon(again ? 'repeat' : kind), t(again ? 'rereadFlag' : kind === 'reads' ? 'file_read' : 'file_write'), path);
+        icon(again ? 'repeat' : kind), el('span', '', t(again ? 'rereadFlag' : kind === 'reads' ? 'file_read' : 'file_write')), el('code', 'cut', path));
       pane.append(link);
     }
   }
