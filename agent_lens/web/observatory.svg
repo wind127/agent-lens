@@ -3,19 +3,19 @@
     <linearGradient id="fade"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".35" stop-color="#fff"/></linearGradient>
     <mask id="edge"><path fill="url(#fade)" d="M0 0h320v160H0z"/></mask>
     <linearGradient id="sky" x2="0" y2="1">
-      <stop stop-color="#a191fc"/><stop offset=".57" stop-color="#c4b8ff"/><stop offset="1" stop-color="#ffddb5"/>
+      <stop stop-color="#4e7fd8"/><stop offset=".56" stop-color="#8eb8f2"/><stop offset="1" stop-color="#f7d8b5"/>
     </linearGradient>
     <linearGradient id="dome" x2="1" y2=".38">
-      <stop stop-color="white"/><stop offset=".38" stop-color="#e3eaff"/><stop offset=".78" stop-color="#918df3"/><stop offset="1" stop-color="#6962d4"/>
+      <stop stop-color="#ffffff"/><stop offset=".38" stop-color="#e3ebf6"/><stop offset=".78" stop-color="#87a2c7"/><stop offset="1" stop-color="#4d678f"/>
     </linearGradient>
     <linearGradient id="tower">
-      <stop stop-color="#f5f6ff"/><stop offset=".4" stop-color="#dcdeff"/><stop offset=".74" stop-color="#aaa6f6"/><stop offset="1" stop-color="#776ed3"/>
+      <stop stop-color="#f4f7fb"/><stop offset=".42" stop-color="#dce4f0"/><stop offset=".76" stop-color="#9cb0cc"/><stop offset="1" stop-color="#5c7498"/>
     </linearGradient>
     <linearGradient id="tube" x2="0" y2="1">
-      <stop stop-color="#a8b3ff"/><stop offset=".15" stop-color="#6967cc"/><stop offset=".48" stop-color="#373580"/><stop offset="1" stop-color="#201b56"/>
+      <stop stop-color="#9ec5ff"/><stop offset=".16" stop-color="#4c74b8"/><stop offset=".5" stop-color="#253b63"/><stop offset="1" stop-color="#131f38"/>
     </linearGradient>
     <radialGradient id="lens" cx=".45" cy=".4" r=".63">
-      <stop stop-color="#a5faff"/><stop offset=".4" stop-color="#58dbef"/><stop offset=".8" stop-color="#4a7bdd"/><stop offset="1" stop-color="#3e47bd"/>
+      <stop stop-color="#b8f9ff"/><stop offset=".4" stop-color="#38d9e8"/><stop offset=".8" stop-color="#2563eb"/><stop offset="1" stop-color="#173882"/>
     </radialGradient>
     <path id="spark" d="M0-7C.8-1.4 1.4-.8 6 0 1.4.8.8 1.4 0 7-.8 1.4-1.4.8-6 0-1.4-.8-.8-1.4 0-7Z"/>
     <path id="tree" d="M0-36-6-19l3.5-1L-9-9l4-1-6 10h22L5-10l4 1L2.5-20 6-19Z"/>
@@ -25,16 +25,16 @@
       <use href="#tree" transform="translate(22 0) scale(.65)"/>
       <use href="#tree" transform="translate(30 1) scale(.36)"/>
     </g>
-    <path id="window" d="M0 0q0-4 4-4t4 4v12H0Z" fill="#3c3b85"/>
+    <path id="window" d="M0 0q0-4 4-4t4 4v12H0Z" fill="#233252"/>
   </defs>
   <g mask="url(#edge)">
     <circle cx="221" cy="113" r="102" fill="url(#sky)"/>
-    <path d="M72 95Q128 2 267 9" stroke="#b4a6fd" stroke-width="1" stroke-dasharray="2 5"/>
-    <path d="M129 103h-38a6 6 0 0 1 7-5 11 11 0 0 1 21-2q11 0 10 7Zm33-34h-31q2-4 8-4c2-7 13-7 16-1q6 0 7 5Zm158-6h-36q3-6 11-5c3-10 12-12 18-3l7-1" fill="#fff" opacity=".68"/>
+    <path d="M72 95Q128 2 267 9" stroke="#90b4e8" stroke-width="1" stroke-dasharray="2 5"/>
+    <path d="M129 103h-38a6 6 0 0 1 7-5 11 11 0 0 1 21-2q11 0 10 7Zm33-34h-31q2-4 8-4c2-7 13-7 16-1q6 0 7 5Zm158-6h-36q3-6 11-5c3-10 12-12 18-3l7-1" fill="#fff" opacity=".62"/>
     <g transform="translate(130 49) rotate(-23)">
-      <circle r="11.5" fill="#ffbd72"/>
-      <path d="M-8 8a11.5 11.5 0 0 0 18-14Q9 5-8 8Z" fill="#fc876d"/>
-      <path d="M-10-4Q-31 0-11 3C-3 4 13 3 18 0q5-3-7-4" stroke="#9168e9" stroke-width="2.5"/>
+      <circle r="11.5" fill="#f7be76"/>
+      <path d="M-8 8a11.5 11.5 0 0 0 18-14Q9 5-8 8Z" fill="#e68466"/>
+      <path d="M-10-4Q-31 0-11 3C-3 4 13 3 18 0q5-3-7-4" stroke="#537bc4" stroke-width="2.4"/>
     </g>
     <g fill="#fff">
       <use href="#spark" x="185" y="37"/>
@@ -44,57 +44,57 @@
       <circle cx="232" cy="44" r="2"/><circle cx="173" cy="68" r="1.2"/>
       <circle cx="284" cy="86" r="1.7"/><circle cx="310" cy="79" r="1"/>
     </g>
-    <g fill="#9485ef">
+    <g fill="#6090dc">
       <use href="#spark" x="94" y="77"/>
       <use href="#spark" x="296" y="25"/>
       <use href="#spark" transform="translate(151 17) scale(.55)"/>
       <circle cx="77" cy="65" r="2"/><circle cx="310" cy="40" r="1.7"/>
     </g>
-    <path fill="#b4a6f6" d="M0 147 47 125 70 119 86 108 104 116 148 80 191 124 229 112 299 86 320 98V160H0Z"/>
-    <path fill="#ebeaff" d="m126 98 22-18 23 24-16-7-5 3-4-10-7 10-4-5Z"/>
-    <path fill="#9484e7" d="m148 80 47 39-29-6-12-14 7 3Z"/>
-    <path fill="#8077dc" d="m0 159 59-23 61-29 39 17 41-13 52 8 68-34v75H0Z"/>
-    <g fill="#6358b6">
+    <path fill="#95b0d6" d="M0 147 47 125 70 119 86 108 104 116 148 80 191 124 229 112 299 86 320 98V160H0Z"/>
+    <path fill="#e8eff8" d="m126 98 22-18 23 24-16-7-5 3-4-10-7 10-4-5Z"/>
+    <path fill="#6d8cb8" d="m148 80 47 39-29-6-12-14 7 3Z"/>
+    <path fill="#58749e" d="m0 159 59-23 61-29 39 17 41-13 52 8 68-34v75H0Z"/>
+    <g fill="#3f577a">
       <use href="#grove" transform="translate(86 138) scale(.64)"/>
       <use href="#grove" transform="translate(115 130) scale(.9)"/>
       <use href="#grove" transform="translate(262 127) scale(.8)"/>
       <use href="#grove" transform="translate(288 113) scale(.9)"/>
     </g>
-    <path d="M47 160q31-27 75-30l88 13 110-36v53" fill="#50489d"/>
+    <path d="M47 160q31-27 75-30l88 13 110-36v53" fill="#324666"/>
     <!-- Observatory building and the dome's open shutter. -->
     <path d="M161 101h105v43H161z" fill="url(#tower)"/>
-    <path d="M161 104h105v10l-105-5Z" fill="#5957a7" opacity=".55"/>
+    <path d="M161 104h105v10l-105-5Z" fill="#465f85" opacity=".52"/>
     <path d="M163 100a50 50 0 0 1 100 0" fill="url(#dome)"/>
-    <path d="M167 91c4-20 19-35 42-39-17 6-25 20-27 39Z" fill="white" opacity=".85"/>
-    <path d="M183 97q3-38 27-46m1 46q-2-34 3-46" stroke="#6761bc" opacity=".42" stroke-width="1.4"/>
-    <path d="M219 50q26 13 26 50h-22q3-24-4-50Z" fill="#312f71"/>
-    <path d="M216 50q6 8 5 49m2-48q25 13 25 49" stroke="#6961cd" stroke-width="3"/>
+    <path d="M167 91c4-20 19-35 42-39-17 6-25 20-27 39Z" fill="white" opacity=".88"/>
+    <path d="M183 97q3-38 27-46m1 46q-2-34 3-46" stroke="#536d94" opacity=".4" stroke-width="1.4"/>
+    <path d="M219 50q26 13 26 50h-22q3-24-4-50Z" fill="#1d2b45"/>
+    <path d="M216 50q6 8 5 49m2-48q25 13 25 49" stroke="#5070a3" stroke-width="3"/>
     <g transform="rotate(-35 242 67)">
       <rect x="205" y="59" width="49" height="16" rx="2" fill="url(#tube)"/>
       <rect x="225" y="55" width="42" height="24" rx="3" fill="url(#tube)"/>
-      <path d="M232 55v24m28-24v24" stroke="#928af0" stroke-width="3"/>
+      <path d="M232 55v24m28-24v24" stroke="#7da4dc" stroke-width="3"/>
       <rect x="252" y="52" width="27" height="30" rx="4" fill="url(#tube)"/>
-      <path d="M260 52v30" stroke="#ffb870" stroke-width="4"/>
-      <ellipse cx="279" cy="67" rx="9.5" ry="16" fill="#1d2056" stroke="#5650a4" stroke-width="2"/>
+      <path d="M260 52v30" stroke="#f6ba6e" stroke-width="4"/>
+      <ellipse cx="279" cy="67" rx="9.5" ry="16" fill="#121e36" stroke="#46628e" stroke-width="2"/>
       <ellipse cx="280" cy="67" rx="6" ry="12" fill="url(#lens)"/>
-      <ellipse cx="281" cy="62" rx="2.5" ry="4" fill="white" opacity=".8"/>
+      <ellipse cx="281" cy="62" rx="2.5" ry="4" fill="white" opacity=".82"/>
     </g>
-    <rect x="157" y="96" width="113" height="9" rx="3" fill="#342f75"/>
-    <path d="M160 97h105" stroke="#5951b7" stroke-width="3"/>
-    <rect x="158" y="105" width="111" height="2" fill="#ffb766"/>
+    <rect x="157" y="96" width="113" height="9" rx="3" fill="#21314f"/>
+    <path d="M160 97h105" stroke="#476696" stroke-width="3"/>
+    <rect x="158" y="105" width="111" height="2" fill="#f5b867"/>
     <use href="#window" x="174" y="119"/><use href="#window" x="195" y="119"/>
     <use href="#window" x="225" y="119"/><use href="#window" x="245" y="119"/>
-    <path d="M177 119v10m21-10v10m30-10v10m20-10v10" stroke="#ffcb70" stroke-width="4" stroke-linecap="round"/>
-    <path d="M143 133q29 4 45 12l39-9q39-6 93-24v48H91Z" fill="#3d387e"/>
-    <g fill="#35316e">
+    <path d="M177 119v10m21-10v10m30-10v10m20-10v10" stroke="#ffca6b" stroke-width="4" stroke-linecap="round"/>
+    <path d="M143 133q29 4 45 12l39-9q39-6 93-24v48H91Z" fill="#25344f"/>
+    <g fill="#1d2a40">
       <use href="#grove" transform="translate(113 155) scale(1.35)"/>
       <use href="#tree" transform="translate(167 151) scale(.72)"/>
       <use href="#grove" transform="translate(267 143) scale(1.2)"/>
       <use href="#tree" transform="translate(310 131) scale(1.4)"/>
     </g>
-    <path d="M73 160q40-20 72-11t89-1q45-18 86-20v32Z" fill="#292960"/>
-    <path d="M173 160q-3-9 36-12t10-10q48 5 10 10-29 6-16 12Z" fill="#8277de"/>
-    <g fill="#242354">
+    <path d="M73 160q40-20 72-11t89-1q45-18 86-20v32Z" fill="#172236"/>
+    <path d="M173 160q-3-9 36-12t10-10q48 5 10 10-29 6-16 12Z" fill="#5e7fab"/>
+    <g fill="#121b2c">
       <use href="#grove" transform="translate(77 166) scale(1.2)"/>
       <use href="#grove" transform="translate(280 163) scale(1.25)"/>
     </g>
