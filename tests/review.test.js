@@ -39,6 +39,16 @@ function event(kind, data = {}) {
   return {kind, session_id: 'one', name: kind, offset_ms: 0, source: 'codex', ...data};
 }
 
+test('dependency_source_link resolves original steps across pages, paired results and system copies', () => {
+  const rows = Array.from({length: 63}, () => event('file_read', {path:'same.md'}));
+  rows.push(event('tool_result', {metadata:{launch:true}}), event('tool_result'), event('file_read'));
+  const replay = Review.build(rows, {calls:[{index:62,launch:63,end:64}], accesses:[], replicas:{65:62}});
+  const lookup = Review.evidenceIndex(replay);
+  for (const i of [62,63,64]) assert.equal(lookup.get(i), replay.steps[62]);
+  assert.equal(lookup.get(65), replay.system[0]);
+  assert.equal(lookup.has(66), false);
+});
+
 test('setup, duplicated messages and raw metadata are accessible without crowding the timeline', () => {
   const records = [
     event('unknown', {name: 'Session metadata', input: {account: 'example-only'}}),

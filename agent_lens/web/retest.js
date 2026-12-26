@@ -6,9 +6,23 @@ const Retest = (() => {
   const storageKey = 'agent-lens-baseline-v1';
   const nameOf = value => value?.[lang] ?? (typeof value === 'string' ? value : '');
   const NA = () => dual('Unknown', '未知');
+  const older = () => dual('Older result. Reanalyze with the current version.','旧版结果，请用当前版本重新分析。');
+  const noCoverage = () => dual('Code coverage does not apply.','代码覆盖率不适用。');
+  function scenarios(ids) {
+    const labels = {
+      writing:dual('Academic writing','论文写作'), code:dual('Software development','软件开发'),
+      experiment:dual('Scientific experiments','科学实验'), analysis:dual('Data analysis','数据分析'),
+      literature:dual('Literature review','文献调研'), office:dual('Office work','日常办公'), other:dual('Other','其他')
+    };
+    return Array.isArray(ids) && ids.length ? ids.map(k=>Object.hasOwn(labels,k)?labels[k]:NA()).join(' + ') : NA();
+  }
+  const primary = metric => ({
+    activity_ms:dual('Active time','活动时长'), candidate_calls:dual('Candidate calls','候选调用次数'),
+    failed_calls:dual('Failed calls','失败调用')
+  })[metric] || NA();
   const units = () => ({
     call: dual('calls', '次'), count: dual('items', '项'), byte: dual('bytes', '字节'),
-    ms: dual('ms', '毫秒'), token: 'Token', path: dual('paths', '条路径'), USD:'USD',
+    ms:'ms', token: 'Token', path: dual('paths', '条路径'), USD:'USD',
   });
   const number = n => Number.isFinite(n) ? n.toLocaleString(lang==='zh'?'zh-CN':'en-US',
     n && Math.abs(n)<1e-10 ? {notation:'scientific', maximumSignificantDigits:8} : {maximumFractionDigits:10}) : NA();
@@ -61,7 +75,7 @@ const Retest = (() => {
     const mode = {same_log:dual('Same log · recognition only','同一日志 · 仅核对识别结果'),
       reanalysis:dual('Reanalysis · recognition only','重新分析 · 仅核对识别结果'),
       rerun:dual('One observed pair','本次观察 · 1 组配对')}[data.mode];
-    const verified = data.mode === 'rerun' && data.comparable && data.verified;
+    const verified = data.quality?.before_scenarios && data.mode === 'rerun' && data.comparable && data.verified;
     const status = verified ? resultText(data) : dual('Improvement unconfirmed','尚不能确认优化有效');
     const scope = id => id || dual('Full session','完整会话');
     box.append(el('h3',verified ? 'pass' : 'caution',status));
@@ -70,13 +84,22 @@ const Retest = (() => {
       number(target.before)+' → '+number(target.after)+' '+(units()[target.unit] || target.unit)));
     box.append(el('p','',mode+' · '+scope(data.before_turn)+' → '+scope(data.after_turn)));
     const codeRequired = data.quality?.code_required !== false;
+    if (!data.quality?.before_scenarios || data.mode==='reanalysis') box.append(el('p','caution',older()));
+    else {
+      const a = scenarios(data.quality.before_scenarios), b = scenarios(data.quality.after_scenarios);
+      box.append(el('p','',a===b ? a : a+' → '+b));
+    }
     if (data.quality?.label) box.append(el('p','compare-acceptance',nameOf(data.quality.label)));
+    if (Number.isInteger(data.acceptance?.before_count)) box.append(el('p','compare-checklist',
+      dual('Checklist · Retained ','清单 · 保留 ')+number(data.acceptance.retained)+'/'+number(data.acceptance.before_count)));
     if ('before_completed' in data) {
       const completion = x => x===true ? dual('Completed','已完成') :
         x===false ? dual('Incomplete','未完成') : NA();
       const coverage = x => Number.isFinite(x) ? number(x)+'%' : NA();
-      const testInfo = codeRequired ? dual(' · Coverage ',' · 测试覆盖率 ')+
-        coverage(data.before_coverage)+' → '+coverage(data.after_coverage) : '';
+      const declared = [data.quality?.before_scenarios,data.quality?.after_scenarios].every(
+        ids=>ids?.length && !ids.includes('unknown'));
+      const testInfo = codeRequired ? dual(' · Code coverage ',' · 代码覆盖率 ')+
+        coverage(data.before_coverage)+' → '+coverage(data.after_coverage) : declared ? ' · '+noCoverage() : '';
       box.append(el('p','',dual('Task ','任务 ')+completion(data.before_completed)+' → '+completion(data.after_completed)+testInfo));
     }
     if (data.quality_preserved === null) box.append(el('p','muted',
@@ -111,7 +134,19 @@ const Retest = (() => {
     if (data.missing_retests) box.append(el('p','caution',
       dual('Missing retests · ','缺少复测 · ')+data.missing_retests));
     for (const group of data.groups || [{metrics:data.metrics}]) {
-      if (data.groups?.length>1) box.append(el('h4','',dual('Pairs ','配对 ')+group.pairs.join(', ')));
+      if (group.all_pairs) {
+        const unit=units()[group.unit] || NA();
+        box.append(el('h4','cohort-group',[scenarios(group.scenarios), primary(group.primary_metric)+' · '+unit,
+          dual('Pairs ','配对 ')+group.all_pairs.join(', '), dual('Valid pairs ','有效配对 ')+group.valid_pairs+'/'+group.total_pairs].join(' · ')));
+        const reduction=Number.isFinite(group.median_reduction) ?
+          number(group.median_reduction)+' '+unit+' · '+dual('Range ','范围 ')+number(group.min_reduction)+' … '+number(group.max_reduction)+' '+unit : NA();
+        box.append(el('p','',dual('Median reduction ','减少量中位数 ')+reduction));
+        for (const item of group.excluded) box.append(el('p','caution',
+          dual('Excluded pair ','排除配对 ')+item.pair+' · '+item.reasons.map(nameOf).join(' · ')));
+      } else {
+        box.append(el('p','caution',older()));
+        if (group.pairs) box.append(el('h4','',dual('Pairs ','配对 ')+group.pairs.join(', ')));
+      }
       if (group.metrics.length) box.append(metricsTable(group.metrics,true));
       const cost=group.metrics.find(row=>row.id==='cost');
       if (cost) {
@@ -124,7 +159,7 @@ const Retest = (() => {
     data.pairs.forEach((pair,i) => {
       const line = el('details');
       line.append(el('summary','',dual('Pair ','配对 ')+(i+1)+' · '+
-        (pair.verified ? dual('Verified','已验证') : pair.reasons.map(nameOf).join(' · ') || dual('Unverified','尚未验证'))));
+        (pair.verified && pair.quality?.before_scenarios ? dual('Verified','已验证') : pair.reasons.map(nameOf).join(' · ') || dual('Unverified','尚未验证'))));
       if (pair.mode!=='missing_retest') line.append(comparison(pair));
       else line.append(el('p','muted',dual('Outcome unknown.','结果未知。')));
       box.append(line);
@@ -167,7 +202,7 @@ const Retest = (() => {
   }
 
   function resultText(data) {
-    if (!data?.verified) return dual('Improvement unconfirmed','尚不能确认优化有效');
+    if (!data?.verified || !data.quality?.before_scenarios) return dual('Improvement unconfirmed','尚不能确认优化有效');
     const target = focusRow(data);
     return dual('Verified by retest','复测已验证') + (target ? ' · '+delta(target.delta,target.unit) : '');
   }
@@ -217,7 +252,9 @@ const Retest = (() => {
     try {data = JSON.parse(localStorage.getItem(storageKey));} catch {return wrap;}
     if (!data?.baseline || ('issue' in data && typeof data.issue !== 'string')) return wrap;
     const live = current.baseline;
-    const same = live && ['log','turn','version','definition'].every(k=>live[k]===data.baseline[k]) &&
+    const stale = !data.baseline.task?.scenarios || !live ||
+      ['version','definition'].some(k=>!live[k] || live[k]!==data.baseline[k]);
+    const same = !stale && ['log','turn'].every(k=>live[k]===data.baseline[k]) &&
       (!data.issue || Object.hasOwn(live.issues,data.issue));
     if (same && data.issue && !results.byId.has(data.issue)) results.byId.set(data.issue,{});
     const state = data.issue ? results.byId.get(data.issue) : results.scope;
@@ -233,15 +270,15 @@ const Retest = (() => {
       wrap.replaceChildren();
     },dual('Clear baseline','清除基线'));
     const target = data.baseline.issues?.[data.issue];
-    const metric = data.issue ? target?.metric : data.baseline.task?.primary_metric || 'candidate_calls';
-    const labels = {candidate_calls:dual('Candidate calls','候选调用次数'), failed_calls:dual('Failed calls','失败调用'),
-      activity_ms:dual('Active time (ms)','活动时长（毫秒）')};
-    const hint = labels[metric] ? labels[metric]+' '+number(data.baseline.metrics?.[metric]) : target?.code || '';
-    wrap.append(el('b','',[dual('Saved baseline','已存基线'),data.turn || dual('Full session','完整会话'),hint,
+    const metric = data.issue ? target?.metric : data.baseline.task?.primary_metric;
+    const observed = data.issue ? data.baseline.targets?.[target?.target]?.count : data.baseline.metrics?.[metric];
+    const hint = metric ? primary(metric)+(metric==='activity_ms'?' (ms)':'')+' '+number(observed) : target?.code || '';
+    wrap.append(el('b','',[dual('Saved baseline','已存基线'),data.turn || dual('Full session','完整会话'),
+      stale ? older() : scenarios(data.baseline.task.scenarios),stale ? '' : hint,
       data.issue,data.baseline.version].filter(Boolean).join(' · ')),
-      prompt,picker(data,same ? state : {}),clear);
+      ...(!stale ? [prompt,picker(data,same ? state : {})] : []),clear);
     return wrap;
   }
 
-  return {controls, cohort, stored, resultText};
+  return {controls, cohort, stored, resultText, scenarios, older, noCoverage, primary};
 })();

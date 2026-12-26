@@ -1,9 +1,27 @@
 """Local explanations and references for the timeline, adviser and reports."""
 from collections import defaultdict
 
+from . import quality
 from .accounting import Accountant, bi, read_stats
 from .context import _command
-from .verification import baseline, fingerprint
+from .verification import CONDITIONS, baseline, fingerprint
+
+
+_GAPS = {
+    **quality.QUALITY_REASONS,
+    **{key: bi(f"{label['en']} missing.", f"{label['zh']}缺失。") for key, label in CONDITIONS.items()},
+    'task_completed': bi('Completion unconfirmed.', '未确认任务完成。'),
+    'coverage': bi('Code coverage unknown.', '代码覆盖率未知。'),
+    'test_targets': bi('Test targets missing.', '缺少测试目标。'),
+    'test_results': bi('Test results incomplete or failed.', '测试未通过或结果不完整。'),
+    'test_ids': bi('Test case identifiers missing.', '缺少测试用例标识。'),
+    'required_cases': bi('Required test cases missing.', '缺少必测用例。'),
+    'unparsed': bi('Unparsed records.', '存在无法解析的记录。'),
+    'acceptance_checks': bi('Checklist failed or incomplete.', '验收清单未通过或不完整。'),
+    'unconfirmed_recovery': bi('Recovery unconfirmed.', '失败后未确认恢复。'),
+    'candidate_calls': bi('Incomplete reread evidence.', '重读证据不完整。'),
+    'activity_ms': bi('Incomplete call timing.', '调用计时不完整。'),
+}
 
 
 def behavior_counts(summary):
@@ -163,7 +181,10 @@ def _cards(events, summary, book, turns, findings):
     extra = [i for i in summary['failure_indices'] if i not in failed and i not in summary['replicas']]
     for i in extra:
         gaps[turns.get(i)].append(i)
-    if not cards and not gaps and summary['calls']:
+    # Declared tasks list evidence gaps in the scope verdict. Do not invent a
+    # first-call issue when no operation was flagged and all calls are paired.
+    if (not cards and not gaps and summary['calls']
+            and (summary['unmatched'] or not any('evaluation' in e.metadata for e in events))):
         gaps[None] = summary['unmatched'] or [c['index'] for c in summary['calls'][:1]]
     for n, (turn, ids) in enumerate(gaps.items(), 1):
         orphan = sorted(set(ids).intersection(extra))
@@ -209,7 +230,10 @@ def insights(events, summary):
                     for value in values.values():
                         value['indices'] = [ids[i] for i in value['indices']]
                     scenario_metrics[scenario] = values
-        return dict(metrics=metrics, failures=_failures(summary, selected), reads=reads,
+        verdict = dict(state=quality.acceptance_state(saved), missing=quality.missing_fields(saved),
+                       code_required='code' in saved['task']['scenarios'] or quality.has_code_conflict(saved))
+        verdict['reasons'] = [_GAPS.get(key, bi(key, key)) for key in verdict['missing']]
+        return dict(metrics=metrics, failures=_failures(summary, selected), reads=reads, quality=verdict,
                     cards=[c['id'] for c in subset] if tid else subset,
                     baseline=saved, scenario_metrics=scenario_metrics)
     totals = scoped(range(len(events)))

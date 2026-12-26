@@ -400,7 +400,8 @@ def missing_fields(base):
         fields.append('candidate_calls')
     if task['primary_metric'] == 'activity_ms':
         calls = base['metrics']['calls']
-        if not calls or len(base['evidence']['activity_ms']) != calls or base['metrics']['activity_ms'] is None:
+        timed = base['evidence'].get('activity_ms')
+        if not calls or not isinstance(timed, list) or len(timed) != calls or base['metrics']['activity_ms'] is None:
             fields.append('activity_ms')
     return list(dict.fromkeys(fields))
 
@@ -426,7 +427,7 @@ def acceptance_state(base, *, validated_state=None):
     if acceptance.compare_snapshots(base.get('acceptance'))['state'] == 'failed':
         return 'failed'
     missing = set(missing_fields(base))
-    if missing.intersection({'task_completed', 'coverage', 'test_targets', 'test_results',
+    if missing.intersection({'task_completed', 'code_start', 'coverage', 'test_targets', 'test_results',
                              'test_ids', 'unparsed', 'acceptance_checks', 'unconfirmed_recovery'}):
         return 'unknown'
     return 'passed'

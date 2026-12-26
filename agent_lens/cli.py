@@ -13,6 +13,7 @@ from .context import diagnose
 from .instructions import read_instructions, rule_samples
 from .schema import dump_events, load_events
 from .discover import discover, latest
+from .presentation import LEGACY, RULE_STATES, comparison_lines, metric_lines, single_lines
 from .replay import replay_json, replay_terminal
 from .report import export_report
 
@@ -41,6 +42,11 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
         print(f"Agent Lens · {len(events)} events · score {summary['rationality_score']}/100")
+        info = summary['context']['insights']
+        for line in single_lines(info, args.lang):
+            print(line)
+        for line, indices in metric_lines(info, args.lang):
+            print(line, ' '.join(f'#{i + 1}' for i in indices))
         tool_text = ", ".join([str(x["name"]) + " x" + str(x["count"]) for x in summary["tools"][:8]]) or "none"
         print("Tools: " + tool_text)
         print(f"Files: {len(summary['files'])} · failures: {summary['failures']} · tokens: {summary['context']['insights']['metrics']['tokens']}")
@@ -59,6 +65,10 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         print(f"Confirmed causes · {ratio} · {coverage['unknown']} unknown"
               f" · {coverage['cancelled_before_dispatch']} cancelled before dispatch")
         print('Calls by cause', json.dumps({k: v['calls'] for k, v in attribution['by_reason'].items()}))
+        for row in attribution['by_rule']:
+            path = graph['nodes'][row['node'] - 1]['path']
+            print(f"  {RULE_STATES[row['state']][args.lang]} · {path} L{row['line']}"
+                  f" · {row['calls']} calls · {row['missing']} unknown")
         print('Recovery window', json.dumps(summary['recovery_window']))
         for rec in summary['recommendations']:
             print(f"- [{rec['severity']}] {rec['title']}: {rec['detail']}")
@@ -205,15 +215,10 @@ def cmd_compare(args: argparse.Namespace) -> int:
         if pair['quality_preserved'] is None:
             print('成果质量是否保持仍未知。验证结论只适用于所选指标。' if zh else
                   'Quality preservation is unknown. Verification applies to the selected metric only.')
-        focus = next(row for row in pair['metrics'] if row['id'] == pair['focus'])
-        print(pair['quality']['label'][lang])
-        unit = {'ms': '毫秒', 'call': '次'}[focus['unit']] if zh else {'ms': 'ms', 'call': 'calls'}[focus['unit']]
-        print(f"{focus['label'][lang]} {show(focus['before'])} → {show(focus['after'])} {unit}")
-        if pair['quality']['code_required']:
-            coverage = '测试覆盖率' if zh else 'Coverage'
-            print(f"{coverage} {show(pair['before_coverage'], '%')} → {show(pair['after_coverage'], '%')}")
+        for line in comparison_lines(pair, lang):
+            print(line)
         if after_summary['context']['insights']['baseline']['task']['mode'] == 'legacy':
-            print('未声明场景，沿用代码验收。' if zh else 'No scenario declared. Using legacy code checks.')
+            print(LEGACY[lang])
         for reason in pair['reasons']:
             print('- ' + reason[lang])
         for i, check in enumerate(pair['checks'], 1):
@@ -252,8 +257,12 @@ def cmd_replay(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    if args.dependency_file and args.after_project:
+        raise ValueError('Use --project for the current report when selecting dependency files.')
+    allowed = _allowed_files(args)
     after_events = load_events(args.after, args.after_source, session_root=args.session_root,media_dir=args.media_dir)
-    after_summary = analyze(after_events, args.after_project or args.project, include_context=True)
+    after_summary = analyze(after_events, args.after_project or args.project, include_context=True,
+                            dependency_files=allowed)
     comparison = None
     if args.before:
         before_events = load_events(args.before, args.before_source)
@@ -300,9 +309,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog='agent-lens', description='Visualize and evaluate AI coding agent traces locally.')
+    parser = argparse.ArgumentParser(prog='agent-lens', description=(
+        'Analyze AI agent behavior, evaluate rules and optimize workflows locally. '
+        'Compare code, writing, experiments and custom checklists.'))
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('analyze', help='analyze a JSONL trace')
+    p.add_argument('--lang', choices=('en', 'zh'), default='en', help='language for scenario and acceptance evidence')
     _dependency_option(p)
     p.add_argument('--media-dir', help='explicit trusted session .tempmediaStorage for local image comparison')
     p.add_argument('--session-root',help='recorded working directory for path comparison only, never opened')
@@ -346,7 +358,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--json', action='store_true', help='include per-turn counts and evidence gaps')
     p.add_argument('--require-comparable', action='store_true', help='exit 1 unless every pair is comparable')
     p.set_defaults(func=cmd_preflight)
-    p = sub.add_parser('compare', help='compare two runs and their AGENTS.md revisions')
+    p = sub.add_parser('compare', help='check task acceptance and compare the selected metric across independent runs')
     p.add_argument('before', help='before JSONL trace')
     p.add_argument('after', help='after JSONL trace')
     p.add_argument('--project', help='shared project root containing AGENTS.md')
@@ -365,7 +377,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--max-gap', type=float, default=5.0, help='maximum wait between events in seconds')
     p.add_argument('--json', action='store_true', help='print replay timing metadata as JSON')
     p.set_defaults(func=cmd_replay)
-    p = sub.add_parser('report', help='export a self-contained shareable HTML review report')
+    p = sub.add_parser('report', help='export a local HTML report containing raw replay data',
+                       description='Dependency permissions apply only to the current trace under --project.')
+    _dependency_option(p)
     p.add_argument('after', help='after/current trace')
     p.add_argument('--output', required=True, help='output .html path')
     p.add_argument('--project', help='project root containing AGENTS.md')

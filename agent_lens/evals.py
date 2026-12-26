@@ -6,6 +6,26 @@ from .analyze import analyze, compare
 from .schema import load_events
 
 
+def _verification_check(pair, expected):
+    actual = dict(verified=pair['verified'], comparable=pair['comparable'],
+                  cases=[c['cases']['state'] for c in pair['checks']])
+    if isinstance(expected, dict):
+        if 'strict_reduction' in expected:
+            actual['strict_reduction'] = pair['strict_reduction']
+        for key in ('quality', 'acceptance', 'metric'):
+            fields = expected.get(key)
+            if not isinstance(fields, dict) or not fields:
+                continue
+            if key == 'metric':
+                values = next((row for row in pair['metrics'] if row['id'] == pair['focus']), {})
+            else:
+                values = pair[key]
+            actual[key] = {field: values[field] for field in fields if field in values}
+    # Compare the whole expectation, including unknown keys and JSON boolean types.
+    ok = json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
+    return dict(key='verification', expected=expected, actual=actual, ok=ok)
+
+
 def run_evaluation(cases_path: Path) -> dict:
     cases = json.loads(cases_path.read_text(encoding='utf-8'))
     results = []
@@ -21,11 +41,7 @@ def run_evaluation(cases_path: Path) -> dict:
             comparison = compare(before, after)
             checks = []
             if verify:
-                pair = comparison['verification']
-                actual = dict(verified=pair['verified'], comparable=pair['comparable'],
-                              cases=[c['cases']['state'] for c in pair['checks']])
-                expected = case['verification']
-                checks.append(dict(key='verification', expected=expected, actual=actual, ok=expected==actual))
+                checks.append(_verification_check(comparison['verification'], case['verification']))
             for key, expected in case.get('expect', {}).items():
                 actual = comparison['agents_md']['delta'] if key == 'agents_md' else comparison['delta'].get(key)
                 ok = actual == expected if not isinstance(expected, dict) else all(actual.get(k) == v for k, v in expected.items())

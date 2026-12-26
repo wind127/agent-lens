@@ -10,7 +10,7 @@
 
 **设计依据**　[产品设计与三项核心问题](../specs/2026-12-26-general-agent-evaluation.md) · [指标字典](../specs/2026-12-26-evaluation-metrics.md) · [当前复测要求](../../verification.md#复测步骤)　|　2026-12-26　|　独立审核修订版
 
-任务 1–4 已在当前源码中实现。[规则依赖与行为归因](../../reference.md#规则依赖与行为归因)支持按行查看引用、区分实际触发与推测，并核对 10 分钟窗口内的恢复率。纯写作和计算实验可以按各自证据进行严格比较，混合任务保留各部分的验收条件。旧日志未声明场景时沿用代码验收。参见[使用说明](../../verification.md#按场景验收)、[写作样例](../../../examples/writing-before.jsonl)和[实验样例](../../../examples/experiment-before.jsonl)。下文未勾选的步骤仍是后续工作。
+任务 1–6 已在当前源码中实现。[24 项合成评测](../../../evals/README.md)覆盖编程、写作、计算实验和混合任务漏测。批量复测保留[全部预定配对](../../verification.md#配对清单)，按条件、场景和主指标分组。实际收益仍需独立运行和成果证据。[规则依赖与行为归因](../../reference.md#规则依赖与行为归因)支持按行查看引用、区分实际触发与推测，并核对 10 分钟窗口内的恢复率。纯写作和计算实验可以按各自证据进行严格比较，混合任务保留各部分的验收条件。旧日志未声明场景时沿用代码验收。参见[使用说明](../../verification.md#按场景验收)、[写作样例](../../../examples/writing-before.jsonl)和[实验样例](../../../examples/experiment-before.jsonl)。下文未勾选的步骤仍是后续工作。
 
 ## 审核修订与实施顺序
 
@@ -19,14 +19,14 @@
 | 优先修复　嵌套计时 | 已修复。[计时回归](../../../tests/test_verified_review.py)覆盖嵌套、重复、相邻、部分重叠与多会话 | [嵌套操作回归](../../../tests/test_quality.py)确认活动时长严格减量为 0 |
 | 1　核查与终稿版本 | [核查测试](../../../tests/test_acceptance.py)验证终稿变更、补核及同一受检范围的指纹 | 实际采集需保留受检内容及依赖的指纹 |
 | 2　混合任务漏验 | [场景测试](../../../tests/test_task_spec.py)验证逐场景绑定与混合任务缺项 | 任务 7 追加另三个场景的专属方法 |
-| 3　未交复测 | 已支持[配对清单](../../verification.md#配对清单)。缺交保留为未知，乱序按编号匹配 | 任务 5、8 在全部预定任务中保留失败和未知 |
-| 4　运行条件混合 | 已按条件分组。[配对回归](../../../tests/test_planned_retests.py)覆盖不同模型和冷、热缓存占比变化 | 任务 5、8 纳入场景、标准、协议和版本，分组展示跨期趋势 |
+| 3　未交复测 | 已支持[配对清单](../../verification.md#配对清单)。缺交保留为未知，乱序按编号匹配 | 已保留失败与未知。任务 8 按时间窗追踪 |
+| 4　运行条件混合 | 已按条件分组。[配对回归](../../../tests/test_planned_retests.py)覆盖不同模型和冷、热缓存占比变化 | 已区分场景、标准、协议和版本。任务 8 追踪跨期趋势 |
 | 5　典型费用与总额 | 已分别报告组内总额、配对减量中位数与范围 | 任务 9 按事前指定的总费用或典型单次费用评价，不事后换目标 |
 | 6　费率与覆盖 | [计费回归](../../../tests/test_billing_basis.py)覆盖费率变更、缺账单、重放冲突和旧快照 | 任务 9 将证据完整的费用扩展为可选主指标 |
-| 7　独立复测入口 | [网页回归](../../../tests/dashboard.browser.cjs)覆盖无问题卡、会话和轮次的保存恢复。已验证实验活动时长从 1200 降到 900 毫秒 | 任务 6 扩展场景报告与多语言展示 |
-| 8　结论边界 | 已限制 `verified` 的含义。[离线报告](../../../tests/test_report.py)和界面分开说明目标变化与质量未知 | 任务 2、6、9 分别报告验收、主指标、质量保持及推广依据 |
+| 7　独立复测入口 | [网页回归](../../../tests/dashboard.browser.cjs)覆盖无问题卡、会话和轮次的保存恢复。已验证实验活动时长从 1200 降到 900 毫秒 | 已核对命令行、网页和离线报告的单位、方向与缺测提示 |
+| 8　结论边界 | 已限制 `verified` 的含义。[离线报告](../../../tests/test_report.py)和界面分开说明目标变化与质量未知 | 已区分验收和主指标变化。任务 9 评估质量保持及推广依据 |
 | 9　缺记录与明确失败 | [跨场景测试](../../../tests/test_quality.py)区分缺证据与明确跳过 | 任务 8 分别汇总未知转通过和流程失败转通过，不能以补录推断成果提升 |
-| 10　恢复率分母 | [窗口回归](../../../tests/test_recovery_evidence.py)按完整观察窗口计算，观察不足另列 | 任务 5 复核各场景及汇总入口的分母 |
+| 10　恢复率分母 | [窗口回归](../../../tests/test_recovery_evidence.py)按完整观察窗口计算，观察不足另列 | 已核对批量分母，观察不足仍单列 |
 | 11　只改变工作流 | 已设计逐条与批量引文核对的对照，待实现 | 任务 8、9 追溯步骤与调用，缺少关联时只报告观察差异 |
 | 12　文件访问边界 | 已补[服务测试](../../../tests/test_project_scope.py)，核对授权文件可读、未授权文件实际打开次数为零 | 已复用到依赖许可列表，覆盖服务启动、切换、导入和批量路径 |
 
@@ -144,14 +144,14 @@
 
 ## 任务 5　用跨场景样例检验判断与批量汇总
 
-**文件**　复用任务 2 的 `examples/experiment-before.jsonl`、`examples/experiment-after.jsonl`、`examples/experiment-drift.jsonl`。新增 `examples/mixed-before.jsonl`、`examples/mixed-omitted.jsonl`。修改 `evals/cases.json`、`evals/README.md`、`agent_lens/evals.py`、`verification.py`、`series.py`、`preflight.py` 和 `tests/test_series.py`、`tests/test_preflight.py`。
+**文件**　复用任务 2 的 `examples/experiment-before.jsonl`、`examples/experiment-after.jsonl`、`examples/experiment-drift.jsonl`。新增 `examples/mixed-before.jsonl`、`examples/mixed-omitted.jsonl`、`examples/writing-replaced.jsonl`、`examples/experiment-loosened.jsonl` 和 `tests/test_evals.py`。修改 `evals/cases.json`、`evals/README.md`、`agent_lens/evals.py`、`verification.py`、`series.py`、`preflight.py` 和 `tests/test_series.py`、`tests/test_preflight.py`。
 
 **接口**　沿用 `verify()`、`cohort()` 和 `pairing.align()`。保留已有任务、起点、模型、权限、缓存、规模、测试和清单指纹分组，再加入场景与验收映射、材料与标准版本、主指标及单位。费用另核对币种、费率和缓存计费口径。每组列原始序号、分母、排除原因和同口径严格减量的中位数与范围，保留负值。禁止跨条件合并。
 
-- [ ] 写 `test_separate_incompatible_cohorts`，混入不同主指标、不同场景、镜像和未通过验收的样本。断言未通过者不计入中位数，不把毫秒和调用次数相加。另测 `test_no_eligible_pairs`，全部不可比时中位数为 `None`。加入两份使用同一清单 ID 的调研与办公任务，断言分为两组。
-- [ ] 在命令行和网页复用[配对清单](../../verification.md#配对清单)。以 A、B、C 三条基线及 C、A 两条复测验证配对顺序。B 必须保留为未知，A、C 各自核对。重复标签、复用同一运行、无基线的复测均拒绝。无清单时沿用等长入口。
-- [ ] 写 `test_comparable_is_not_verified`，用两份独立、质量合格而主指标持平的日志，断言 `preflight --require-comparable` 退出 0、`compare --require-verified` 退出 1。先运行 `test_series.py` 与 `test_preflight.py`，确认新增检查失败。
-- [ ] 在原有评测集上新增下列 5 对。扩展 `run_evaluation()`，仅在预期中声明时核对场景、质量状态和原因代码，保持现有样例兼容。
+- [x] 写 `test_separate_incompatible_cohorts`，混入不同主指标、不同场景、镜像和未通过验收的样本。断言未通过者不计入中位数，不把毫秒和调用次数相加。另测 `test_no_eligible_pairs`，全部不可比时中位数为 `None`。加入两份使用同一清单 ID 的调研与办公任务，断言分为两组。
+- [x] 在命令行和网页复用[配对清单](../../verification.md#配对清单)。以 A、B、C 三条基线及 C、A 两条复测验证配对顺序。B 必须保留为未知，A、C 各自核对。重复标签、复用同一运行、无基线的复测均拒绝。无清单时沿用等长入口。
+- [x] 写 `test_comparable_is_not_verified`，用两份独立、质量合格而主指标持平的日志，断言 `preflight --require-comparable` 退出 0、`compare --require-verified` 退出 1。先运行 `test_series.py` 与 `test_preflight.py`，确认新增检查失败。
+- [x] 在原有评测集上新增下列 5 对。扩展 `run_evaluation()`，仅在预期中声明时核对场景、质量状态和原因代码，保持现有样例兼容。
 
 | 受控对照 | 可比 | 已验证主指标下降 | 核对重点 |
 |---|---|---|---|
@@ -161,21 +161,23 @@
 | 实验放宽容差 | 否 | 否 | 目标名称相同仍拒绝比较 |
 | 论文与代码混合，漏跑测试 | 否 | 否 | 文稿通过仍需保留测试 |
 
-- [ ] 让预检、项目复测、已保存基线及选中问题共用判断。保留代码测试匹配数，另显示适用场景的验收匹配数。复跑两组单测及 `python -m agent_lens eval`。以现有 19 项为起点，预期共 24 项通过。
-- [ ] 编写复测说明。先固定任务条件、规则及依赖版本、主指标、必查项和纳入范围。每对只改一个因素，多对交替运行顺序。单份日志不能充当两次独立运行。真实效果与合成评测分开，缺少获准样本时只报告逻辑验证结果。
+- [x] 让预检、项目复测、已保存基线及选中问题共用判断。保留代码测试匹配数，另显示适用场景的验收匹配数。复跑两组单测及 `python -m agent_lens eval`。以现有 19 项为起点，预期共 24 项通过。
+- [x] 编写复测说明。先固定任务条件、规则及依赖版本、主指标、必查项和纳入范围。每对只改一个因素，多对交替运行顺序。单份日志不能充当两次独立运行。真实效果与合成评测分开，缺少获准样本时只报告逻辑验证结果。
 
 ## 任务 6　更新项目定位、报告与示例入口
 
-**文件**　修改 `README.md`、`README.zh-CN.md`、`pyproject.toml`、`CHANGELOG.md`、`docs/verification.md`、`docs/reference.md`、`agent_lens/cli.py`、`report.py`、`web/index.html`、`web/app.js`、`web/insights.js`、`web/evidence.js`、`web/retest.js` 和 `tests/test_report.py`、`tests/test_cloud_review.py`、`tests/review.test.js`、`tests/dashboard.browser.cjs`。
+**文件**　新增 `agent_lens/presentation.py`、`examples/custom-before.jsonl` 和 `examples/custom-after.jsonl`。修改 `README.md`、`README.zh-CN.md`、`pyproject.toml`、`CHANGELOG.md`、`docs/verification.md`、`docs/reference.md`、`agent_lens/cli.py`、`report.py`、`web/index.html`、`web/app.js`、`web/insights.js`、`web/evidence.js`、`web/retest.js` 和 `tests/test_report.py`、`tests/test_cloud_review.py`、`tests/review.test.js`、`tests/dashboard.browser.cjs`。
 
 **接口**　各入口只渲染任务 1 至 5 的场景、质量、指标和证据字段。旧结果缺少新版字段时显示口径提示。沿用首页方向“面向通用 AI Agent 的行为分析、规则评估与工作流优化工具”。每个入口清楚标明可用范围与计划功能。
 
-- [ ] 在报告和浏览器测试中加入 `writing_without_coverage`、`mixed_missing_test`、`dependency_source_link`。断言论文页区分不适用与未知，混合任务展示漏测，规则链接指向正确轮次和规则行，包括超出首批展示范围的记录。
-- [ ] 用没有问题卡的实验运行，在会话与轮次入口分别选择复测。范围比较不发送 `issue`。保存后重载，活动时长 1200 → 900 ms，命令行、网页与离线报告均显示减少 300 ms。再从问题卡进入，核对单项目标没有被会话指标覆盖。
-- [ ] 在 `test_cloud_review.py` 中用虚构的路径、验收文本和标识作为检测标记，断言新增内容不会进入脱敏预检、默认模型预览或请求体。使用本地模拟接收端。先跑报告、隐私与界面测试，确认新断言失败。
-- [ ] 按任务选择显示验收、开销和证据。默认展示适用项与阻断原因。独立列出确认和推测的依赖，标明归因覆盖率和缺测。命令行、网页、离线报告采用相同提示和单位，旧代码视图继续显示用例与覆盖率。
-- [ ] 中英文首页各给出论文、实验、编程三条可复制命令，补充自定义清单示例和隐私说明。更新软件包描述、命令行帮助、评测计数和变更记录。发布信息仅在功能可用后更新。
-- [ ] 逐条运行 README 命令并核对退出码。运行下面的整体验收，在现有浏览器测试环境中检查中英文、窄屏和桌面布局，确认旧项目仍可回放，默认没有外部传输。
+- [x] 在报告和浏览器测试中加入 `writing_without_coverage`、`mixed_missing_test`、`dependency_source_link`。断言论文页区分不适用与未知，混合任务展示漏测，规则链接指向正确轮次和规则行，包括超出首批展示范围的记录。
+- [x] 用没有问题卡的实验运行，在会话与轮次入口分别选择复测。范围比较不发送 `issue`。保存后重载，活动时长 1200 → 900 ms，命令行、网页与离线报告均显示减少 300 ms。再从问题卡进入，核对单项目标没有被会话指标覆盖。
+- [x] 在 `test_cloud_review.py` 中用虚构的路径、验收文本和标识作为检测标记，断言新增内容不会进入脱敏预检、默认模型预览或请求体。使用本地模拟接收端。先跑报告、隐私与界面测试，确认新断言失败。
+- [x] 按任务选择显示验收、开销和证据。默认展示适用项与阻断原因。独立列出确认和推测的依赖，标明归因覆盖率和缺测。命令行、网页、离线报告采用相同提示和单位，旧代码视图继续显示用例与覆盖率。
+- [x] 中英文首页各给出论文、实验、编程三条可复制命令，补充自定义清单示例和隐私说明。更新软件包描述、命令行帮助、评测计数和变更记录。发布信息仅在功能可用后更新。
+- [x] 逐条运行 README 命令并核对退出码。运行下面的整体验收，在现有浏览器测试环境中检查中英文、窄屏和桌面布局，确认旧项目仍可回放，默认没有外部传输。
+
+**首批验收范围**　使用合成样例和隔离用户目录验证两份 README 的应用命令。启动服务时不打开桌面，模型使用本地模拟接收端。安装验证使用离线构建的 wheel，未执行联网克隆、升级或发布。
 
 ## 任务 7　补齐数据分析、文献调研与日常办公
 

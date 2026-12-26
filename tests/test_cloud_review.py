@@ -7,13 +7,45 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agent_lens.advisor import AdvisorError, LocalModel, Reviews
+from agent_lens.analyze import analyze
 from agent_lens.context import diagnose
 from agent_lens.instructions import read_instructions, rule_samples
 from agent_lens.model_settings import PRESETS, Settings
-from agent_lens.schema import Event
+from agent_lens.preflight import inspect_run
+from agent_lens.schema import Event, load_events
 
 
 class CloudReviewTests(unittest.TestCase):
+    def test_local_scenario_and_dependency_evidence_stays_out_of_model_requests(self):
+        root = Path(__file__).resolve().parents[1] / 'examples'
+        rows = load_events(root / 'writing-before.jsonl')
+        spec = rows[0].metadata['evaluation']
+        spec['input_revision'] = 'REVISION_PRIVATE'
+        spec['requirements'][0].update(criterion='CRITERION_PRIVATE', id='CHECK_PRIVATE')
+        rows[-2].metadata['review']['requirement_id'] = 'CHECK_PRIVATE'
+        rows[-1].metadata['acceptance_checks'][0]['id'] = 'CHECK_PRIVATE'
+        for event in rows[1:5]:
+            event.path = 'PATH_PRIVATE/SKILL.md'
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp)
+            (project / 'AGENTS.md').write_text('Read [RULE_PRIVATE](PATH_PRIVATE/SKILL.md).', encoding='utf8')
+            summary = analyze(rows, project, include_context=True)
+            self.assertIn('PATH_PRIVATE', json.dumps(summary['rule_dependencies']))
+            self.report = summary['context']
+            self.assertEqual(self.report['insights']['quality']['state'], 'passed')
+            params = self.snapshot()
+            local = self.call('prompt', params)
+            preview = self.call('consent', params)
+            self.send.assert_not_called()
+            self.call('review', dict(params, grant=preview['grant'], authorized=True))
+            self.send.assert_called_once()
+            body = self.send.call_args.args[2]
+            self.assertEqual(preview['body'], body)
+            public, _ = inspect_run(rows)
+            self.assertEqual(public['scenarios'], ['writing'])
+            for packet in (public, local, preview, body):
+                self.assertNotIn('PRIVATE', json.dumps(packet))
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

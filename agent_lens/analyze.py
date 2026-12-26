@@ -135,6 +135,8 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
         # Only the local rule view gets the cited lines. The model receives aliases instead.
         references = {(ref['file'], ref['line']) for finding in result['context']['findings']
                       for ref in finding['rules']}
+        references.update((edge['source'], edge['line']) for edge in graph['edges']
+                          if edge['relation'] == 'reference')
         for doc in instructions.documents:
             doc['stats']['references'] = [
                 {'line': number, 'excerpt': line.strip()[:240]}

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from agent_lens.analyze import analyze
 from agent_lens.cli import main
-from agent_lens.preflight import inspect_run, preflight
+from agent_lens.preflight import inspect_run, preflight, render
 from agent_lens.schema import read_events
 
 EXAMPLES = Path(__file__).resolve().parents[1] / 'examples'
@@ -58,12 +58,57 @@ class BehaviorProjectionTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_comparable_is_not_verified(self):
+        before = EXAMPLES/'writing-before.jsonl'
+        with tempfile.TemporaryDirectory() as temp:
+            after = Path(temp)/'independent.jsonl'
+            rows = [json.loads(line) for line in before.read_text(encoding='utf8').splitlines()]
+            for row in rows:
+                row['session_id'] = 'private-retest'
+                row['ts'] = row['ts'].replace('T09:', 'T10:')
+            after.write_text('\n'.join(map(json.dumps, rows)), encoding='utf8')
+            with redirect_stdout(io.StringIO()) as buf:
+                self.assertEqual(0, main(['preflight', '--before', str(before), '--after', str(after),
+                                          '--json', '--require-comparable']))
+            data = json.loads(buf.getvalue())
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(1, main(['compare', str(before), str(after), '--require-verified']))
+        self.assertEqual((1, 0, 0), (data['comparable'], data['verified'], data['median_reduction']))
+        self.assertEqual((0, 1), (data['matched_checks'], data['matched_acceptance']))
+        self.assertTrue(data['samples'][0]['quality']['scenario_matches'])
+        for token in ('private-', 'draft-v1', 'claim-and-source', 'fingerprint', 'review-01'):
+            self.assertNotIn(token, buf.getvalue())
+
+    def test_excluded_groups_keep_denominators_and_safe_reasons(self):
+        result = preflight([EXAMPLES/'writing-before.jsonl', EXAMPLES/'experiment-before.jsonl'],
+                           [EXAMPLES/'writing-omitted.jsonl', EXAMPLES/'experiment-drift.jsonl'])
+        self.assertIsNone(result['median_reduction'])
+        self.assertEqual(0, result['matched_acceptance'])
+        self.assertEqual(2, len(result['groups']))
+        for i, group in enumerate(result['groups'], 1):
+            self.assertEqual(([i], [], 1, 0), tuple(
+                group[k] for k in ('all_pairs', 'pairs', 'total_pairs', 'valid_pairs')))
+            self.assertIsNone(group['median_reduction'])
+            self.assertEqual(result['samples'][i-1]['reasons'], group['excluded'][0]['reasons'])
+        for lang in ('zh', 'en'):
+            with redirect_stdout(io.StringIO()) as output:
+                render(result, lang)
+            self.assertNotIn('None', output.getvalue())
+            self.assertIn('0/1', output.getvalue())
+        for token in ('draft-v1', 'example-data-v1', 'fingerprint', 'review-01', 'claim-and-source'):
+            self.assertNotIn(token, json.dumps(result))
+
     def test_experiment_preflight_reports_milliseconds_without_code_fields(self):
         data = preflight([EXAMPLES/'experiment-before.jsonl'], [EXAMPLES/'experiment-after.jsonl'])
+        self.assertEqual(0, data['code_pairs'])
+        with redirect_stdout(io.StringIO()) as output:
+            render(data, 'zh')
+        self.assertNotIn('代码测试目标匹配', output.getvalue())
         self.assertEqual((1,300), (data['verified'], data['median_reduction']))
         sample = data['samples'][0]
         self.assertEqual(('ms', 'activity_ms'), (sample['unit'], sample['primary_metric']))
         self.assertEqual([], sample['after']['missing'])
+        self.assertEqual([], sample['differences'])
         self.assertEqual('ms',data['groups'][0]['unit'])
         self.assertNotIn('example-data-v1',json.dumps(data))
 

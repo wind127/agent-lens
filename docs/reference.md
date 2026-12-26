@@ -12,6 +12,12 @@ raw JSONL ──> adapters / normalizer ──> agent-lens/0.1 events
 
 Agent Lens uses only the Python standard library at runtime. That keeps installation small and makes the project easy to embed in CI or wrap around a new harness.
 
+## From a trace to a retest
+
+`context.insights.quality` and each turn's `quality` summarize acceptance and evidence gaps for one run. For a pair, read `verification.quality` and `verification.reasons`. A checklist can pass on its own while a comparison finds that a previously required check disappeared. Only `strict_reduction` describes the verified scope's comparable difference. The other metrics carry their own coverage. See [controlled retests](verification.md#run-controlled-retests).
+
+单次运行与每轮的 `quality` 只根据当前记录判断。复测还会对照基线，核对原要求是否保留。跨场景批量结果按[预定配对和口径](verification.md#配对清单)分组。旧版结果缺少字段时，应使用原日志重算。离线报告会嵌入回放数据，包含路径、输入和输出。可点击步骤定位回放，点击规则来源查看文件与行号。
+
 ## Canonical event shape
 
 ```json
@@ -28,9 +34,17 @@ Run the [citation review](../examples/rule-review.jsonl) from a source checkout.
 python -m agent_lens analyze examples/rule-review.jsonl --project examples/rule-project --dependency-file review/SKILL.md --dependency-file review/check.py --dependency-file review/settings.json --json
 ```
 
-`analyze` and `serve` accept one project-relative or absolute in-project path per option. A file must also be reachable from a rule through permitted references. Resolve references relative to their source file. A standalone `--project path/to/AGENTS.md` binds only that file. Uploads and session switches need an explicit binding to use the startup project. No log or browser request can expand its allowlist. Local parsing neither executes scripts nor fetches remote links.
+`analyze`, `report` and `serve` accept one project-relative or absolute in-project path per option. A file must also be reachable from a rule through permitted references. Resolve references relative to their source file. A standalone `--project path/to/AGENTS.md` binds only that file. Uploads and session switches need an explicit binding to use the startup project. No log or browser request can expand its allowlist. Local parsing neither executes scripts nor fetches remote links.
 
 The shared limits are 512 KiB per file, 8 MiB and 256 files in total. The index stops at 8,192 edges and skips lines longer than 8,192 characters. Inspect `rule_dependencies.partial`, `limits` and each edge’s `status`. Directory inheritance and references are separate. Symbolic links, reparse points, unsafe paths and common credential filenames are blocked. Static recognition is conservative and cannot resolve arbitrary programs. Choose only files you trust.
+
+Export an offline copy of the same example with explicit file permissions. Only the current trace under `--project` uses this list. The baseline gets no additional permission. Leave out `--after-project` when granting dependency access. The file includes replay content, so inspect it before sharing.
+
+```bash
+python -m agent_lens report examples/rule-review.jsonl --project examples/rule-project --dependency-file review/SKILL.md --dependency-file review/check.py --dependency-file review/settings.json --output rules.html
+```
+
+离线报告的依赖许可仅适用于 `--project` 绑定的当前日志，不传给基线。指定许可时请省略 `--after-project`。规则行只展示来源位置与关系，原始日志中已有的文件内容仍会随回放导出。
 
 ### Recording the cause of a call
 
@@ -52,7 +66,7 @@ A minimal trace can put this object in a call's `metadata`. The [sample](../exam
 
 从源码目录运行[上面的命令](#rule-dependencies-and-call-attribution)。在网页中查看同一份样例，可用 [README 的启动命令](../README.zh-CN.md#追踪规则与调用)。
 
-**先区分扫描和实际读取。** 绑定目录时会扫描其中的 `AGENTS.md`。若只绑定一份全局 `AGENTS.md`，则只读该文件。要解析更多内容，在 `analyze` 或 `serve` 启动时逐个传入 `--dependency-file`。许可路径相对项目根目录，引用路径相对来源文件目录。每一级都需获准且能从规则追溯。导入或切换会话时须明确绑定启动项目，浏览器不能追加许可。未授权只表示分析器没有打开该文件，日志仍可能记录 Agent 实际读过它。
+**先区分扫描和实际读取。** 绑定目录时会扫描其中的 `AGENTS.md`。若只绑定一份全局 `AGENTS.md`，则只读该文件。要解析更多内容，在 `analyze`、`report` 或 `serve` 启动时逐个传入 `--dependency-file`。许可路径相对项目根目录，引用路径相对来源文件目录。每一级都需获准且能从规则追溯。导入或切换会话时须明确绑定启动项目，浏览器不能追加许可。未授权只表示分析器没有打开该文件，日志仍可能记录 Agent 实际读过它。
 
 **查看依赖链。** 样例从规则第 1 行指向 [Skill](../examples/rule-project/review/SKILL.md)，再到[脚本](../examples/rule-project/review/check.py)和[配置](../examples/rule-project/review/settings.json)。只做静态分析，不执行脚本、不访问外链。目录继承与文件引用分列。动态路径、越界、未授权、循环和超限都有状态。链接、重解析点及常见凭据路径受限。静态识别不能穷举每种语言的表达式，只授权可信的具体文件。
 
@@ -113,4 +127,8 @@ Agent Lens combines the most relevant pieces for a narrow review loop. It keeps 
 - [x] Timestamp-aware replay for real Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode logs
 - [x] Export a self-contained HTML review artifact
 - [x] GitHub Actions smoke checks for tests, evals, browser interactions and wheel installation
+- [x] Task acceptance and grouped retests for software, academic writing, experiments and mixed tasks
+- [x] Custom checklists and traceable rule dependencies
+- [ ] Dedicated metrics for data analysis, literature review and office work
+- [ ] Long-term outcome comparisons and recommendations based on repeated trials
 - [ ] Optional process and file-system correlation on Linux

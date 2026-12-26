@@ -141,13 +141,18 @@ def _rows(before, after, mode):
             raise ValueError('Invalid metric')
         if key == 'cost':
             delta, percent, desc = billing.compare(before, after, mode)
+        elif key in ('candidate_calls', 'candidate_bytes') and any(
+                s.get('candidate_evidence_complete') is not True for s in (before, after)):
+            delta = percent = None
+            desc = bi('Incomplete reread evidence', '重读证据不完整')
         elif a is None or b is None or mode == 'reanalysis':
             delta = percent = None
             desc = bi('Definitions differ or values missing', '口径不同或存在缺测')
         else:
             delta = round(a-b, 10)
             percent = round(100*delta/a, 2) if a else None
-            counts = [len(s['evidence'].get(key, [])) for s in (before, after)]
+            counts = [len(refs) if isinstance(refs, list) else 0
+                      for refs in (s['evidence'].get(key) for s in (before, after))]
             desc = bi(f'Evidence steps {counts[0]} → {counts[1]}', f'证据步骤 {counts[0]} → {counts[1]}')
         if delta is not None and key in ('tool_ms','activity_ms'):
             text = ' → '.join(f"{n}/{s['metrics']['calls']}" for n,s in zip(counts,(before,after)))
@@ -209,12 +214,27 @@ def _checklist_retention(before, after):
 
 def _consistent_counts(run):
     refs, measures = run['evidence'], run['metrics']
-    for field in ('calls', 'candidate_calls'):
+    for field in ('calls', 'candidate_calls', 'failed_calls'):
         indices = refs.get(field)
         if (not isinstance(indices, list) or not all(type(i) is int and i >= 0 for i in indices)
                 or len(set(indices)) != len(indices) or len(indices) != measures.get(field)):
             return False
-    return set(refs['candidate_calls']).issubset(refs['calls'])
+    return all(set(refs[key]).issubset(refs['calls']) for key in ('candidate_calls', 'failed_calls'))
+
+
+def _scenarios(run):
+    """Saved snapshots may predate the task declaration or contain arbitrary text."""
+    task = run.get('task')
+    names = task.get('scenarios') if isinstance(task, dict) else None
+    return list(names) if quality._names(names, quality._METHOD) else ['unknown']
+
+
+def _primary(run):
+    task = run.get('task')
+    metric = task.get('primary_metric') if isinstance(task, dict) else None
+    if metric in ('candidate_calls', 'activity_ms'):
+        return metric, METRICS[metric][0]
+    return 'unknown', 'unknown'
 
 
 def verify(before, after, issue=None):
@@ -235,14 +255,22 @@ def verify(before, after, issue=None):
     if before.get('multiple_tasks') or after.get('multiple_tasks'):
         reasons.append(bi('Select one task turn per log.', '包含多个任务，请分别选择对应轮次。'))
     acceptance = _checklist_retention(before, after)
-    if (acceptance['before_state'] != 'unknown' or acceptance['after_state'] != 'unknown') and (
-            acceptance['state'] not in ('same', 'expanded')):
+    checklist_ok = (acceptance['before_state'] == acceptance['after_state'] == 'unknown'
+                    or acceptance['state'] in ('same', 'expanded'))
+    if not checklist_ok:
         reasons.append(bi('Acceptance checklist missing, inconsistent or not fully passed.',
                           '验收清单缺失、前后不一致或未全部通过。'))
     if before.get('unparsed') or after.get('unparsed'):
         reasons.append(bi('A log has unparsed records. Check the original export.',
                           '日志含无法解析的记录，请核对原始导出。'))
     verdict = quality.compare_quality(before, after)
+    left, right = _scenarios(before), _scenarios(after)
+    verdict.update(before_scenarios=left, after_scenarios=right,
+                   scenario_matches=('unknown' not in left and set(left) == set(right)
+                                     and before['task'].get('mode') in ('declared', 'legacy')
+                                     and before['task'].get('mode') == after['task'].get('mode')
+                                     and before['task'].get('methods') == after['task'].get('methods')
+                                     and 'task_invalid' not in verdict['reason_codes']))
     for reason in verdict['reason_codes']:
         reasons.append(quality.QUALITY_REASONS.get(reason, quality.QUALITY_REASONS['task_invalid']))
     required = set()
@@ -266,17 +294,23 @@ def verify(before, after, issue=None):
         reasons.append(bi('Both runs must record task completion.', '缺少两次任务均完成的证据。'))
     if before.get('outstanding') or after.get('outstanding'):
         reasons.append(bi('A failure has no confirmed recovery.', '存在未确认恢复的失败调用。'))
-    checks = _code_checks(before, after, reasons) if verdict['code_required'] else []
+    code_reasons = []
+    checks = _code_checks(before, after, code_reasons) if verdict['code_required'] else []
+    reasons.extend(code_reasons)
     for side, run in (('before', before), ('after', after)):
         state = verdict[side + '_state']
         verdict[side + '_state'] = quality.acceptance_state(run, validated_state=state)
-        if quality.missing_required_cases(run):
+        if quality.missing_required_cases(run) and 'required_cases' not in verdict['reason_codes']:
+            verdict['reason_codes'].append('required_cases')
             reasons.append(bi('A predeclared test case was omitted.', '未执行事先声明的必要用例。'))
     if not reasons and (verdict['before_state'] != 'passed' or verdict['after_state'] != 'passed'):
         reasons.append(bi('Acceptance is incomplete.', '验收未通过或证据不完整。'))
     if verdict['code_required'] and (any(c['cases']['state'] == 'changed' for c in checks)
             or all(_number(s.get('coverage')) for s in (before,after)) and after['coverage'] < before['coverage']):
         verdict['after_state'] = 'failed'
+    verdict['acceptance_matched'] = (mode == 'rerun' and verdict['scenario_matches']
+                                     and checklist_ok and not code_reasons and not verdict['reason_codes']
+                                     and verdict['before_state'] == verdict['after_state'] == 'passed')
     states = {'passed': bi('Passed', '通过'), 'unknown': bi('Unknown', '未知'), 'failed': bi('Failed', '失败')}
     old, new = states[verdict['before_state']], states[verdict['after_state']]
     verdict['label'] = bi(f"Acceptance {old['en']} → {new['en']}", f"验收 {old['zh']} → {new['zh']}")
@@ -305,18 +339,23 @@ def verify(before, after, issue=None):
         metric = focus['metric']
         if metric:
             prior, current = (x['targets'].get(focus['target']) for x in (before, after))
+            x = y = None
+            desc = bi('The same operation or range cannot be checked.', '无法核对相同操作或读取范围。')
             if not prior or not current or prior['unknown'] or current['unknown']:
-                reasons.append(bi('The same operation or range cannot be checked.', '无法核对相同操作或读取范围。'))
+                reasons.append(desc)
+            elif any(type(row.get('count')) is not int or not _number(run['metrics'].get(metric))
+                     or not 0 <= row['count'] <= run['metrics'][metric]
+                     for row, run in ((prior, before), (current, after))):
+                desc = bi('Selected count is inconsistent with the scope.', '所选目标的次数与范围统计不符。')
+                reasons.append(desc)
             else:
                 x,y = prior['count'], current['count']
-                if not _number(x) or not _number(y):
-                    raise ValueError
-                rows.insert(0, dict(id='target', label=bi('Selected target · '+METRICS[metric][1]['en'],
-                                  '所选目标 · '+METRICS[metric][1]['zh']), unit='call', before=x, after=y,
-                                  delta=x-y if mode=='rerun' else None,
-                                  percent=round(100*(x-y)/x, 2) if x and mode=='rerun' else None,
-                                  coverage=bi('Same operation or range', '同一操作或范围')))
-                metric = 'target'
+                desc = bi('Same operation or range', '同一操作或范围')
+            rows.insert(0, dict(id='target', label=bi('Selected target · '+METRICS[metric][1]['en'],
+                              '所选目标 · '+METRICS[metric][1]['zh']), unit='call', before=x, after=y,
+                              delta=x-y if mode=='rerun' and x is not None else None,
+                              percent=round(100*(x-y)/x, 2) if x and mode=='rerun' else None, coverage=desc))
+            metric = 'target'
         else:
             reasons.append(bi('This finding needs a manual evidence check.', '此提示需要人工核对，不能以数量下降判定有效。'))
     target = next((r for r in rows if r['id'] == metric), None)
@@ -340,12 +379,15 @@ def group_key(base):
     checks = sorted((k, sorted(v.get('case_ids') or [])) for k,v in base['checks'].items())
     checklist = sorted((base.get('acceptance') or {}).get('checks') or {})
     bill = base.get('billing')
-    return fingerprint((base['definition'], base['scope'], base['conditions'], checks, checklist,
-                        base['task']['fingerprint'], base['task']['primary_metric'],
+    task = base.get('task') if isinstance(base.get('task'), dict) else {}
+    # The declaration fingerprint covers material, protocol, standards and test IDs.
+    return fingerprint((base.get('definition'), base['scope'], base['conditions'], checks, checklist,
+                        task.get('mode'), sorted(_scenarios(base)), task.get('methods'),
+                        task.get('fingerprint'), _primary(base),
                         bill.get('basis') if isinstance(bill, dict) else None))
 
 
-def _aggregate(pairs, ids, before, after):
+def _aggregate(pairs, ids, before, after, total_pairs):
     values = defaultdict(list)
     charges = []
     for i in ids:
@@ -364,7 +406,7 @@ def _aggregate(pairs, ids, before, after):
         # Subtract and aggregate unrounded amounts before converting to JSON numbers.
         with localcontext(MONEY):
             deltas = [a-b for a,b in charges]
-            complete = len(charges) == len(ids)
+            complete = len(charges) == total_pairs
             rows.append(dict(id='cost', unit=METRICS['cost'][0], label=METRICS['cost'][1],
                              n=len(charges), median=float(median(deltas)),
                              min=float(min(deltas)), max=float(max(deltas)),
@@ -372,6 +414,26 @@ def _aggregate(pairs, ids, before, after):
                              total_after=float(sum(b for a,b in charges)) if complete else None,
                              total_reduction=float(sum(deltas)) if complete else None))
     return rows
+
+
+def _group_summary(pairs, all_ids, before, after):
+    valid = [i for i in all_ids if pairs[i-1]['comparable']]
+    excluded = [dict(pair=i, reasons=pairs[i-1]['reasons']) for i in all_ids if not pairs[i-1]['comparable']]
+    values = [pairs[i-1]['strict_reduction'] for i in valid]
+    base = before[all_ids[0]-1]
+    metric, unit = _primary(base)
+    return dict(all_pairs=all_ids, pairs=valid, total_pairs=len(all_ids), valid_pairs=len(valid),
+                excluded=excluded, scenarios=_scenarios(base), primary_metric=metric, unit=unit,
+                median_reduction=median(values) if values else None,
+                min_reduction=min(values, default=None), max_reduction=max(values, default=None),
+                metrics=_aggregate(pairs, valid, before, after, len(all_ids)))
+
+
+def _test_match(before, after):
+    """Target-level match only. A matching target may still have dropped cases."""
+    passed = {k for k, v in before['checks'].items() if v.get('known') and v.get('status') == 'ok'}
+    current = {k: v.get('status') for k, v in after['checks'].items() if v.get('known')} if after else {}
+    return len(passed), bool(passed) and passed.issubset(current) and all(v == 'ok' for v in current.values())
 
 
 def cohort(before, after):
@@ -383,16 +445,24 @@ def cohort(before, after):
             raise ValueError('Duplicate session or export. Select distinct runs.')
     pairs, grouped = [], defaultdict(list)
     for i, (a, b) in enumerate(zip(before, after), 1):
+        grouped[group_key(a)].append(i)
         if b is None:
             pairs.append(dict(mode='missing_retest', comparable=False, verified=False,
                               strict_reduction=None, quality_preserved=None, metrics=[], checks=[],
+                              quality=dict(before_scenarios=_scenarios(a), after_scenarios=['unknown'],
+                                           code_required='code' in _scenarios(a) or quality.has_code_conflict(a),
+                                           before_state=quality.acceptance_state(a), after_state='unknown',
+                                           scenario_matches=False, acceptance_matched=False, reason_codes=[]),
                               reasons=[bi('Retest not supplied.', '未提供复测。')]))
-            continue
-        pair = verify(a, b)
-        pairs.append(pair)
-        if pair['comparable']:
-            grouped[group_key(a)].append(i)
-    groups = [dict(pairs=ids, metrics=_aggregate(pairs, ids, before, after)) for ids in grouped.values()]
+        else:
+            pairs.append(verify(a, b))
+        pairs[-1]['check_count'], pairs[-1]['matched_checks'] = (
+            _test_match(a, b) if pairs[-1]['quality']['code_required'] else (0, False))
+    groups = [_group_summary(pairs, ids, before, after) for ids in grouped.values()]
     return dict(pairs=pairs, valid_pairs=sum(len(g['pairs']) for g in groups), total_pairs=len(pairs),
                 missing_retests=sum(b is None for b in after), groups=groups,
+                code_pairs=sum(p['quality']['code_required'] for p in pairs),
+                matched_checks=sum(p['matched_checks'] for p in pairs),
+                matched_acceptance=sum(p['quality']['acceptance_matched'] for p in pairs),
+                median_reduction=groups[0]['median_reduction'] if len(groups)==1 else None,
                 metrics=groups[0]['metrics'] if len(groups)==1 else [])

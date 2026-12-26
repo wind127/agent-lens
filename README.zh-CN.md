@@ -2,9 +2,9 @@
 
 [English](README.md) · **简体中文** · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
 
-**Agent Lens 旨在成为面向通用 AI Agent 的行为分析、规则评估与工作流优化工具。**
+**Agent Lens 是面向通用 AI Agent 的行为分析、规则评估与工作流优化工具。**
 
-在本机回放日志，追踪文件读取、工具耗时与失败恢复。当前源码可按任务比较两次独立运行。论文修订核对终稿和评审记录，计算实验核对预定协议和实测值，软件开发核对测试用例与覆盖率。[试用跨场景复测](#产品方向)
+在本机回放会话，从耗时和 Token 追到具体调用。对照两次独立运行，核对规则或流程调整后保留了哪些验收要求、哪些指标发生了变化。调用减少、质量保持和费用下降各自需要证据。
 
 [![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -13,6 +13,24 @@
 **为什么要读两次 `src/auth.py`？** **16:00:04**，鉴权测试失败。请求没带令牌，服务本应返回 401，却返回了 HTTP 200。助手在 **16:00:05** 重新检查鉴权逻辑，**16:00:07** 修改代码，**16:00:08** 再次运行同一个测试，这次通过了。
 
 支持 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode**。查看证据、对比复测都无需 API Key。需要模型帮忙判断时，可以[切换已保存的配置](#模型设置)，发送前先[核对云端请求内容](#云端分析授权)。
+
+### 用三组样例试跑
+
+从当前源码根目录执行。三组数据均为合成样例，无需 API Key。已发布版本的功能以对应版本说明为准。
+
+```bash
+python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified --lang zh
+python -m agent_lens compare examples/experiment-before.jsonl examples/experiment-after.jsonl --require-verified --lang zh
+python -m agent_lens compare examples/retest-before.jsonl examples/retest-after.jsonl --require-verified --lang zh
+```
+
+| 场景 | 验收依据 | 本次结果 |
+|---|---|---|
+| 论文写作 | 终稿与引文核查记录一致 | 候选调用 3 → 1 次 |
+| 科学实验 | 协议不变，两次测量均在容差内 | 工具活动时长 1200 → 900 ms |
+| 软件开发 | 保留测试目标和用例，覆盖率维持 92% | 候选调用 2 → 0 次 |
+
+[自定义清单与漏测示例](#按场景复测) · [追踪规则来源](#追踪规则与调用) · [复测步骤](docs/verification.md#复测步骤)
 
 ## 一分钟启动
 
@@ -244,7 +262,7 @@ python -m agent_lens project-review --project examples/context-project --before 
 
 省略 `--after` 可以先查找反复出现的问题。默认按列表顺序配对。复测缺交或顺序不同时，给 `preflight` 或 `project-review` 加上 [`--pair-plan pairs.json`](docs/verification.md#配对清单)。未交的运行保留为未知。不同条件下的结果分组展示。
 
-请查看 `evaluation.verification` 中的检查结果和有效配对数。兼容字段 `matched_checks` 只表示测试匹配情况。用 `--after-project` 指定另一份规则目录，或用 `--ai-model 模型名` 让本地模型排出优先级。详见[指标定义与限制](docs/audit.md#简体中文)。
+在 `evaluation.verification` 核对原配对序号、有效数和排除原因。`matched_checks` 统计测试目标匹配的配对，`matched_acceptance` 统计场景验收匹配的配对。两者都不能单独证明可比。详见[配对清单](docs/verification.md#配对清单)和[指标定义](docs/audit.md#简体中文)。
 
 </details>
 
@@ -290,7 +308,7 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 python -m agent_lens eval
 ```
 
-[19 个可重复运行的评测用例](evals/README.md)覆盖会话回放、有价值的回读、失败重试、规则变更，以及复测时保留原用例、替换用例和漏跑整组测试的情况。无需模型即可运行。
+[24 个可重复运行的评测用例](evals/README.md)覆盖会话回放、必要复核、失败重试、规则变更和跨场景验收。包括替换引文核查、放宽容差、漏跑测试等反例。无需模型即可运行。
 
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>
@@ -305,7 +323,7 @@ python -m agent_lens eval
 
 ## 隐私
 
-服务只监听 `127.0.0.1`。Agent Lens 不发送遥测数据，原始日志留在本机。可选的云端分析只发送[你已授权的脱敏证据](#云端分析授权)。日志和导出的报告可能包含提示词、凭据、源代码或工具输出，分享前请先检查。
+服务只监听 `127.0.0.1`。Agent Lens 不发送遥测数据，原始日志留在本机。可选的云端分析只发送[你已授权的脱敏证据](#云端分析授权)。日志和导出的报告可能包含提示词、凭据、源代码或工具输出，分享前请先检查。 仅核对字段时用 [preflight](docs/verification.md#配对清单)。它省略正文和标识，行为统计仍可能具有辨识度。报告和完整 JSON 可能保留规则路径、验收文本和原始记录。
 
 ## 产品方向
 
@@ -321,14 +339,19 @@ python -m agent_lens serve --file examples/rule-review.jsonl --project examples/
 
 ### 按场景复测
 
-从源码目录运行以下合成样例。论文复测保留了终稿引文核查，候选调用从 3 次降到 1 次。实验两次重复测量均符合预定容差，工具活动时长从 1200 毫秒降到 900 毫秒。
+**自定义验收。** [交接单基线](examples/custom-before.jsonl)与[复测](examples/custom-after.jsonl)使用 `other` 场景和 `custom` 方法。交付日期必须与批准的日程一致。终稿的核查范围、版本和内容指纹需要与人工核查记录相符。
 
 ```bash
-python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified --lang zh
-python -m agent_lens compare examples/experiment-before.jsonl examples/experiment-after.jsonl --require-verified --lang zh
+python -m agent_lens compare examples/custom-before.jsonl examples/custom-after.jsonl --require-verified --lang zh
 ```
 
-把复测文件换成 [writing-omitted.jsonl](examples/writing-omitted.jsonl) 或 [experiment-drift.jsonl](examples/experiment-drift.jsonl)，命令会返回 1 并指出跳过的检查或超差的测量。混合任务保留每个场景的要求，未声明场景的旧日志沿用代码检查。数据分析、文献调研和日常办公可用[自定义验收](docs/verification.md#按场景验收)，专属方法仍在规划中。
+**混合任务。** 下面的命令预期返回 1。论文核查通过，代码覆盖率仍为 92%，但两项测试只跑了一项。缺失的测试阻止严格比较。
+
+```bash
+python -m agent_lens compare examples/mixed-before.jsonl examples/mixed-omitted.jsonl --require-verified --lang zh
+```
+
+另可试用[替换引文核查](examples/writing-replaced.jsonl)、[跳过核查](examples/writing-omitted.jsonl)、[放宽容差](examples/experiment-loosened.jsonl)和[测量超差](examples/experiment-drift.jsonl)。未声明场景的旧日志沿用代码验收。数据分析、文献调研和日常办公已支持[自定义验收](docs/verification.md#按场景验收)，专属指标和跨期效果分析仍在规划中。
 
 [产品设计](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [指标字典](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [实施计划](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md)
 

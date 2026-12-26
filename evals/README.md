@@ -2,7 +2,7 @@
 
 ## Deterministic suite
 
-Run `python -m agent_lens eval` at the repository root. The [19 deterministic cases](cases.json) use fixed canonical, Codex, Antigravity, Cursor, Cline, OpenCode and AGENTS.md revision fixtures. Three cases compare the same [baseline](../examples/retest-before.jsonl) with different retests.
+Run `python -m agent_lens eval` at the repository root. The [24 deterministic cases](cases.json) use fixed canonical, Codex, Antigravity, Cursor, Cline, OpenCode and AGENTS.md revision fixtures. Three cases compare the same [baseline](../examples/retest-before.jsonl) with different retests.
 
 | Retest | First target | Second target | Comparable | Verified |
 | --- | --- | --- | --- | --- |
@@ -11,6 +11,29 @@ Run `python -m agent_lens eval` at the repository root. The [19 deterministic ca
 | [One target omitted](../examples/retest-missing.jsonl) | same | missing | no | no |
 
 The replacement keeps both passing counts and 92% coverage. The first target has **2 retained, 1 missing, 1 added**. Inspect `verification.checks[].cases` with `compare --json`. The negative examples pass the evaluation when Agent Lens withholds verification. See [case evidence and CLI exit codes](../docs/verification.md#check-the-executed-cases).
+
+### Five controlled comparisons
+
+These synthetic traces test the verification logic. A smaller observed value counts as a verified reduction only when both runs pass the same acceptance criteria and their conditions match.
+
+| Baseline | Retest | Observed primary metric | Comparable | Verified reduction | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| [Writing](../examples/writing-before.jsonl) | [Citation checked](../examples/writing-after.jsonl) | 3 → 1 candidate calls | Yes | 2 calls | The review covers the final claim and source. |
+| [Writing](../examples/writing-before.jsonl) | [Citation check replaced](../examples/writing-replaced.jsonl) | 3 → 1 candidate calls | No | — | Both checklists have one passing item. A formatting check replaced the citation check (`spec_changed`). |
+| [Experiment](../examples/experiment-before.jsonl) | [Fixed protocol](../examples/experiment-after.jsonl) | 1200 → 900 ms active time | Yes | 300 ms | Both observations, 9.5 and 10.5 points, meet the inclusive target of 10 ± 0.5. |
+| [Experiment](../examples/experiment-before.jsonl) | [Wider tolerance](../examples/experiment-loosened.jsonl) | 1200 → 900 ms active time | No | — | The same results meet both protocols, but the tolerance rose to ±1.0 (`spec_changed`). |
+| [Writing and code](../examples/mixed-before.jsonl) | [One test omitted](../examples/mixed-omitted.jsonl) | 3 → 1 candidate calls | No | — | Citation review passes and coverage stays at 92%. Only one of two required test targets ran (`required_cases`). |
+
+The [explicitly skipped review](../examples/writing-omitted.jsonl) and [out-of-tolerance result](../examples/experiment-drift.jsonl) illustrate separate failures. In those examples the original criteria stay fixed.
+
+In a comparison case, `verification` requires `verified`, `comparable` and the ordered test target states in `cases`. Optionally assert `strict_reduction` (including `null` for a blocked comparison) and selected fields from `quality`, `acceptance` or `metric`. The metric comes from the row selected by `verification.focus`. For example, `"quality":{"after_state":"failed","reason_codes":["required_cases"]}` checks the retest verdict and its exact list of reason codes. Unknown fields and empty assertion objects fail the check.
+
+### Retesting a workflow
+
+1. Before collecting logs, record the task, starting revisions, model, permissions, cache state, scale, rule and dependency versions, primary metric and unit. Fix the required checks, inclusion criteria and planned pairs.
+2. Change one factor per pair. Capture independent runs. Run the baseline first in one pair and the retest first in the next. Replaying a single export cannot supply a second observation.
+3. Check comparability with `preflight --require-comparable`. Use `compare --require-verified` to require a decrease. Keep missing and excluded pairs in the count with their reasons. Report signed reductions within matching conditions and units.
+4. Report real observations separately from the synthetic suite. Without authorized samples, report only the logic checks.
 
 ## Review rubric
 

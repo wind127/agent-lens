@@ -291,6 +291,21 @@ const Review = (() => {
     return {rows, steps, system, checkpoints, start, duration, timed: duration > 0, reads};
   }
 
+  // Evidence uses event indices, including launch and return records folded
+  // into their call. Keep system copies distinct from that call.
+  function evidenceIndex(review) {
+    if (!review.evidence) {
+      const lookup = new Map();
+      for (const list of [review.steps,review.system]) for (const step of list) {
+        for (const index of [step.index,step.launch?.index,step.result?.index]) {
+          if (Number.isInteger(index)) lookup.set(index,step);
+        }
+      }
+      review.evidence = lookup;
+    }
+    return review.evidence;
+  }
+
   function visible(step, cursor) {
     const result = step.result?.index < cursor ? step.result : step.launch?.index < cursor ? step.launch : null;
     const waiting = step.result && !result && !step.failed;
@@ -360,7 +375,7 @@ const Review = (() => {
     return out;
   }
 
-  return {build, select, visible, tracks, timeAxis, clockParts, instantOf, fileStats, resultPreview, preview, shortPath, commandText, outputText};
+  return {build, evidenceIndex, select, visible, tracks, timeAxis, clockParts, instantOf, fileStats, resultPreview, preview, shortPath, commandText, outputText};
 })();
 
 if (typeof module !== 'undefined') module.exports = Review;

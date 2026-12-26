@@ -178,7 +178,9 @@ function dialog(kind) {
     }, icon('copy'), t('copy'));
     const head = el('div', 'card-head');
     head.append(el('b', '', t('setupTitle')), copy);
-    body.replaceChildren(el('p', '', t('overview')), head, code, el('p', '', t('privateNote')));
+    body.replaceChildren(el('p', '', t('overview')), el('p','muted',dual(
+      'Analysis uses recorded checks. Automatic assessment of the deliverable itself is outside the current scope.',
+      '分析依据日志中的核查记录。当前版本不自动评定交付物本身的质量。')),head,code,el('p','',t('privateNote')));
   } else if (kind === 'tokenDetails') {
     const usage = summary.token_usage || {unsplit_tokens: summary.tokens};
     const list = el('dl', 'usage');

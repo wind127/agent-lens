@@ -50,7 +50,7 @@ def _group(events, scan, graph):
                       same_text=sum(a['reason']=='same_text' for a in summary['accesses']),
                       verified=sum(x=='ok' for x in checks.values()), omitted=summary['context']['omitted'])
     insights = summary['context']['insights']
-    return metrics, signals, checks, insights['baseline'], insights['behavior']
+    return metrics, signals, insights['baseline'], insights['behavior']
 
 
 def _behavior(runs):
@@ -100,47 +100,45 @@ def review_series(before, after, project, after_project=None, *, pair_plan=None,
         for events in traces:
             if events is None:
                 baselines[-1].append(None)
-                dataset.append(({}, {}))
+                dataset.append({})
                 continue
             sid, fingerprint = _identity(events)
             if sid in ids or fingerprint in hashes:
                 raise ValueError('Duplicate session or export. Select distinct runs, not mirrors.')
             ids.add(sid)
             hashes.add(fingerprint)
-            metrics, signals, checks, snapshot, observed = _group(events, scan, graph)
+            metrics, signals, snapshot, observed = _group(events, scan, graph)
             observations.append(observed)
             baselines[-1].append(snapshot)
             total.update(metrics)
-            dataset.append((signals,checks))
+            dataset.append(signals)
         stats.append(dict(total))
         behavior.append(_behavior(observations))
         datasets.append(dataset)
     groups, findings = [], []
-    candidates = Counter(k for signals,_ in datasets[0] for k in signals)
+    candidates = Counter(k for signals in datasets[0] for k in signals)
     for key,n in candidates.most_common():
         if n<2:
             continue
         code,name,_ = key
-        refs = [dict(session=i,indices=sorted(set(signals[key]))) for i,(signals,_) in enumerate(datasets[0],1) if key in signals]
+        refs = [dict(session=i,indices=sorted(set(signals[key]))) for i,signals in enumerate(datasets[0],1) if key in signals]
         uid = 'E'+str(len(groups)+1)
         groups.append(dict(id=uid,code=code,target=name,evidence=refs,rule=_rule(code,name),
-                           counterexamples=[i for i,(signals,_) in enumerate(datasets[0],1) if key not in signals],
-                           verify={'en':'Compare the same task and test coverage in independent sessions.',
-                                   'zh':'在独立会话中复做同一任务，核对相同测试和覆盖范围。'},
-                           after_sessions=sum(key in signals for signals,_ in datasets[1]) if complete else None))
+                           counterexamples=[i for i,signals in enumerate(datasets[0],1) if key not in signals],
+                           verify={'en':'Repeat the task independently and check the same acceptance criteria.',
+                                   'zh':'在独立会话中复做同一任务，按相同标准验收。'},
+                           after_sessions=sum(key in signals for signals in datasets[1]) if complete else None))
         findings.append(dict(id=uid,code=code,count=n,indices=[],rule_ids=[],sessions=[r['session'] for r in refs]))
-    paired = []
     verification = cohort(*baselines)
-    for idx,((_,old),(_,new)) in enumerate(zip(*datasets),1):
-        passed = {k for k,v in old.items() if v=='ok'}
-        matched = bool(passed) and all(new.get(k)=='ok' for k in passed) and all(v=='ok' for v in new.values())
-        paired.append(dict(pair=idx, checks=len(passed), matched=matched,
-                           verified=verification['pairs'][idx-1]['verified']))
-    matched = sum(x['matched'] for x in paired)
+    paired = [dict(pair=idx, checks=p['check_count'], matched=p['matched_checks'],
+                   acceptance_matched=p['quality']['acceptance_matched'], verified=p['verified'])
+              for idx,p in enumerate(verification['pairs'], 1)]
+    matched = verification['matched_checks']
     evaluation = dict(before=stats[0],after=stats[1] or None,
                       behavior=dict(before=behavior[0], after=behavior[1]),
                       delta={k:stats[1][k]-v for k,v in stats[0].items()} if complete else None,
                       pairs=paired, verification=verification, matched_checks=matched,
+                      matched_acceptance=verification['matched_acceptance'],
                       comparable=verification['valid_pairs']==len(before),
                       rules=[dict(files=len(scan.documents),lines=sum(d['stats']['lines'] for d in scan.documents))
                              for scan in scans] if after_project else None)

@@ -1,4 +1,4 @@
-"""Agent Lens: inspect what coding agents did, with evidence."""
+"""Agent Lens analyzes AI agent behavior, evaluates rules and helps improve workflows."""
 from pathlib import Path
 
 __version__ = "0.10.1"
