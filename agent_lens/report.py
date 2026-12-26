@@ -121,7 +121,7 @@ def export_report(
         <section>
           <h2>AGENTS.md and run comparison</h2>
           <div class="cards">
-            {card('Score delta', f"{delta.get('score_delta', 0):+d}", f"{comparison.get('before', {}).get('rationality_score', 0)} → {comparison.get('after', {}).get('rationality_score', 0)}")}
+            {card('Tool score change · 工具评分变化', f"{delta.get('score_delta', 0):+d}", f"{comparison.get('before', {}).get('rationality_score', 0)} → {comparison.get('after', {}).get('rationality_score', 0)}")}
             {card('Failure delta', f"{delta.get('failures', 0):+d}", 'after minus before')}
             {card('Events delta', f"{delta.get('events', 0):+d}", 'after minus before')}
             {rule_cards}
@@ -247,7 +247,9 @@ document.addEventListener('click', event => {
 </script>
 </main></body></html>"""
     cards = "".join([
-        card('Review score', f"{summary.get('rationality_score', 0)}/100", 'rule-based estimate'), card('Events', summary.get('events', 0), f"{summary.get('sessions', 0)} session(s)"), card('Failure signals', summary.get('failures', 0), f"{summary['success_ratio']:.1%} tool success" if summary.get('success_ratio') is not None else 'Unknown'), card('Tokens', (info['metrics']['tokens'] if info else summary.get('tokens')) or 'Unknown', 'input + output + unsplit'), card('Raw records',summary.get('raw_records')),card('Tool calls',summary.get('tool_calls')),card('Task notices',summary.get('notifications')),card('Tool results',summary.get('tool_results')), card('Files', len(files), 'unique read/write paths'), card('Replay rows', len(rows), 'timestamp-aware')
+        card('Tool execution score · 工具执行评分', f"{summary.get('rationality_score', 0)}/100",
+             'Failures and retries only · 只计工具失败与重试'),
+        card('Events', summary.get('events', 0), f"{summary.get('sessions', 0)} session(s)"), card('Failure signals', summary.get('failures', 0), f"{summary['success_ratio']:.1%} tool success" if summary.get('success_ratio') is not None else 'Unknown'), card('Tokens', (info['metrics']['tokens'] if info else summary.get('tokens')) or 'Unknown', 'input + output + unsplit'), card('Raw records',summary.get('raw_records')),card('Tool calls',summary.get('tool_calls')),card('Task notices',summary.get('notifications')),card('Tool results',summary.get('tool_results')), card('Files', len(files), 'unique read/write paths'), card('Replay rows', len(rows), 'timestamp-aware')
     ])
     # Replace once. An event, path or title may literally contain a placeholder.
     fields = dict(TITLE=safe_title, SUMMARY_CARDS=cards, COMPARISON=comparison_html,

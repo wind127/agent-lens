@@ -14,6 +14,36 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReportTests(unittest.TestCase):
+    def test_three_new_profiles_share_their_verdict_and_units(self):
+        for name, reduction, detail, reason in (
+            ('analysis', 400, '分析完整性 1/2', '漏掉指定分析问题或子组'),
+            ('literature', 200, '来源覆盖 1/2', '漏检指定来源'),
+            ('office', 400, '格式合规 2/3', '模板必填字段未通过核查'),
+        ):
+            with self.subTest(name=name):
+                for body in self.pair(name):
+                    self.assertIn(f'{reduction} ms', body)
+                    self.assertIn('专属验收', body)
+                for body in self.pair(name, 'omitted'):
+                    self.assertIn('工具执行评分', body)
+                    self.assertIn(detail, body)
+                    self.assertIn(reason, body)
+                    self.assertIn('验收 通过 → 失败', body)
+                english = self.pair(name, lang='en')[1]
+                self.assertIn('Scenario checks', english)
+                self.assertNotRegex(english, r'[\u4e00-\u9fff]')
+                self.assertNotIn('补充效果证据', self.pair(name)[0])
+
+    def test_reports_distinguish_search_and_redelivery_counts(self):
+        for body in self.pair('literature'):
+            self.assertIn('通过 1 · 失败 0 · 待核实 0', body)
+            self.assertIn('翻页 1 · 更新 1 · 扩大范围 0', body)
+            self.assertNotIn('召回率', body)
+        for body in self.pair('custom'):
+            self.assertIn('仅自定义清单', body)
+        for body in self.pair('office'):
+            self.assertIn('新要求 0 · 新模板 0', body)
+
     def test_old_pair_is_not_reported_as_verified(self):
         rows = load_events(ROOT / 'examples/writing-after.jsonl')
         summary = analyze(rows, include_context=True)

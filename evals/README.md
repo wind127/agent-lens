@@ -2,7 +2,7 @@
 
 ## Deterministic suite
 
-Run `python -m agent_lens eval` at the repository root. The [24 deterministic cases](cases.json) use fixed canonical, Codex, Antigravity, Cursor, Cline, OpenCode and AGENTS.md revision fixtures. Three cases compare the same [baseline](../examples/retest-before.jsonl) with different retests.
+Run `python -m agent_lens eval` at the repository root. The [30 deterministic cases](cases.json) use fixed canonical, Codex, Antigravity, Cursor, Cline, OpenCode and AGENTS.md revision fixtures. Three cases compare the same [baseline](../examples/retest-before.jsonl) with different retests.
 
 | Retest | First target | Second target | Comparable | Verified |
 | --- | --- | --- | --- | --- |
@@ -12,7 +12,7 @@ Run `python -m agent_lens eval` at the repository root. The [24 deterministic ca
 
 The replacement keeps both passing counts and 92% coverage. The first target has **2 retained, 1 missing, 1 added**. Inspect `verification.checks[].cases` with `compare --json`. The negative examples pass the evaluation when Agent Lens withholds verification. See [case evidence and CLI exit codes](../docs/verification.md#check-the-executed-cases).
 
-### Five controlled comparisons
+### Writing, experiment and mixed comparisons
 
 These synthetic traces test the verification logic. A smaller observed value counts as a verified reduction only when both runs pass the same acceptance criteria and their conditions match.
 
@@ -25,6 +25,21 @@ These synthetic traces test the verification logic. A smaller observed value cou
 | [Writing and code](../examples/mixed-before.jsonl) | [One test omitted](../examples/mixed-omitted.jsonl) | 3 → 1 candidate calls | No | — | Citation review passes and coverage stays at 92%. Only one of two required test targets ran (`required_cases`). |
 
 The [explicitly skipped review](../examples/writing-omitted.jsonl) and [out-of-tolerance result](../examples/experiment-drift.jsonl) illustrate separate failures. In those examples the original criteria stay fixed.
+
+### Analysis, literature and office comparisons
+
+Each synthetic baseline has two independent retests with the same starting material and checklist. Both take less tool activity time (`activity_ms`). Only the retest that passes every check earns a verified reduction.
+
+| Baseline | Retest | Activity | Verified reduction | Evidence |
+| --- | --- | --- | --- | --- |
+| [Analysis](../examples/analysis-before.jsonl) | [Reuse daily totals](../examples/analysis-after.jsonl) | 1200 → 800 ms | 400 ms | The regional table and East chart reuse one calculation. The ledger confirms 120 trips and 620.5 km. |
+| [Analysis](../examples/analysis-before.jsonl) | [Skip a subgroup](../examples/analysis-omitted.jsonl) | 1200 → 750 ms | — | Both totals match, but the required East chart is missing (`question_omitted`). |
+| [Literature](../examples/literature-before.jsonl) | [Merge duplicate searches](../examples/literature-after.jsonl) | 1100 → 900 ms | 200 ms | Both indexes, the second page and the cutoff update remain. The claim review records support, limitations and conflicting findings. |
+| [Literature](../examples/literature-before.jsonl) | [Skip one index](../examples/literature-omitted.jsonl) | 1100 → 750 ms | — | The review covers 15 papers instead of 8, all from Canopy. Pavement was skipped (`source_omitted`). |
+| [Office](../examples/office-before.jsonl) | [Automate the workbook](../examples/office-after.jsonl) | 1100 → 700 ms | 400 ms | The delivered workbook passes all three template checks without the baseline's return for correction. |
+| [Office](../examples/office-before.jsonl) | [Leave the owner blank](../examples/office-omitted.jsonl) | 1100 → 700 ms | — | Stock rows, totals and delivery are confirmed. The required owner field is empty (`field_failed`). |
+
+Run `python -m agent_lens compare examples/analysis-before.jsonl examples/analysis-after.jsonl --require-verified --json` to inspect a pair. For all three scenarios, the `after` retest exits 0. The `omitted` retest exits 1 and reports `verification.strict_reduction` as `null`. The suite passes when each result matches its expectation.
 
 In a comparison case, `verification` requires `verified`, `comparable` and the ordered test target states in `cases`. Optionally assert `strict_reduction` (including `null` for a blocked comparison) and selected fields from `quality`, `acceptance` or `metric`. The metric comes from the row selected by `verification.focus`. For example, `"quality":{"after_state":"failed","reason_codes":["required_cases"]}` checks the retest verdict and its exact list of reason codes. Unknown fields and empty assertion objects fail the check.
 

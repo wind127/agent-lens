@@ -2,7 +2,7 @@
 
 **规划稿 · 2026-12-26**　[产品设计](2026-12-26-general-agent-evaluation.md) · [实施计划](../plans/2026-12-26-general-agent-evaluation.md) · [当前版本的复测方法](../../verification.md#简体中文)
 
-当前源码已实现编程、写作和计算实验的[场景指标](../../../agent_lens/scenario_metrics.py)。数据分析、调研和办公可使用自定义验收，专属指标仍在规划中。[行为归因](../../../agent_lens/attribution.py)和[固定窗口恢复率](../../../agent_lens/activity.py)已接入本地分析。长期效果和推广建议尚未实现。下文数字均为合成示例，阈值由任务在运行前约定。
+当前源码已实现六类任务的[场景指标](../../../agent_lens/scenario_metrics.py)。数据分析、文献调研与日常办公的[证据格式](../../verification.md#三种专属验收的证据)支持按场景验收和额外的自定义检查。[行为归因](../../../agent_lens/attribution.py)和[固定窗口恢复率](../../../agent_lens/activity.py)已接入本地分析。长期效果和推广建议尚未实现。下文数字均为合成示例，阈值由任务在运行前约定。
 
 ## 结果怎样读
 

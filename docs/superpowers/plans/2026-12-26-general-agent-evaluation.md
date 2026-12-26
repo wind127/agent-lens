@@ -10,7 +10,7 @@
 
 **设计依据**　[产品设计与三项核心问题](../specs/2026-12-26-general-agent-evaluation.md) · [指标字典](../specs/2026-12-26-evaluation-metrics.md) · [当前复测要求](../../verification.md#复测步骤)　|　2026-12-26　|　独立审核修订版
 
-任务 1–6 已在当前源码中实现。[24 项合成评测](../../../evals/README.md)覆盖编程、写作、计算实验和混合任务漏测。批量复测保留[全部预定配对](../../verification.md#配对清单)，按条件、场景和主指标分组。实际收益仍需独立运行和成果证据。[规则依赖与行为归因](../../reference.md#规则依赖与行为归因)支持按行查看引用、区分实际触发与推测，并核对 10 分钟窗口内的恢复率。纯写作和计算实验可以按各自证据进行严格比较，混合任务保留各部分的验收条件。旧日志未声明场景时沿用代码验收。参见[使用说明](../../verification.md#按场景验收)、[写作样例](../../../examples/writing-before.jsonl)和[实验样例](../../../examples/experiment-before.jsonl)。下文未勾选的步骤仍是后续工作。
+任务 1–7 已在当前源码中实现。[30 项合成评测](../../../evals/README.md)覆盖六类场景和混合任务漏测。[新增三类场景](../../verification.md#三种专属验收的证据)区分专属方法与纯自定义清单。批量复测保留[全部预定配对](../../verification.md#配对清单)，按条件、场景和主指标分组。实际收益仍需独立运行和成果证据。[规则依赖与行为归因](../../reference.md#规则依赖与行为归因)支持按行查看引用、区分实际触发与推测，并核对 10 分钟窗口内的恢复率。纯写作和计算实验可以按各自证据进行严格比较，混合任务保留各部分的验收条件。旧日志未声明场景时沿用代码验收。参见[使用说明](../../verification.md#按场景验收)、[写作样例](../../../examples/writing-before.jsonl)和[实验样例](../../../examples/experiment-before.jsonl)。下文未勾选的步骤仍是后续工作。
 
 ## 审核修订与实施顺序
 
@@ -18,7 +18,7 @@
 |---|---|---|
 | 优先修复　嵌套计时 | 已修复。[计时回归](../../../tests/test_verified_review.py)覆盖嵌套、重复、相邻、部分重叠与多会话 | [嵌套操作回归](../../../tests/test_quality.py)确认活动时长严格减量为 0 |
 | 1　核查与终稿版本 | [核查测试](../../../tests/test_acceptance.py)验证终稿变更、补核及同一受检范围的指纹 | 实际采集需保留受检内容及依赖的指纹 |
-| 2　混合任务漏验 | [场景测试](../../../tests/test_task_spec.py)验证逐场景绑定与混合任务缺项 | 任务 7 追加另三个场景的专属方法 |
+| 2　混合任务漏验 | [场景测试](../../../tests/test_task_spec.py)验证逐场景绑定与混合任务缺项 | 已补齐其余三个场景，并核对自定义与专属方法不能混用基线 |
 | 3　未交复测 | 已支持[配对清单](../../verification.md#配对清单)。缺交保留为未知，乱序按编号匹配 | 已保留失败与未知。任务 8 按时间窗追踪 |
 | 4　运行条件混合 | 已按条件分组。[配对回归](../../../tests/test_planned_retests.py)覆盖不同模型和冷、热缓存占比变化 | 已区分场景、标准、协议和版本。任务 8 追踪跨期趋势 |
 | 5　典型费用与总额 | 已分别报告组内总额、配对减量中位数与范围 | 任务 9 按事前指定的总费用或典型单次费用评价，不事后换目标 |
@@ -60,7 +60,7 @@
 
 ## 全局约束
 
-- 实施前核对当前工作区包含的验收、计时、配对和计费改动。当前比较定义为 `agent-lens/attributed-8`。旧快照应从原始日志重算。
+- 实施前核对当前工作区包含的验收、计时、配对和计费改动。当前比较定义为 `agent-lens/attributed-9`。旧快照应从原始日志重算。
 - 复用 `agent_lens/acceptance.py`、`case_evidence.py`、`evidence.py` 与 `accounting.py`。保持本地优先、无遥测。合成样本不得含真实人名、论文、实验数据、日志、凭据和本机路径。新日志格式附脱敏夹具。
 - 保留原始差值及方向。现有 `strict_reduction` 仅对可比且主指标完整的配对返回基线减复测，持平为 0，增加为负，其余为 `null`。单会话只做诊断。现有 `verified` 只说明在验收达标后，所选指标有可验证的下降。缺少独立质量证据时 `quality_preserved` 为 `null`，不能据此推荐推广。
 - 每项先写测试并观察预期失败，再实现并复跑。每个任务完成后独立复核差异。执行阶段如已授权提交，先核对暂存内容、隐私和提交身份，仅提交本任务相关差异。计划本身不触发提交、推送或发布。
@@ -181,7 +181,7 @@
 
 ## 任务 7　补齐数据分析、文献调研与日常办公
 
-**文件**　扩展 `quality.py`、`scenario_metrics.py`、`tests/test_scenario_metrics.py`、`tests/test_quality.py`、`evals/cases.json` 和 `evals/README.md`。新增下表所列合成日志。更新任务 6 的双语入口和示例测试。
+**文件**　新增 `agent_lens/scenario_reviews.py`、`agent_lens/workflow_activity.py` 与 `tests/test_workflow_activity.py`。扩展 `acceptance.py`、`quality.py`、`scenario_metrics.py`、`tests/test_scenario_metrics.py`、`tests/test_quality.py`、`evals/cases.json` 和 `evals/README.md`。新增下表所列合成日志。更新任务 6 的双语入口和示例测试。
 
 **接口**　沿用 `assess_profile()` 与 `measure()`。为 `analysis`、`literature`、`office` 分别提供同名验收方法。逐场景验证方法、范围及必查项。自定义清单可以添加要求，不能替代另一场景的方法。切换方法或采用不同标准后须重新建立可比基线。
 
@@ -191,9 +191,11 @@
 | `literature-before.jsonl`、`literature-after.jsonl`、`literature-omitted.jsonl` | 规定来源和主题均覆盖，合并重复检索，保留翻页与更新，论点有对应证据 | 论文更多但漏检一个指定来源，显示缺口 |
 | `office-before.jsonl`、`office-after.jsonl`、`office-omitted.jsonl` | 同一模板版本和交付清单，自动化后必填项全部通过，退回修改可追溯 | 交齐文件却漏填必要字段，显示未通过 |
 
-- [ ] 为三行分别写 `test_analysis_scope`、`test_literature_scope`、`test_office_scope`。同一基线配合两次独立运行，正例须保留必查项且主指标改善，反例须指出遗漏，严格减量为 `None`。增加证据不足样本，未知与失败分列。
-- [ ] 先跑 `test_scenario_metrics.py`、`test_quality.py`，确认新场景尚不能通过严格比较。按[六类场景的专属指标](../specs/2026-12-26-evaluation-metrics.md#六类场景的专属指标)实现各三项指标，不能仅以文件、图表或文献数量判定质量。
-- [ ] 将 6 对样例加入评测。复跑上述测试及 `python -m agent_lens eval`。在任务 5 的 24 项基础上，本阶段目标为 30 项。逐个验证中英文示例以及相同自定义清单跨场景不混算。
+- [x] 为三行分别写 `test_analysis_scope`、`test_literature_scope`、`test_office_scope`。同一基线配合两次独立运行，正例须保留必查项且主指标改善，反例须指出遗漏，严格减量为 `None`。增加证据不足样本，未知与失败分列。
+- [x] 先跑 `test_scenario_metrics.py`、`test_quality.py`，确认新场景尚不能通过严格比较。按[六类场景的专属指标](../specs/2026-12-26-evaluation-metrics.md#六类场景的专属指标)实现各三项指标，不能仅以文件、图表或文献数量判定质量。
+- [x] 将 6 对样例加入评测。复跑上述测试及 `python -m agent_lens eval`。在任务 5 的 24 项基础上，本阶段目标为 30 项。逐个验证中英文示例以及相同自定义清单跨场景不混算。
+
+**第二批验收范围**　三个专属方法各有正反两组对照。核对清单引用是否为最新有效核查、任务边界是否完整及主指标是否可比。截断的起点、截断或通知类完成消息不能证明验收通过，比较口径升级至 `agent-lens/attributed-9`。真实效果与长期建议仍待验证。
 
 ## 任务 8　衡量规则和工作流程的效果
 

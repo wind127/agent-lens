@@ -14,14 +14,17 @@ Replay a session locally to trace time and token usage to individual calls. Comp
 
 Works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. No API key is needed to inspect evidence or compare runs. For a second opinion, [switch between saved models](#model-settings) and [inspect each cloud request](#approve-a-cloud-review) before sending it.
 
-### Try three retests
+### Try six retests
 
-Run these synthetic pairs from the current source checkout. No API key is needed. See the release notes for the features in a published version.
+Run these six synthetic pairs from the current source checkout. No API key is needed. See the release notes for the features in a published version.
 
 ```bash
 python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified
 python -m agent_lens compare examples/experiment-before.jsonl examples/experiment-after.jsonl --require-verified
 python -m agent_lens compare examples/retest-before.jsonl examples/retest-after.jsonl --require-verified
+python -m agent_lens compare examples/analysis-before.jsonl examples/analysis-after.jsonl --require-verified
+python -m agent_lens compare examples/literature-before.jsonl examples/literature-after.jsonl --require-verified
+python -m agent_lens compare examples/office-before.jsonl examples/office-after.jsonl --require-verified
 ```
 
 | Scenario | Evidence checked | Result for this pair |
@@ -29,6 +32,11 @@ python -m agent_lens compare examples/retest-before.jsonl examples/retest-after.
 | Academic writing | Citation review covers the final draft | Candidate calls 3 → 1 |
 | Scientific experiments | Same protocol, both trials within tolerance | Active tool time 1200 → 900 ms |
 | Software development | Test targets and cases retained, coverage stays at 92% | Candidate calls 2 → 0 |
+| Data analysis | Both reference values and both questions checked | Active time 1200 → 800 ms, duplicate computations 1 → 0 |
+| Literature review | Both sources searched and the claim reviewed | Active time 1100 → 900 ms, duplicate searches 1 → 0 |
+| Office work | Delivery accepted and three template rules passed | Active time 1100 → 700 ms, rework batches 1 → 0 |
+
+In the last three retests, replace `-after.jsonl` with `-omitted.jsonl`. Each run is faster but misses a [subgroup](examples/analysis-omitted.jsonl), a [source](examples/literature-omitted.jsonl) or a [required field](examples/office-omitted.jsonl). Each command explains the omission and exits 1. These results apply only to the synthetic pairs.
 
 [Custom checks and missing tests](#retest-by-task) · [Trace rule sources](#product-direction) · [Retest procedure](docs/verification.md#verify-the-change)
 
@@ -308,7 +316,7 @@ The session picker uses local file metadata and indexes, including Codex’s ses
 python -m agent_lens eval
 ```
 
-The [24 deterministic cases](evals/README.md) cover replay, necessary rereads, retries, rule changes and task acceptance. Negative cases include replaced citation checks, relaxed tolerances and omitted tests. They run without a model.
+The [30 deterministic cases](evals/README.md) cover replay, necessary rereads, retries, rule changes and task acceptance. Negative cases include replaced citation checks, relaxed tolerances and omitted tests. They run without a model.
 
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>
@@ -351,7 +359,7 @@ python -m agent_lens compare examples/custom-before.jsonl examples/custom-after.
 python -m agent_lens compare examples/mixed-before.jsonl examples/mixed-omitted.jsonl --require-verified
 ```
 
-Other negative cases [replace a citation check](examples/writing-replaced.jsonl), [skip a review](examples/writing-omitted.jsonl), [relax tolerance](examples/experiment-loosened.jsonl) or [miss the target](examples/experiment-drift.jsonl). Undeclared logs keep legacy code checks. Data analysis, literature review and office work support [custom checks](docs/verification.md#task-specific-acceptance). Dedicated metrics for these tasks and long-term comparisons are planned.
+Other negative cases [replace a citation check](examples/writing-replaced.jsonl), [skip a review](examples/writing-omitted.jsonl), [relax tolerance](examples/experiment-loosened.jsonl) or [miss the target](examples/experiment-drift.jsonl). Undeclared logs keep legacy code checks. All six scenarios have their own checks. Data analysis, literature review and office work also support older custom-only lists. Establish a new baseline after changing a method or criterion. See [scenario evidence](docs/verification.md#evidence-for-three-scenario-methods). Long-term outcome analysis is planned.
 
 [Design proposal](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [Metric definitions](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [Implementation plan](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md) (in Chinese)
 

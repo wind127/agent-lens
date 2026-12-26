@@ -13,7 +13,7 @@ from .context import diagnose
 from .instructions import read_instructions, rule_samples
 from .schema import dump_events, load_events
 from .discover import discover, latest
-from .presentation import LEGACY, RULE_STATES, comparison_lines, metric_lines, single_lines
+from .presentation import LEGACY, RULE_STATES, comparison_lines, method_lines, metric_lines, single_lines
 from .replay import replay_json, replay_terminal
 from .report import export_report
 
@@ -41,7 +41,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))
     else:
-        print(f"Agent Lens · {len(events)} events · score {summary['rationality_score']}/100")
+        score = '工具执行评分' if args.lang == 'zh' else 'Tool execution score'
+        print(f"Agent Lens · {len(events)} events · {score} {summary['rationality_score']}/100")
         info = summary['context']['insights']
         for line in single_lines(info, args.lang):
             print(line)
@@ -217,10 +218,16 @@ def cmd_compare(args: argparse.Namespace) -> int:
                   'Quality preservation is unknown. Verification applies to the selected metric only.')
         for line in comparison_lines(pair, lang):
             print(line)
-        if after_summary['context']['insights']['baseline']['task']['mode'] == 'legacy':
+        info = after_summary['context']['insights']
+        if info['baseline']['task']['mode'] == 'legacy':
             print(LEGACY[lang])
         for reason in pair['reasons']:
             print('- ' + reason[lang])
+        methods = list(method_lines(info['baseline']['task'], lang))
+        if methods:
+            print('复测记录 · ' if zh else 'Retest record · ', ' / '.join(methods), sep='')
+            for line, _ in metric_lines(info, lang):
+                print('  ' + line)
         for i, check in enumerate(pair['checks'], 1):
             title = f'测试 {i}' if zh else f'Test {i}'
             print(f"{title} · {show(check['before_count'])} → {show(check['after_count'])} · {check['cases']['label'][lang]}")
@@ -234,7 +241,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             lines, size, score = ('行数', '字节数', '聚焦度') if zh else ('Lines', 'Bytes', 'Focus')
             print(f"{lines} {agents['lines']:+d} · {size} {agents['bytes']:+d} · {score} {agents['focus_score']:+.2f}")
         print('单次对比无法证明规则修改是变化原因。' if zh else 'One pair cannot establish the effect of a rule edit.')
-        score, events, failures = ('评分', '事件', '失败') if zh else ('Score', 'Events', 'Failures')
+        score, events, failures = ('工具执行评分', '事件', '失败') if zh else ('Tool execution score', 'Events', 'Failures')
         print(f"{score} {before_summary['rationality_score']}/100 → {after_summary['rationality_score']}/100 "
               f"({delta['score_delta']:+d}) · {events} {before_summary['events']} → {after_summary['events']} "
               f"· {failures} {before_summary['failures']} → {after_summary['failures']}")
@@ -269,7 +276,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         before_summary = analyze(before_events, args.before_project or args.project, include_context=True)
         comparison = compare(before_summary, after_summary)
     output = export_report(args.output, after_events, after_summary, comparison, args.title)
-    print(f"Wrote {output} · {len(after_events)} events · score {after_summary['rationality_score']}/100")
+    print(f"Wrote {output} · {len(after_events)} events · Tool execution score {after_summary['rationality_score']}/100")
     if comparison and comparison['agents_md']['snapshots']['state'] != 'unknown':
         print(f"AGENTS.md lines {comparison['agents_md']['delta']['lines']:+d} · bytes {comparison['agents_md']['delta']['bytes']:+d}")
     return 0
@@ -311,7 +318,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='agent-lens', description=(
         'Analyze AI agent behavior, evaluate rules and optimize workflows locally. '
-        'Compare code, writing, experiments and custom checklists.'))
+        'Compare software, writing, experiments, data analysis, literature reviews, office work and custom checklists.'))
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('analyze', help='analyze a JSONL trace')
     p.add_argument('--lang', choices=('en', 'zh'), default='en', help='language for scenario and acceptance evidence')

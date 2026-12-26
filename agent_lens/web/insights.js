@@ -148,27 +148,38 @@ const Insights = (() => {
       rework_batches:dual('Rework batches','返工批次'), run_success_rate:dual('Experiment success rate','实验成功率'),
       reproducibility:dual('Reproducibility','可复现性'), wall_ms:dual('Elapsed time','实耗时间'),
       cpu_ms:dual('CPU time','CPU 时间'), gpu_ms:dual('GPU time','GPU 时间'),
-      peak_memory_bytes:dual('Peak memory','峰值内存'), cost:dual('Cost','费用')
+      peak_memory_bytes:dual('Peak memory','峰值内存'), cost:dual('Cost','费用'),
+      data_accuracy:dual('Data accuracy','数据准确性'), duplicate_computations:dual('Duplicate computations','重复计算'),
+      analysis_completeness:dual('Analysis completeness','分析完整性'), source_coverage:dual('Source coverage','来源覆盖'),
+      duplicate_searches:dual('Duplicate searches','重复检索'), evidence_quality:dual('Evidence quality','证据质量'),
+      task_completion:dual('Task completion','任务完成度'), format_compliance:dual('Format compliance','格式合规')
     };
     const {value,unit,indices,observed,required,missing_reason,numerator,denominator} = record;
-    const suffix = {byte:dual('bytes','字节'),ms:'ms',USD:'USD'}[unit];
+    const suffix = {byte:dual('bytes','字节'),call:dual('calls','次'),ms:'ms',USD:'USD'}[unit];
     const title = (labels[id] || id)+(suffix?' · '+suffix:'');
-    const score = unit==='ratio' && Number.isFinite(value) ?
-      count(numerator)+'/'+count(denominator)+' · '+count(value*100)+'%' : value;
+    let score = value;
+    if (unit==='ratio' && Number.isFinite(value)) score = count(numerator)+'/'+count(denominator)+' · '+count(value*100)+'%';
+    if (id==='evidence_quality' && Number.isFinite(value)) score = count(value)+'/'+count(required);
     const gaps = {
       missing_denominator:dual('No denominator','缺少分母'), missing_required_tests:dual('Required case list missing','缺少必测用例清单'),
       missing_resource:dual('Resource data missing','资源记录不全'), missing_bill:dual('Billing evidence missing','缺少计费证据'),
       missing_defect_review:dual('No defect review','缺少缺陷检查'), missing_rework:dual('No rework log','缺少返工记录'),
-      missing_review:dual('Review evidence missing','缺少核查证据'), missing_delivery:dual('No delivery record','缺少交付记录')
+      missing_review:dual('Review evidence missing','缺少核查证据'), missing_delivery:dual('No delivery record','缺少交付记录'),
+      missing_activity:dual('Activity log missing','缺少活动记录'), partial_evidence:dual('Partial evidence','证据不完整')
     };
     const notes = [];
     if (missing_reason) {
       notes.push(gaps[missing_reason] || dual('Incomplete evidence','证据不完整'));
       if (Number.isFinite(required)) notes.push(dual('Recorded ','已记录 ')+observed+'/'+required);
     }
-    for (const [key,name] of Object.entries({failed:dual('Failed','失败'),skipped:dual('Skipped','跳过'),
-      missing:dual('Missing','缺失'),unknown:unknown()})) {
-      if (record[key]) notes.push(name+' '+count(record[key]));
+    const breakdown = {
+      evidence_quality:{passed:dual('Passed','通过'),failed:dual('Failed','失败'),unknown:dual('Pending','待核实')},
+      duplicate_searches:{pagination:dual('Pagination','翻页'),updates:dual('Updates','更新'),expansions:dual('Expansions','扩大范围')},
+      rework_batches:{new_requests:dual('New requests','新要求'),new_templates:dual('New templates','新模板')}
+    }[id];
+    const exceptions = {failed:dual('Failed','失败'),skipped:dual('Skipped','跳过'),missing:dual('Missing','缺失'),unknown:unknown()};
+    for (const [key,name] of Object.entries(breakdown || exceptions)) {
+      if (Number.isFinite(record[key]) && (breakdown || record[key])) notes.push(name+' '+count(record[key]));
     }
     const line = metricLine(title,score,indices,notes.join(' · '));
     line.dataset.metric = id;
@@ -208,9 +219,16 @@ const Insights = (() => {
       scope.metrics[id],scope.metrics.evidence?.[id]));
     for (const scenario of task.scenarios) {
       const profile = task.profiles[scenario];
-      if (profile?.required) box.append(el('p','profile-summary',Retest.scenarios([scenario])+' · '+
-        dual('Checks passed ','验收项通过 ')+profile.passed+'/'+profile.required+
-        (profile.missing ? dual(' · Missing ',' · 缺失 ')+profile.missing : '')));
+      if (profile?.required) {
+        const methods = task.methods?.[scenario] || [];
+        const description = [Retest.scenarios([scenario])];
+        if (methods.includes(scenario)) description.push(methods.includes('custom') ?
+          dual('Scenario checks + custom checklist','专属验收 + 自定义清单') : dual('Scenario checks','专属验收'));
+        else if (methods.includes('custom')) description.push(dual('Custom checklist only','仅自定义清单'));
+        description.push(dual('Checks passed ','验收项通过 ')+profile.passed+'/'+profile.required);
+        if (profile.missing) description.push(dual('Missing ','缺失 ')+profile.missing);
+        box.append(el('p','profile-summary',description.join(' · ')));
+      }
       for (const [key,record] of Object.entries(metrics?.[scenario] || {})) box.append(scenarioLine(key,record));
     }
     return box;

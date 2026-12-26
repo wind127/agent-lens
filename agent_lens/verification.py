@@ -13,7 +13,7 @@ from .accounting import METRICS, MONEY, bi
 from .boundaries import CALLS, user_request
 from .case_evidence import case_fingerprints, check_cases
 
-DEFINITION = 'agent-lens/attributed-8'
+DEFINITION = 'agent-lens/attributed-9'
 CONDITIONS = {
     'goal': bi('Task goal', '任务目标'),
     'code_start': bi('Starting revision', '代码起点'),

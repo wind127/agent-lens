@@ -129,6 +129,6 @@ Agent Lens combines the most relevant pieces for a narrow review loop. It keeps 
 - [x] GitHub Actions smoke checks for tests, evals, browser interactions and wheel installation
 - [x] Task acceptance and grouped retests for software, academic writing, experiments and mixed tasks
 - [x] Custom checklists and traceable rule dependencies
-- [ ] Dedicated metrics for data analysis, literature review and office work
+- [x] [Dedicated metrics for data analysis, literature review and office work](verification.md#evidence-for-three-scenario-methods)
 - [ ] Long-term outcome comparisons and recommendations based on repeated trials
 - [ ] Optional process and file-system correlation on Linux
