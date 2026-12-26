@@ -6,14 +6,14 @@ import re
 from dataclasses import replace
 from hashlib import sha256
 
-from . import acceptance, scenario_reviews
-from .accounting import bi
+from . import acceptance, billing, scenario_reviews
+from .accounting import bi, complete_usage
 from .boundaries import CALLS, scope, user_request
 
 
 _METHOD = dict(code='code', writing='writing', experiment='experiment', analysis='analysis',
                literature='literature', office='office', other='custom')
-_METRICS = ('candidate_calls', 'activity_ms')
+_METRICS = ('candidate_calls', 'activity_ms', 'tokens', 'cost')
 _DECLARATION_ERRORS = {
     'scenario_invalid', 'profile_missing', 'task_boundary', 'input_revision_missing',
     'metric_invalid', 'requirement_invalid', 'requirement_missing', 'invalid_protocol',
@@ -442,6 +442,10 @@ def missing_fields(base):
         timed = base['evidence'].get('activity_ms')
         if not calls or not isinstance(timed, list) or len(timed) != calls or base['metrics']['activity_ms'] is None:
             fields.append('activity_ms')
+    if task['primary_metric'] == 'cost' and billing._validated(base) is None:
+        fields.append('cost')
+    if task['primary_metric'] == 'tokens' and not complete_usage(base):
+        fields.append('tokens')
     return list(dict.fromkeys(fields))
 
 

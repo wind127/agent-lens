@@ -40,6 +40,22 @@ In the last three retests, replace `-after.jsonl` with `-omitted.jsonl`. Each ru
 
 [Custom checks and missing tests](#retest-by-task) · [Trace rule sources](#product-direction) · [Retest procedure](docs/verification.md#verify-the-change)
 
+### Should you keep the change?
+
+Run this from the source checkout to compare two ways of checking the same two citations in each pair.
+
+```sh
+python -m agent_lens preflight --before examples/effects/before-1.jsonl examples/effects/before-2.jsonl --after examples/effects/after-2.jsonl examples/effects/after-1.jsonl --pair-plan examples/effects/pairs.json --effect-plan examples/effects/plan.json
+```
+
+| Synthetic retest | Observation | Recommendation |
+| --- | --- | --- |
+| Batch the lookups | Both pairs save 400 ms each, with both citations checked | Keep within the tested conditions |
+| Remove one rule to lower total spending | The median saving is $1 per pair, but spending rises from $6 to $7 | Total saving unproven |
+| Lower costs with a quality loss | Spending falls from $6 to $3. Accuracy drops from 98% to 95% in one pair, beyond the two-point tolerance | Restore the rule |
+
+[Try the cost and quality counterexamples](docs/verification.md#decide-whether-to-keep-a-change). Trace the advice to rule lines, workflow steps and checks. Agent Lens leaves your rules and configuration untouched.
+
 ## Start in under a minute
 
 Python 3.10+ is the only runtime requirement. No account, database or Docker setup.
@@ -95,7 +111,7 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 2. Preview **Copy suggestion**. Reuse the complete excerpt while it is current. Read again after edits, missing output or context loss, and always keep required checks.
 3. Click **Select retest session** and open [retest-after.jsonl](examples/retest-after.jsonl). Use **Set baseline** if you want to return later. This saves one baseline in this browser at the same host and port. **Clear baseline** removes it.
 
-With no findings, choose **Retest full session** or **Retest task** to compare candidate calls or the active time selected in the log. Verification confirms a decrease in the selected metric. Preserving quality requires independent evidence. Cost differences require complete, comparable [billing records](docs/verification.md#reading-the-result).
+With no findings, choose **Retest full session** or **Retest task** to compare the metric selected in the log. It defaults to candidate calls. You can also select tool activity time, tokens or billed USD. Verification confirms a decrease in the selected metric. Preserving quality requires independent evidence. Cost differences require complete, comparable [billing records](docs/verification.md#reading-the-result).
 
 | [Inspect the repeated reads](docs/context-review.png) | [Check the rerun](docs/retest.png) |
 | --- | --- |
@@ -316,7 +332,7 @@ The session picker uses local file metadata and indexes, including Codex’s ses
 python -m agent_lens eval
 ```
 
-The [30 deterministic cases](evals/README.md) cover replay, necessary rereads, retries, rule changes and task acceptance. Negative cases include replaced citation checks, relaxed tolerances and omitted tests. They run without a model.
+The [33 deterministic cases](evals/README.md) cover replay, necessary rereads, retries, rule changes and task acceptance. Negative cases include replaced citation checks, relaxed tolerances and omitted tests. They run without a model.
 
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>
@@ -359,7 +375,7 @@ python -m agent_lens compare examples/custom-before.jsonl examples/custom-after.
 python -m agent_lens compare examples/mixed-before.jsonl examples/mixed-omitted.jsonl --require-verified
 ```
 
-Other negative cases [replace a citation check](examples/writing-replaced.jsonl), [skip a review](examples/writing-omitted.jsonl), [relax tolerance](examples/experiment-loosened.jsonl) or [miss the target](examples/experiment-drift.jsonl). Undeclared logs keep legacy code checks. All six scenarios have their own checks. Data analysis, literature review and office work also support older custom-only lists. Establish a new baseline after changing a method or criterion. See [scenario evidence](docs/verification.md#evidence-for-three-scenario-methods). Long-term outcome analysis is planned.
+Other negative cases [replace a citation check](examples/writing-replaced.jsonl), [skip a review](examples/writing-omitted.jsonl), [relax tolerance](examples/experiment-loosened.jsonl) or [miss the target](examples/experiment-drift.jsonl). Undeclared logs keep legacy code checks. All six scenarios have their own checks. Data analysis, literature review and office work also support older custom-only lists. Establish a new baseline after changing a method or criterion. See [scenario evidence](docs/verification.md#evidence-for-three-scenario-methods). Use a [registered study](docs/verification.md#study-a-rule-or-workflow) for comparisons across time windows.
 
 [Design proposal](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [Metric definitions](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [Implementation plan](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md) (in Chinese)
 

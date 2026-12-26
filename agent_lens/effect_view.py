@@ -20,6 +20,19 @@ REASONS = {
     'measurement': bi('Incomplete comparison evidence', '比较证据不足'),
     'quality_missing': bi('Quality preservation unknown', '质量保持未知'),
     'quality_regression': bi('Quality loss exceeds tolerance', '质量退化超出容差'),
+    'acceptance_failed': bi('A retest failed a required check', '复测存在未通过的必查项'),
+    'incomplete_group': bi('Planned observations are missing or split across incompatible groups',
+                           '预定记录缺失或分属不可合并的组'),
+    'more_pairs': bi('More independent pairs required', '需补足预定的独立配对次数'),
+    'alternate_order': bi('Repeat with the order reversed', '请交换两种方案的运行顺序再复测'),
+    'goal_not_met': bi('No decrease on the registered objective', '预定目标未下降'),
+}
+DECISIONS = {
+    'restore': bi('Restore the previous version', '停止推广，恢复原方案'),
+    'collect_evidence': bi('Collect missing evidence', '补齐证据'),
+    'observe': bi('Continue observing', '继续观察'),
+    'unproven': bi('Benefit unconfirmed', '收益未证实'),
+    'keep': bi('Keep within the tested scope', '建议在已验证范围内保留'),
 }
 
 
@@ -30,6 +43,8 @@ def _numbers(ids):
 def _number(n, lang):
     if n is None:
         return UNKNOWN[lang]
+    if isinstance(n, float) and n.is_integer():
+        return str(int(n))
     return str(n)
 
 
@@ -90,6 +105,52 @@ def _group(group, lang):
     return dict(kind='group', title=title, lines=lines, pairs=group['pairs'])
 
 
+def _decision(advice, lang):
+    zh = lang == 'zh'
+    group, adjustment = advice['group'], advice['adjustment']
+    title = f"G{group} · " + DECISIONS[advice['decision']][lang]
+    metric = METRICS[advice['metric']]
+    unit = unit_name(metric[0], lang)
+    stat = (bi('Total', '总量') if advice['statistic'] == 'total' else bi('Median per pair', '配对中位数'))[lang]
+    value = _number(advice['difference'], lang)
+    target = advice['target']
+    coverage = f"{target['n']}/{advice['scope']['planned']}"
+    lines = [REASONS[reason][lang] for reason in advice['reasons']]
+    lines.append(f"目标 · 降低{metric[1][lang]} · {stat} · 减少量 {value} {unit} · 可比 {coverage}" if zh else
+                 f"Objective · Reduce {metric[1][lang]} · {stat} · Reduction {value} {unit} · Comparable {coverage}")
+    if target['subset']:
+        lines.append('仅列有效子集，整组总量未知。' if zh else 'Valid subset only. Overall total unknown.')
+    cost = advice['cost']
+    if cost['total_reduction'] is not None:
+        amounts = ' → '.join(_number(cost['total_'+k], lang) for k in ('before','after'))
+        total = _number(cost['total_reduction'], lang)
+        typical = _number(cost['median'], lang)
+        lines.append(f'总支出 {amounts} USD · 总减量 {total} USD · 单次减量中位数 {typical} USD' if zh else
+                     f'Total spend {amounts} USD · Total reduction {total} USD · Median reduction {typical} USD')
+        if advice['total_cost_increased']:
+            lines.append('总费用上升，不能据此宣称省钱。' if zh else 'Total spending rose. Do not claim cost savings.')
+    else:
+        lines.append('缺少完整可比的账单，总费用变化未知。' if zh else
+                     'Incomplete comparable billing. Change in total spending unknown.')
+    kind = (bi('Rule', '规则') if adjustment['kind']=='rule' else bi('Workflow', '工作流'))[lang]
+    source = f"{kind} #{adjustment['target']} · v{adjustment['before']} → v{adjustment['after']}"
+    a, b = adjustment['before_ref'], adjustment['after_ref']
+    if adjustment['kind'] == 'workflow':
+        action = f'步骤 {a} 改为步骤 {b}' if zh else f'Replace step {a} with step {b}'
+    elif b is None:
+        action = f'移除规则行 {a}' if zh else f'Remove rule line {a}'
+    elif a is None:
+        action = f'启用规则行 {b}' if zh else f'Enable rule line {b}'
+    else:
+        action = f'规则行 {a} 改用新版第 {b} 行' if zh else f'Replace rule line {a} with revised line {b}'
+    previous = advice['rollback']['restore_revision']
+    lines.append((f'仅适用于 G{group} 的运行条件 · ' if zh else f'Only under G{group} conditions · ') + source)
+    lines.append(('本次验证的调整 · ' if zh else 'Tested change · ') + action)
+    lines.append(f'保留全部必查项。质量超限或漏验时恢复 v{previous} 并重新核查。' if zh else
+                 f'Retain all required checks. If quality drops too far or a check is lost, restore v{previous} and recheck.')
+    return dict(kind='decision', title=title, lines=lines, pairs=advice['pairs'])
+
+
 def _evidence(data, lang):
     zh = lang == 'zh'
     pieces = []
@@ -130,6 +191,20 @@ def _pair(row, lang):
         lines.append(f'{metric} {values} {unit} · ' + (f'严格减量 {decrease}' if zh else f'Verified difference {decrease}'))
         if row['coverage']:
             lines.append(row['coverage'][lang])
+        for key, resource in row['resources'].items():
+            if key == row['metric'] or resource['before'] is None and resource['after'] is None:
+                continue
+            amounts = ' → '.join(_number(resource[s], lang) for s in ('before','after'))
+            unit = unit_name(resource['unit'], lang)
+            delta = _number(resource['delta'], lang)
+            lines.append(f"{METRICS[key][1][lang]} {amounts} {unit} · " +
+                         (f'观察减量 {delta}' if zh else f'Observed reduction {delta}'))
+        for key in dict.fromkeys((row['metric'], 'cost')):
+            data = row['resources'][key]
+            steps = [_numbers(i+1 for i in data[side+'_steps']) for side in ('before','after')]
+            if any(steps):
+                name = METRICS[key][1][lang]
+                lines.append(name + ('证据 ' if zh else ' evidence ') + ' → '.join(s or UNKNOWN[lang] for s in steps))
         for side, name in (('before', '基线' if zh else 'Baseline'), ('after', '复测' if zh else 'Retest')):
             refs = _evidence(row[side], lang)
             if refs:
@@ -154,7 +229,8 @@ def sections(data, lang):
     note = ('序号按计划排列，版本号为本报告内的代号。观察差异不能单独证明因果。' if zh else
             'Plan order and local version aliases. Observations alone do not establish causation.')
     result = [dict(kind='overview', title=intro, lines=[note, _distribution(data, lang)])]
-    result.extend(_group(group, lang) for group in groups)
+    for group, advice in zip(groups, data['recommendations']):
+        result.extend((_group(group, lang), _decision(advice, lang)))
     for window in data['trend']:
         title = ('时间窗 ' if zh else 'Window ') + str(window['window'])
         lines, links = [], []

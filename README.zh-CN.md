@@ -40,6 +40,22 @@ python -m agent_lens compare examples/office-before.jsonl examples/office-after.
 
 [自定义清单与漏测示例](#按场景复测) · [追踪规则来源](#追踪规则与调用) · [复测步骤](docs/verification.md#复测步骤)
 
+### 这项调整值得保留吗？
+
+从源码目录运行下面的命令，对照两种查证流程。每一对都核查同样的两条引文。
+
+```sh
+python -m agent_lens preflight --before examples/effects/before-1.jsonl examples/effects/before-2.jsonl --after examples/effects/after-2.jsonl examples/effects/after-1.jsonl --pair-plan examples/effects/pairs.json --effect-plan examples/effects/plan.json --lang zh
+```
+
+| 合成复测 | 观察结果 | 建议 |
+| --- | --- | --- |
+| 合并来源查询 | 两对各少用 400 毫秒，核查均通过 | 在相同条件下保留 |
+| 移除一条规则，以总费用为目标 | 单对费用减量中位数为 1 美元，总支出从 6 增至 7 美元 | 总费用收益未证实 |
+| 费用下降但质量退化 | 总支出从 6 降至 3 美元，一对引文准确率从 98% 降至 95%，超出 2 个百分点的容差 | 恢复原规则 |
+
+[试跑费用和质量反例](docs/verification.md#判断是否保留调整)。建议可追溯到规则行、流程步骤和验收记录。Agent Lens 不会改写规则或配置。
+
 ## 一分钟启动
 
 运行只需要 Python 3.10 或更高版本，无需注册账号、配置数据库或安装 Docker。
@@ -95,7 +111,7 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 2. 点击 **复制改进建议** 预览草案。本轮先复用刚读过的完整片段。文件有修改、输出被截断、上下文丢失或明确要求复核时，仍需重新读取。
 3. 点击 **选择复测会话**，打开 [retest-after.jsonl](examples/retest-after.jsonl)。想稍后继续，可点 **设为基线**。在本浏览器的同一主机和端口下只保存一份，随时可以 **清除基线**。
 
-没有问题卡时，也能直接选择 **复测完整会话** 或 **复测任务**。默认核对候选调用次数，也可在日志中预先指定工具活动时长。验证通过只说明目标指标下降，成果质量是否保持还需独立证据。费用差额还要求有完整、同口径的[计费记录](docs/verification.md#如何解读结果)。
+没有问题卡时，也能直接选择 **复测完整会话** 或 **复测任务**。默认核对候选调用次数，也可在日志中预先指定工具活动时长、Token 用量或实付费用（美元）。验证通过只说明目标指标下降，成果质量是否保持还需独立证据。费用差额还要求有完整、同口径的[计费记录](docs/verification.md#如何解读结果)。
 
 | [查看重复读取](docs/context-review.zh-CN.png) | [核对复测结果](docs/retest.zh-CN.png) |
 | --- | --- |
@@ -316,7 +332,7 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 python -m agent_lens eval
 ```
 
-[30 个可重复运行的评测用例](evals/README.md)覆盖会话回放、必要复核、失败重试、规则变更和跨场景验收。包括替换引文核查、放宽容差、漏跑测试等反例。无需模型即可运行。
+[33 个可重复运行的评测用例](evals/README.md)覆盖会话回放、必要复核、失败重试、规则变更和跨场景验收。包括替换引文核查、放宽容差、漏跑测试等反例。无需模型即可运行。
 
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>
@@ -359,7 +375,7 @@ python -m agent_lens compare examples/custom-before.jsonl examples/custom-after.
 python -m agent_lens compare examples/mixed-before.jsonl examples/mixed-omitted.jsonl --require-verified --lang zh
 ```
 
-另可试用[替换引文核查](examples/writing-replaced.jsonl)、[跳过核查](examples/writing-omitted.jsonl)、[放宽容差](examples/experiment-loosened.jsonl)和[测量超差](examples/experiment-drift.jsonl)。未声明场景的旧日志沿用代码验收。六个场景都提供专属验收。数据分析、文献调研和日常办公仍可使用仅含自定义项的旧清单。切换方法或更改标准时请重建基线，详见[场景证据](docs/verification.md#三种专属验收的证据)。跨期效果分析仍在规划中。
+另可试用[替换引文核查](examples/writing-replaced.jsonl)、[跳过核查](examples/writing-omitted.jsonl)、[放宽容差](examples/experiment-loosened.jsonl)和[测量超差](examples/experiment-drift.jsonl)。未声明场景的旧日志沿用代码验收。六个场景都提供专属验收。数据分析、文献调研和日常办公仍可使用仅含自定义项的旧清单。切换方法或更改标准时请重建基线，详见[场景证据](docs/verification.md#三种专属验收的证据)。可通过[预先登记的效果计划](docs/verification.md#评估规则或工作流)比较不同时间窗。
 
 [产品设计](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [指标字典](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [实施计划](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md)
 

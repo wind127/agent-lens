@@ -35,7 +35,7 @@ The code example uses normalized event `metadata`. The prompt carries `task_goal
 Declare `metadata.evaluation` on the initial user prompt. Use one independent session or one task turn per side. Match the goal, execution model, permissions, cache conditions and task scale. Finish with one successful assistant event declaring `metadata.task_completed: true`. A terminal flag on a prompt, an unresolved failure or evidence borrowed from another turn cannot establish completion. Compare matching turns when a log contains several tasks.
 
 - Set `scenarios` to a nonempty list. Map each entry to its required method in `profiles`. For example, `{"writing":["writing"],"experiment":["experiment"]}` requires both methods. An additional `custom` method can add requirements. Fix the same input revision and acceptance criteria on both sides.
-- `primary_metric` defaults to `candidate_calls`. Use `activity_ms` for the union of active tool intervals. All calls then need timing evidence. Differences are baseline minus retest. A positive `strict_reduction` requires comparable runs. If the evidence is insufficient the field is null. The `quality` object reports acceptance separately. Quality preservation remains unknown.
+- `primary_metric` defaults to `candidate_calls`. Use `activity_ms` for the union of active tool intervals. All calls then need timing evidence. Differences are baseline minus retest. A positive `strict_reduction` requires comparable runs. If the evidence is insufficient the field is null. The `quality` object reports acceptance separately. Use a registered quality metric to check preservation across pairs.
 - **Code** uses `code_start`, identified test targets, complete case IDs and coverage. Optional `evaluation.test_ids` fixes required cases even if both runs omit the same one. Code checks also apply to mixed tasks. A known code revision and identified test target conflict with declaring only a non-code task.
 - **Writing** uses `input_revision` and at least one requirement with `id`, `scenario`, `criterion`, `artifact` and `scope`. See [before](../examples/writing-before.jsonl), [after](../examples/writing-after.jsonl) and [skipped](../examples/writing-omitted.jsonl). Use `kind: "citation"` for a check of source identity and support for the claim. A linked reviewer decision records evidence supplied by the collector. The analyzer cannot assess the manuscript itself.
 - **Experiments** require `input_revision` and a fixed `protocol` covering dataset revision, parameters, environment, randomness, metric, unit, target, absolute tolerance and repetitions. Each trial needs a distinct `run_id` within the task, one paired tool result and a finite measurement. [The baseline](../examples/experiment-before.jsonl) and [retest](../examples/experiment-after.jsonl) both meet the inclusive 9.5–10.5 interval. [A 10.6 result](../examples/experiment-drift.jsonl) blocks verification even though tool time drops by 300 ms.
@@ -115,10 +115,26 @@ python -m agent_lens preflight --before examples/effects/before-1.jsonl examples
 
 Read `effects` in preflight or `evaluation.verification.effects` in project review. Each planned pair contributes one transition. Unknown includes missing baselines and retests. Only comparable pairs contribute to resource differences. A recovered process failure or a newly documented check does not establish an accuracy increase. Compare within each group and version pair. Empty windows remain empty. A shift in the cold/warm cache mix can reverse a pooled median without changing either group's performance. Local version aliases follow plan order. A single pair supports an observation only.
 
+#### Decide whether to keep a change
+
+Choose `metadata.evaluation.primary_metric` on the opening request and use the same `resource.metric` in the design. Choose `total` to reduce spending across all planned pairs or `median` for a typical pair. Positive differences mean less resource use. Agent Lens keeps the selected target even if another number looks better.
+
+- For `tokens`, declare a positive integer `metadata.usage_expected_records` independently of the observed usage rows. Use one model and a consistent `cache_relation` (`included`, `separate` or `none`). Count normalized input, output and unsplit tokens once. Cache counters do not add a second copy of the same input. Partial usage, conflicting counters and uncertain resets block a strict token comparison.
+- For `cost`, supply the independent `metadata.billing_expected_records` count and itemized USD charges described below. A duration or usage decrease cannot fill in a missing bill.
+- Choose a [scenario rate](../agent_lens/effect_plan.py) such as `citation_accuracy`, or register `review_rate` for a specific check. In the [rule example](../examples/effects/rule-plan.json) the reviewer checks a fixed set of 100 citations. The [record](../examples/effects/rule-before-1.jsonl) links the review to the final artifact and includes `metadata.review.rate` with `count`, `total` and `population`. The denominator must match `required`. Both runs must use the same population and definition.
+
+```sh
+python -m agent_lens preflight --before examples/effects/rule-before-1.jsonl examples/effects/rule-before-2.jsonl examples/effects/rule-before-3.jsonl --after examples/effects/rule-after-1.jsonl examples/effects/rule-after-2.jsonl examples/effects/rule-after-3.jsonl --pair-plan examples/effects/rule-pairs.json --effect-plan examples/effects/rule-plan.json --effect-report cost.html
+```
+
+The median saving is $1. Total spending rises from $6 to $7, so this study shows no saving on its chosen target. Replace `rule-after-3.jsonl` with [`rule-regression-3.jsonl`](../examples/effects/rule-regression-3.jsonl) and choose a fresh output file. The new total is $3, but one pair falls from 98/100 to 95/100. That exceeds the allowed drop of two percentage points (`tolerance: 0.02`).
+
+Read `effects.recommendations` for each group. A failed retest or quality loss takes priority and calls for restoring the prior version. Fill any evidence gaps. With too few pairs or only one run order, collect more observations. Keep the change within that group only when both orders are represented, the planned repetitions are complete, the quality checks hold and the chosen target improves. Advice includes rollback information. Agent Lens does not edit the workflow or rules.
+
 #### Reading the result
 
 - `strict_reduction` is baseline minus retest for the selected metric when comparable. A negative value means an increase. Missing evidence gives `null`. `verified` records a confirmed decrease on that metric. Without a registered quality comparison, `quality_preserved` remains unknown. A reduction alone cannot establish that a rule improved the work.
-- Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-9`. Required reviews and concurrent reads still contribute to observed reads. They cannot count as reusable calls. See [call attribution](reference.md#rule-dependencies-and-call-attribution).
+- Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-10`. Required reviews and concurrent reads still contribute to observed reads. They cannot count as reusable calls. See [call attribution](reference.md#rule-dependencies-and-call-attribution).
 - A cost difference requires complete evidence. The exporter must supply a positive integer `metadata.billing_expected_records` for the selected session or turn, independently of the observed charges. Multiple declarations in that scope must agree. Do not infer this count from tool calls. The baseline stores expected, usage and billed counts, a decimal subtotal and a fingerprint of model, rate version, currency and cache accounting. Missing records, inconsistent terms or unknown cache conditions block the difference. A reported subtotal may still be available.
 - Project review shows the median and range of per-pair charge differences. An incomplete group can report a subset median and range only. If three bills change from $2 each to $1, $1 and $5, the median saving is $1 but total spend rises from $6 to $7. Do not extrapolate a subset to the whole batch.
 
@@ -196,7 +212,7 @@ Project review rejects duplicate sessions and mirrors. Each recurrence counts in
 在起始用户请求的 `metadata.evaluation` 中声明任务。每侧选一个独立会话或一个任务轮次。两侧目标、模型、工具权限、缓存条件及任务规模须一致。使用唯一的成功助手消息记录 `metadata.task_completed: true`。请求中的完成标志、未确认恢复的失败或其他轮次的核查结果不能证明任务完成。一个会话包含多个任务时，请选择对应轮次。
 
 - **声明任务。** `scenarios` 是非空场景列表，`profiles` 逐一指定验收方法。例如 `{"writing":["writing"],"experiment":["experiment"]}` 要求同时核对写作与实验。可追加 `custom` 和对应要求。两侧起始材料与验收标准须一致。
-- **选择主指标。** `primary_metric` 默认取 `candidate_calls`（候选调用次数）。比较整个会话或轮次时，任一侧存在无法核对的重读（包括复测新增的重读），只展示已识别的候选数，严格减量留空。单个问题仍按所选目标核对。若指定 `activity_ms`（工具活动区间并集），所有调用都要有完整的计时证据。可比时 `strict_reduction` 为基线减复测，证据不足时留空。分别查看 `quality` 中的验收结果与主指标变化。成果质量是否保持仍为未知。
+- **选择主指标。** `primary_metric` 默认取 `candidate_calls`（候选调用次数）。比较整个会话或轮次时，任一侧存在无法核对的重读（包括复测新增的重读），只展示已识别的候选数，严格减量留空。单个问题仍按所选目标核对。若指定 `activity_ms`（工具活动区间并集），所有调用都要有完整的计时证据。可比时 `strict_reduction` 为基线减复测，证据不足时留空。分别查看 `quality` 中的验收结果与主指标变化。跨配对判断质量是否保持，需预先登记质量约束。
 - **软件开发。** 声明 `code`，保留 `code_start`、必要测试目标、完整用例和覆盖率。可用 `evaluation.test_ids` 预定必要用例，防止两次都漏跑同一用例。代码与写作混合时须保留两类要求，同时提供代码起点与材料版本。日志同时有代码起点和已识别的测试目标时，仅声明非代码任务会触发范围冲突。
 - **论文写作。** 声明 `writing`、`input_revision` 与非空的 `requirements`。每个要求包含 `id`、`scenario`、`criterion`、`artifact`、`scope`。核查来源身份及论点支持关系时加 `kind: "citation"`。对照[初次运行](../examples/writing-before.jsonl)、[完整复测](../examples/writing-after.jsonl)和[明确跳过核查](../examples/writing-omitted.jsonl)。工具只能核对采集端记录的评审结论，无法自行判断引文正确性。
 - **计算实验。** 声明 `experiment`、`input_revision` 和固定的 `protocol`。后者包括数据版本、参数、环境、随机性策略、指标、单位、目标值、绝对容差和重复次数。每次试验须有任务内唯一的 `run_id`，用配对工具结果记录一次有限数值测量。[基线](../examples/experiment-before.jsonl)和[复测](../examples/experiment-after.jsonl)都符合 9.5–10.5 的闭区间。[结果为 10.6](../examples/experiment-drift.jsonl) 时，即便耗时少了 300 毫秒也不能确认改进。
@@ -281,10 +297,26 @@ python -m agent_lens preflight --before examples/effects/before-1.jsonl examples
 
 查看预检中的 `effects` 或项目分析中的 `evaluation.verification.effects`。每对预定任务都计入验收状态转变，未交基线或复测记为未知。资源差异只统计可比配对。补做曾跳过的核查或补齐日志都不能单独证明准确率提高。同一分组、同一版本对内比较，空窗不补值，版本用计划中的顺序代号表示。冷热缓存占比改变会使混合中位数反转，应分别观察各组表现。单对结果只说明本次观察。
 
+#### 判断是否保留调整
+
+在初始请求的 `metadata.evaluation.primary_metric` 中预选主指标，效果计划的 `resource.metric` 应与它一致。关注整组支出时选 `total`，关注典型单次时选 `median`。减量为正表示消耗下降。即使其他指标改善，也不会事后更换目标。
+
+- **Token 用量**（`tokens`）要求采集端用正整数 `metadata.usage_expected_records` 独立声明应有的用量记录数。模型和缓存口径 `cache_relation`（`included`、`separate` 或 `none`）应保持一致。归一化后的输入、输出和未拆分用量各计一次，缓存计数不重复计入输入。记录不全、计数冲突或无法判断是否重置时，不计算严格减量。
+- **费用**（`cost`）要求独立声明 `metadata.billing_expected_records` 并提供逐项美元账单，具体条件见下文。时长或 Token 下降不能补足缺失账单。
+- 质量约束可选 `citation_accuracy` 等[场景指标](../agent_lens/effect_plan.py)，也可为指定检查登记 `review_rate`。[规则示例](../examples/effects/rule-plan.json)固定核查 100 条引文。[核查记录](../examples/effects/rule-before-1.jsonl)关联终稿，并在 `metadata.review.rate` 中写入计数 `count`、分母 `total` 和样本标识 `population`。分母应等于计划中的 `required`，两次核查的样本与标准须一致。
+
+```sh
+python -m agent_lens preflight --before examples/effects/rule-before-1.jsonl examples/effects/rule-before-2.jsonl examples/effects/rule-before-3.jsonl --after examples/effects/rule-after-1.jsonl examples/effects/rule-after-2.jsonl examples/effects/rule-after-3.jsonl --pair-plan examples/effects/rule-pairs.json --effect-plan examples/effects/rule-plan.json --lang zh --effect-report cost-zh.html
+```
+
+这组配对的费用减量中位数为 1 美元，总支出从 6 增至 7 美元，未达到预定的总费用目标。把 `rule-after-3.jsonl` 换成同目录的 [`rule-regression-3.jsonl`](../examples/effects/rule-regression-3.jsonl)，并指定新的输出文件。此时总费用降至 3 美元，但有一对的引文准确率从 98/100 降到 95/100，降幅超过允许的 2 个百分点（`tolerance: 0.02`）。
+
+逐组查看 `effects.recommendations`。复测未通过必查项或质量退化时，优先建议恢复原方案。证据不足时列出待补项。重复次数不足或运行顺序单一时建议继续观察。只有两种顺序都出现、预定配对齐全、质量符合约束且主目标改善，才建议在该组条件下保留调整。建议包含恢复原版本的依据，不会自动修改工作流或规则。
+
 #### 如何解读结果
 
 - `strict_reduction` 只在可比时给出所选指标的基线值减复测值。负数表示增加，证据不足时为 `null`。`verified` 表示确认该指标下降。未登记质量比较时，`quality_preserved` 为未知。不能仅凭指标下降断言规则改善了成果。
-- 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-9` 口径重算。必要复核和并发读取仍保留在读取记录中，不列为可复用候选。详见[规则依赖与行为归因](reference.md#规则依赖与行为归因)。
+- 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-10` 口径重算。必要复核和并发读取仍保留在读取记录中，不列为可复用候选。详见[规则依赖与行为归因](reference.md#规则依赖与行为归因)。
 - 费用差额要求完整账单。采集端应在所选会话或轮次内用正整数 `metadata.billing_expected_records` 独立声明应计记录数。重复声明须一致，不能用工具调用数或现有账单条数反推。基线保存应计、用量和实计记录数、十进制小计及模型、费率版本、币种和缓存计费方式的组合指纹。缺记录、口径冲突或缓存条件未知时保留可核实的小计，差额留空。
 - 项目分析分别显示每对费用减量的中位数和范围。只有组内全部预定配对都可比且计费证据完整时，才计算该组总额。三笔账单从每笔 2 美元变为 1、1、5 美元，典型单次少花 1 美元，总费用却从 6 增至 7 美元。子集结果不能外推到全部计划任务。
 

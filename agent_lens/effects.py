@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from fractions import Fraction
 from statistics import median
 
-from . import quality
+from . import billing, quality
 from .accounting import METRICS
 from .effect_evidence import evidence, observe
 from .effect_plan import validate
@@ -18,10 +18,11 @@ class Study:
         validate(plan)
         self.plan = plan
         self.labels = labels
-        assignments = {item['id']: item['change'] for item in plan['pairs']}
+        assignments = {p['id']: (p['change'], fingerprint(p['conditions'])) for p in plan['pairs']}
         if set(labels) - assignments.keys():
             raise ValueError('Unknown label in the selected pair plan.')
-        self.changes = [assignments[label] for label in labels]
+        self.strata = [assignments[label] for label in labels]
+        self.planned = Counter(assignments.values())
         self.runs = {}
 
     def capture(self, events, summary):
@@ -61,6 +62,24 @@ def _selections(plan, pairs):
 
 def _rate(measurement):
     return Fraction(measurement['numerator'], measurement['denominator'])
+
+
+def _resources(a, b, check):
+    """Keep each observed direction, supporting steps and exact charges separate."""
+    metrics = {r['id']: r for r in check['metrics']} if check else {}
+    result = {}
+    for key in ('candidate_calls', 'activity_ms', 'tokens', 'cost'):
+        measurement = metrics.get(key, {})
+        record = dict(unit=METRICS[key][0], delta=measurement.get('delta'),
+                      coverage=measurement.get('coverage'))
+        for side, run in (('before', a), ('after', b)):
+            record[side] = run.base['metrics'].get(key) if run else None
+            record[side+'_steps'] = run.base['evidence'].get(key, []) if run else []
+            if key == 'cost':
+                amount = billing._validated(run.base) if run else None
+                record[side+'_decimal'] = format(amount, 'f') if amount is not None else None
+        result[key] = record
+    return result
 
 
 def _pair(number, selected, plan_id, item, change, window):
@@ -122,6 +141,7 @@ def _pair(number, selected, plan_id, item, change, window):
     elif not preserved:
         reasons.append('quality_regression')
     return dict(pair=number, selection=selection, **sides, transition=transition, linked=linked, order=order,
+                resources=_resources(a, b, check),
                 quality_delta=delta, quality_preserved=preserved, reduction=reduction,
                 metric=metric, unit=METRICS[metric][0],
                 resource_before=a.base['metrics'].get(metric) if a else None,
@@ -138,13 +158,17 @@ def _transitions(rows):
 def _summary(rows):
     values = [r['reduction'] for r in rows if r['reduction'] is not None]
     changes = [r['quality_delta'] for r in rows if r['quality_delta'] is not None]
+    typical = None
+    if values:
+        typical = (billing.effect_distribution(rows, len(rows))['median']
+                   if rows[0]['metric'] == 'cost' else median(values))
     return dict(pairs=[r['pair'] for r in rows], planned=len(rows),
                 observed=sum(r['selection'] is not None and 'missing_retest' not in r['reasons'] for r in rows),
                 resource_pairs=len(values), linked=sum(r['linked'] for r in rows),
                 quality_transitions=_transitions(rows), preserved=sum(r['quality_preserved'] is True for r in rows),
                 regressions=sum(r['quality_preserved'] is False for r in rows),
                 quality_pairs=len(changes), median_quality_delta=median(changes) if changes else None,
-                median=median(values) if values else None, min=min(values, default=None), max=max(values, default=None))
+                median=typical, min=min(values, default=None), max=max(values, default=None))
 
 
 def _timeline(plan, rows, groups):
@@ -188,11 +212,13 @@ def summarize(plan: dict | None, pairs: list[dict]) -> dict:
         key = (change_id, fingerprint(item['conditions']), group_key(base) if base else None)
         buckets[key].append(row)
     groups = []
-    for group_id, ((change_id, _, _), items) in enumerate(buckets.items(), 1):
+    strata = Counter((p['change'], fingerprint(p['conditions'])) for p in plan['pairs'])
+    for group_id, ((change_id, conditions, _), items) in enumerate(buckets.items(), 1):
         change = plan['changes'][change_id-1]
         kind = change['change_kind']
         target = targets.setdefault((kind, change['target']), len(targets) + 1)
         revision = kind + '_revision'
+        reference = 'rule_line' if kind == 'rule' else 'step_id'
         refs = [versions.setdefault((target, change[s][revision]), len(versions)+1) for s in ('before', 'after')]
         for row in items:
             row['group'] = group_id
@@ -201,11 +227,17 @@ def summarize(plan: dict | None, pairs: list[dict]) -> dict:
                   'repeated' if observed['linked'] >= change['min_pairs'] else 'incomplete')
         guard = change.get('quality_metric')
         groups.append(dict(group=group_id, change=change_id, change_kind=kind, target=target, versions=refs,
+                           before_ref=change['before'].get(reference), after_ref=change['after'].get(reference),
+                           expected_pairs=strata[change['id'], conditions],
+                           required_reviews=len(change['requirements']),
                            scenarios=change['scenarios'], status=status, min_pairs=change['min_pairs'],
                            metric=items[0]['metric'], unit=items[0]['unit'], statistic=change['resource']['statistic'],
                            quality_metric={k: guard[k] for k in ('id', 'direction', 'tolerance')} if guard else None,
                            **observed))
     excluded = [dict(pair=r['pair'], reasons=r['reasons']) for r in rows if r['reduction'] is None]
-    return dict(planned=len(rows), observed=sum(g['observed'] for g in groups), pairs=rows, groups=groups,
-                quality_transitions=_transitions(rows), resource_pairs=len(rows)-len(excluded),
-                excluded=excluded, trend=_timeline(plan, rows, groups))
+    result = dict(planned=len(rows), observed=sum(g['observed'] for g in groups), pairs=rows, groups=groups,
+                  quality_transitions=_transitions(rows), resource_pairs=len(rows)-len(excluded),
+                  excluded=excluded, trend=_timeline(plan, rows, groups))
+    from .recommendations import review
+    result['recommendations'] = [review(group, result) for group in groups]
+    return result

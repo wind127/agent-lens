@@ -4,16 +4,16 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from statistics import median
 
 from . import __version__, billing, quality
 from .acceptance import compare_snapshots, is_completion, recorded, snapshot
-from .accounting import METRICS, MONEY, bi
+from .accounting import METRICS, bi, complete_usage, usage_snapshot
 from .boundaries import CALLS, user_request
 from .case_evidence import case_fingerprints, check_cases
 
-DEFINITION = 'agent-lens/attributed-9'
+DEFINITION = 'agent-lens/attributed-10'
 CONDITIONS = {
     'goal': bi('Task goal', '任务目标'),
     'code_start': bi('Starting revision', '代码起点'),
@@ -121,6 +121,7 @@ def baseline(events, summary, indices, metrics, cards, turn=''):
                 single=len({e.session_id for e in rows}) == 1, conditions=conditions,
                 acceptance=snapshot(rows), task=quality.task_spec(rows),
                 billing=billing.snapshot(events, selected, metrics, fingerprint, summary.get('replicas')),
+                usage=usage_snapshot(events, selected, metrics, fingerprint, summary.get('replicas', {})),
                 unparsed=any(e.kind == 'unknown' and e.name == 'Unparsed line' for e in rows),
                 outstanding=sum(1 for r in summary['recoveries'] if r['index'] in selected and r['state'] != 'recovered'),
                 completed=completed, multiple_tasks=not turn and len(summary.get('turns', ())) > 1,
@@ -141,6 +142,15 @@ def _rows(before, after, mode):
             raise ValueError('Invalid metric')
         if key == 'cost':
             delta, percent, desc = billing.compare(before, after, mode)
+        elif key == 'tokens' and (mode != 'rerun' or not all(complete_usage(s) for s in (before, after))
+                                  or before['usage']['basis'] != after['usage']['basis']
+                                  or before['scope'] != after['scope']
+                                  or any(not before['conditions'].get(k)
+                                         or before['conditions'][k] != after['conditions'].get(k)
+                                         for k in ('cache_state','model'))):
+            delta = percent = None
+            desc = bi('Incomplete token usage or mismatched cache accounting.',
+                      'Token 用量不完整或缓存计量口径不一致。')
         elif key in ('candidate_calls', 'candidate_bytes') and any(
                 s.get('candidate_evidence_complete') is not True for s in (before, after)):
             delta = percent = None
@@ -232,7 +242,7 @@ def _scenarios(run):
 def _primary(run):
     task = run.get('task')
     metric = task.get('primary_metric') if isinstance(task, dict) else None
-    if metric in ('candidate_calls', 'activity_ms'):
+    if metric in quality._METRICS:
         return metric, METRICS[metric][0]
     return 'unknown', 'unknown'
 
@@ -316,7 +326,9 @@ def verify(before, after, issue=None):
     verdict['label'] = bi(f"Acceptance {old['en']} → {new['en']}", f"验收 {old['zh']} → {new['zh']}")
     rows = _rows(before, after, mode)
     task = after.get('task') if isinstance(after.get('task'), dict) else {}
-    metric = 'activity_ms' if task.get('primary_metric') == 'activity_ms' else 'candidate_calls'
+    metric = task.get('primary_metric')
+    if metric not in quality._METRICS:
+        metric = 'candidate_calls'
     if not all(_consistent_counts(run) for run in (before, after)):
         reasons.append(bi('Call counts do not match the recorded steps.', '调用数量与证据步骤不一致。'))
     if not issue and metric == 'activity_ms' and any(
@@ -359,6 +371,8 @@ def verify(before, after, issue=None):
         else:
             reasons.append(bi('This finding needs a manual evidence check.', '此提示需要人工核对，不能以数量下降判定有效。'))
     target = next((r for r in rows if r['id'] == metric), None)
+    if metric in ('tokens', 'cost') and target['delta'] is None:
+        reasons.append(target['coverage'])
     if not reasons and (target is None or target['delta'] is None):
         reasons.append(bi('Incomplete measurement for the selected metric.', '所选指标的计量证据不完整。'))
     comparable = not reasons
@@ -384,6 +398,7 @@ def group_key(base):
     return fingerprint((base.get('definition'), base['scope'], base['conditions'], checks, checklist,
                         task.get('mode'), sorted(_scenarios(base)), task.get('methods'),
                         task.get('fingerprint'), _primary(base),
+                        (base.get('usage') or {}).get('basis') if task.get('primary_metric') == 'tokens' else None,
                         bill.get('basis') if isinstance(bill, dict) else None))
 
 
@@ -403,30 +418,22 @@ def _aggregate(pairs, ids, before, after, total_pairs):
         rows.append(dict(id=k, unit=METRICS[k][0], label=METRICS[k][1],
                          median=median(v), min=min(v), max=max(v), n=len(v)))
     if charges:
-        # Subtract and aggregate unrounded amounts before converting to JSON numbers.
-        with localcontext(MONEY):
-            deltas = [a-b for a,b in charges]
-            complete = len(charges) == total_pairs
-            rows.append(dict(id='cost', unit=METRICS['cost'][0], label=METRICS['cost'][1],
-                             n=len(charges), median=float(median(deltas)),
-                             min=float(min(deltas)), max=float(max(deltas)),
-                             total_before=float(sum(a for a,b in charges)) if complete else None,
-                             total_after=float(sum(b for a,b in charges)) if complete else None,
-                             total_reduction=float(sum(deltas)) if complete else None))
+        rows.append(dict(id='cost', unit=METRICS['cost'][0], label=METRICS['cost'][1],
+                         **billing.distribution(charges, total_pairs)))
     return rows
 
 
-def _group_summary(pairs, all_ids, before, after):
+def _group_summary(pairs, all_ids, before, after, expected):
     valid = [i for i in all_ids if pairs[i-1]['comparable']]
     excluded = [dict(pair=i, reasons=pairs[i-1]['reasons']) for i in all_ids if not pairs[i-1]['comparable']]
-    values = [pairs[i-1]['strict_reduction'] for i in valid]
     base = before[all_ids[0]-1]
     metric, unit = _primary(base)
+    metrics = _aggregate(pairs, valid, before, after, expected)
+    primary = next((row for row in metrics if row['id'] == metric), {})
     return dict(all_pairs=all_ids, pairs=valid, total_pairs=len(all_ids), valid_pairs=len(valid),
                 excluded=excluded, scenarios=_scenarios(base), primary_metric=metric, unit=unit,
-                median_reduction=median(values) if values else None,
-                min_reduction=min(values, default=None), max_reduction=max(values, default=None),
-                metrics=_aggregate(pairs, valid, before, after, len(all_ids)))
+                median_reduction=primary.get('median'), min_reduction=primary.get('min'),
+                max_reduction=primary.get('max'), metrics=metrics)
 
 
 def _test_match(before, after):
@@ -445,7 +452,7 @@ def cohort(before, after, *, study=None):
             raise ValueError('Duplicate session or export. Select distinct runs.')
     pairs, grouped = [], defaultdict(list)
     for i, (a, b) in enumerate(zip(before, after), 1):
-        grouped[group_key(a), study.changes[i-1] if study else None].append(i)
+        grouped[group_key(a), study.strata[i-1] if study else None].append(i)
         if b is None:
             pairs.append(dict(mode='missing_retest', comparable=False, verified=False,
                               strict_reduction=None, quality_preserved=None, metrics=[], checks=[],
@@ -458,7 +465,8 @@ def cohort(before, after, *, study=None):
             pairs.append(verify(a, b))
         pairs[-1]['check_count'], pairs[-1]['matched_checks'] = (
             _test_match(a, b) if pairs[-1]['quality']['code_required'] else (0, False))
-    groups = [_group_summary(pairs, ids, before, after) for ids in grouped.values()]
+    groups = [_group_summary(pairs, ids, before, after, study.planned[key] if study else len(ids))
+              for (_, key), ids in grouped.items()]
     effects = (study.evaluate(before, after) if study else
                dict(planned=None, observed=sum(b is not None for b in after)))
     for row in effects.get('pairs', ()):

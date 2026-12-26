@@ -21,6 +21,8 @@ _GAPS = {
     'unconfirmed_recovery': bi('Recovery unconfirmed.', '失败后未确认恢复。'),
     'candidate_calls': bi('Incomplete reread evidence.', '重读证据不完整。'),
     'activity_ms': bi('Incomplete call timing.', '调用计时不完整。'),
+    'cost': bi('Check billed, observed and expected usage records and rate terms.', '请核对实计、用量、应计记录数和费率口径。'),
+    'tokens': bi('Check usage coverage and cache accounting.', '请核对 Token 用量覆盖和缓存口径。'),
 }
 
 

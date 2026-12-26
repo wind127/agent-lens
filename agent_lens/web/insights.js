@@ -131,8 +131,7 @@ const Insights = (() => {
 
   function metricLine(name,n,indices,reason) {
     const line = el('div','metric-row');
-    const value = typeof n==='string' ? n : Number.isFinite(n) ?
-      n.toLocaleString(lang==='zh'?'zh-CN':'en-US',{maximumFractionDigits:10}) : unknown();
+    const value = typeof n==='string' ? n : Retest.number(n);
     const cell = indices?.length ? button('link',()=>openProof(indices,name),value,icon('right')) : el('b','',value);
     if (indices?.length) label(cell,name+' · '+value+' · '+dual('See evidence','查看证据'));
     line.append(el('span','',name),cell);
@@ -215,7 +214,7 @@ const Insights = (() => {
     if (quality.reasons?.length) box.append(el('p','caution',dual('Check before comparing · ','比较前请核对 · ')+
       quality.reasons.map(local).join(' ')));
     const id = task.primary_metric;
-    box.append(metricLine(dual('Primary metric · ','主指标 · ')+Retest.primary(id)+(id==='activity_ms'?' · ms':dual(' · calls',' · 次')),
+    box.append(metricLine(dual('Primary metric · ','主指标 · ')+Retest.primary(id)+' · '+Retest.primaryUnit(id),
       scope.metrics[id],scope.metrics.evidence?.[id]));
     for (const scenario of task.scenarios) {
       const profile = task.profiles[scenario];
@@ -440,8 +439,9 @@ const Insights = (() => {
       dual('No verified candidate. Check complete outputs.','暂无可确认的候选，请核对完整返回。') :
       current.candidate_calls == null ? local(current.reasons?.candidate_calls) || unknown() :
       count(current.candidate_calls)+dual(' candidate calls',' 次候选调用');
-    const timed = scope.baseline?.task?.primary_metric==='activity_ms';
-    const observed = timed ? Retest.primary('activity_ms')+' '+(current.activity_ms==null ? unknown() : count(current.activity_ms)+' ms') :
+    const primary = scope.baseline?.task?.primary_metric;
+    const observed = ['activity_ms','cost','tokens'].includes(primary) ?
+      Retest.primary(primary)+' '+Retest.number(current[primary])+' '+Retest.primaryUnit(primary) :
       (current.duplicate_bytes == null ? '' : dual('Identical content ','相同返回 '))+bytes('duplicate_bytes');
     for (const [name,value] of [[dual('Observed','实际发生'),observed],
       [dual('Could reduce','可能减少'),possible],[dual('Retest','复测后变化'),dual('Not verified','尚未验证')]]) {

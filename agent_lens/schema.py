@@ -802,13 +802,17 @@ def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_
         data.setdefault("session_id", session_id)
         data["ts"] = _first(raw, "ts", "timestamp", "created_at", "time")
         data.setdefault("source", source)
+        # Keep permissive playback, but do not certify coerced canonical usage.
+        metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+        if any(type(data[k]) is not int or data[k] < 0 for k in ("tokens_in", "tokens_out") if k in data):
+            metadata = {**metadata, "usage_missing": True}
         return [Event(
             id=str(data.get("id", f"e{index:05d}")), session_id=str(data.get("session_id", session_id)), ts=_iso(data.get("ts")),
             kind=str(data.get("kind", "unknown")), name=str(data.get("name", "")), tool=str(data.get("tool", "")),
             status=str(data.get("status", "")), path=str(data.get("path", "")), duration_ms=_number(data.get("duration_ms")),
             tokens_in=_number(data.get("tokens_in")), tokens_out=_number(data.get("tokens_out")),
             input=data.get("input", ""), output=data.get("output", ""), parent_id=str(data.get("parent_id", "")),
-            source=str(data.get("source", source)), metadata=data.get("metadata", {}) or {}
+            source=str(data.get("source", source)), metadata=metadata
         )]
 
     nested = raw.get("item")

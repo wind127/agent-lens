@@ -430,7 +430,8 @@ function projectReview(signal) {
       };
       const {groups,evaluation:v,ai}=await post('cohort',payload);
       if (signal.aborted) return;
-      const partial=!!v.verification?.missing_retests;
+      const planned=v.verification?.effects?.planned;
+      const partial=!!v.verification?.missing_retests || (planned!=null && planned!==v.pairs.length);
       const metrics={sessions:dual('Sessions','会话'),calls:t('calls'),same_text:reasonText('same_text'),
         retries:dual('Failed retries','重试失败'),failures:t('failures'),verified:dual('Passing checks','通过的验证')};
       const heading=el('div','series-heading');
@@ -449,8 +450,8 @@ function projectReview(signal) {
       }
       out.append(heading,values);
       if (v.after) out.append(el('p','muted',partial ?
-        dual('All baselines / supplied retests. Missing runs prevent a comparison of totals.',
-          '全部基线 / 已交复测。缺少复测，无法比较两侧总量。') : v.comparable ?
+        dual('Selected baselines / supplied retests. Missing runs prevent a comparison of totals.',
+          '已交基线 / 已交复测。缺少记录，无法比较两侧总量。') : v.comparable ?
         dual('All pairs are comparable. The totals describe these runs only.',
           '全部配对均可比较。以上合计只描述本次样本。') :
         dual('The totals include runs that cannot be compared. Matching checks alone do not establish comparability.',

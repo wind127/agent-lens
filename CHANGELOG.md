@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+- Register a rule or workflow change and trace paired outcomes across time windows. Select calls, activity time, token usage or USD charges before collecting evidence. [Read the advice](docs/verification.md#decide-whether-to-keep-a-change) in the CLI, dashboard or standalone report. Rebuild saved baselines with `agent-lens/attributed-10` from the original logs.
+- 支持预先登记规则或流程调整，按时间窗追踪配对结果。主指标可选调用次数、工具活动时长、Token 用量或美元费用。命令行、网页和离线报告按预定质量要求与目标给出[复测建议](docs/verification.md#判断是否保留调整)。请用原日志按 `agent-lens/attributed-10` 重建旧基线。
+
 - Verify data analyses against reference values and required questions, literature reviews against source and claim checks, and office work against delivery and template requirements. [Six new synthetic comparisons](evals/README.md) cover improvements and omissions. Truncated declarations and incomplete final messages block verification. Rebuild saved baselines using the original logs.
 - 数据分析核对参照值和必答问题，文献调研核对来源与论点，日常办公核对交付与模板规则。新增[六组正反对照](evals/README.md)。截断声明与不完整的完成消息阻止严格比较。请用原日志重建基线。
 
-- Compare independent runs by scenario, requirements and measurement unit. Retain missing and failed pairs with reasons. Follow source lines and replay steps in offline reports. The [30 local evaluation cases](evals/README.md) include mixed tasks, replaced checks and relaxed tolerances.
-- 复测按场景、要求和计量单位分组，保留缺交与失败配对及原因。命令行、网页和离线报告区分验收结果与主指标变化，支持从报告定位规则行和回放步骤。[30 项本地评测](evals/README.md)包含混合任务漏测、替换清单项和放宽实验容差等反例。
+- Compare independent runs by scenario, requirements and measurement unit. Retain missing and failed pairs with reasons. Follow source lines and replay steps in offline reports. The [33 local evaluation cases](evals/README.md) include mixed tasks, replaced checks and relaxed tolerances.
+- 复测按场景、要求和计量单位分组，保留缺交与失败配对及原因。命令行、网页和离线报告区分验收结果与主指标变化，支持从报告定位规则行和回放步骤。[33 项本地评测](evals/README.md)包含混合任务漏测、替换清单项和放宽实验容差等反例。
 
 - Trace explicitly allowed [rule dependencies and call causes](docs/reference.md#rule-dependencies-and-call-attribution). Count shared calls once, keep required and concurrent reads out of reuse suggestions and measure recovery over complete ten-minute windows. Rebuild saved baselines from the original logs for `agent-lens/attributed-9`.
 - 新增[规则依赖与行为归因](docs/reference.md#规则依赖与行为归因)。多条规则共用一次调用时只计一次。必要复核、并发读取不列为可复用候选。恢复率按完整的十分钟观察窗口计算。请用原日志按 `agent-lens/attributed-9` 重算旧基线。

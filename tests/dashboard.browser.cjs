@@ -964,6 +964,49 @@ test('switch, search, refresh and alias are isolated between tabs and explicit p
   assert.deepEqual(errors,[]);
 });
 
+test('primary fees, token usage and study decisions stay distinct', {timeout:60000},async t=>{
+  const sample = file=>path.resolve(__dirname,'../examples/effects/'+file);
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',{file:sample('rule-before-1.jsonl'),
+    project:'examples/project'});
+  await page.click('[data-view="diagnosis"]');
+  const header=async()=>page.locator('.metric-row').filter({hasText:'Primary metric'}).first().innerText();
+  assert.match(await header(),/Billed cost · USD/);
+  await page.locator('.scope-retest .retest-file').setInputFiles(sample('rule-after-1.jsonl'));
+  assert.match(await page.locator('.pair-window[open] .compare-focus').innerText(),/2 → 1 USD/);
+  await page.keyboard.press('Escape');
+  await page.click('#project-review summary');
+  for (const side of ['before','after']) {
+    await page.setInputFiles('#series-'+side,[1,2,3].map(n=>sample('rule-'+side+'-'+n+'.jsonl')));
+  }
+  await page.setInputFiles('#series-plan',sample('rule-pairs.json'));
+  await page.setInputFiles('#series-effect-plan',sample('rule-plan.json'));
+  await page.click('#series-run');
+  const advice = page.locator('.study-decision');
+  await advice.waitFor();
+  assert.match(await advice.innerText(),/Benefit unconfirmed/);
+  assert.match(await advice.innerText(),/Total spending rose/);
+  assert.match(await advice.innerText(),/6 → 7 USD/);
+  await page.setInputFiles('#series-after',['after-1','after-2','regression-3'].map(n=>sample('rule-'+n+'.jsonl')));
+  await page.click('#series-run');
+  await advice.waitFor();
+  assert.match(await advice.innerText(),/Restore the previous version/);
+  assert.match(await advice.innerText(),/Quality loss exceeds tolerance/);
+  await advice.locator('button').last().click();
+  assert.match(await page.innerText('#effect-pair-3'),/Rule line 1/);
+  const metered=side=>{
+    const rows=require('node:fs').readFileSync(sample('rule-'+side+'-1.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    rows[0].metadata.evaluation.primary_metric='tokens';
+    return rows;
+  };
+  await openRows(page,metered('before'));
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await header(),/Token usage · Token/);
+  await page.locator('.scope-retest .retest-file').setInputFiles({name:'tokens.jsonl',mimeType:'application/json',
+    buffer:Buffer.from(metered('after').map(r=>JSON.stringify(r)).join('\n'))});
+  assert.match(await page.locator('.pair-window[open] .compare-focus').innerText(),/100 → 80 Token/);
+  assert.deepEqual(errors,[]);
+});
+
 test('registered workflow windows lead to real paired calls and checks', {timeout:45000},async t=>{
   const {page,errors}=await openDashboard(t,'Asia/Shanghai',contextExample);
   await page.click('[data-view="diagnosis"]');
@@ -977,6 +1020,7 @@ test('registered workflow windows lead to real paired calls and checks', {timeou
   await page.waitForSelector('.study-overview');
   assert.match(await page.innerText('.study-overview'),/Planned 2 · Observed 2/);
   assert.match(await page.innerText('.study-group'),/Quality preserved 2\/2/);
+  assert.match(await page.innerText('.study-decision'),/Keep within the tested scope/);
   assert.match(await page.innerText('.study-window'),/400 ms|400 … 400\) ms/);
   await page.locator('.study-window button').last().click();
   const second = page.locator('#effect-pair-2');
