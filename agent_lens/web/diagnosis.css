@@ -192,6 +192,14 @@
 .comparison h3.pass { color: var(--good); }
 .comparison .caution, .cohort-qa .caution, .metric-group .caution { color: var(--warn); }
 .cohort-qa { padding-block: 12px; }
+.study-overview, .study-group, .study-window, .study-pair {
+  min-width: 0; margin-block: 10px; padding: 12px; border: 1px solid var(--edge);
+  border-radius: var(--radius-control); overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.study-group { background: var(--quiet); }
+.cohort-qa :is(h4,p) { margin-block: 5px; }
+.cohort-qa button.link { margin-right: 12px; }
+.cohort-qa details:focus-within { border-color: var(--accent); }
 .coverage-note { margin-block: 7px; line-height: 1.6; }
 @media (max-width: 760px) {
   .compare-metrics, .compare-metrics tbody, .compare-metrics tr, .compare-metrics th { display: block; }

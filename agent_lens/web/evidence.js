@@ -317,8 +317,8 @@ function projectReview(signal) {
     panel.append(el('p','muted',dual('Select a trusted root at startup with --project.','启动时用 --project 指定可信项目。')));
     return panel;
   }
-  panel.append(el('p','muted',dual('Choose at least two runs of this project. Retests pair in listed order by default. Use matching tasks and checks. ',
-    '选择本项目至少两条基线会话。复测默认按列表顺序配对，请确保任务与验证条件一致。')+summary.project_option));
+  panel.append(el('p','muted',dual('Choose two or more baselines, or one with a registered effect plan. Retests pair in listed order by default. ',
+    '选择至少两条基线，已登记效果计划时可选一条。复测默认按列表顺序配对。')+summary.project_option));
   const inputs = {};
   for (const stage of ['before','after']) {
     const title=stage==='before'?dual('Baseline','基线'):dual('Follow-ups','复测');
@@ -326,7 +326,7 @@ function projectReview(signal) {
     const input=inputs[stage]=el('input','sr-only');
     label(input,title);
     input.type='file'; input.multiple=true; input.accept='.jsonl,.json,.txt,.ndjson'; input.id='series-'+stage;
-    const empty=stage==='before'?dual('At least two sessions','至少选择两条会话'):dual('Optional','可选');
+    const empty=stage==='before'?dual('Required','必选'):dual('Optional','可选');
     const filenames=el('small','muted',empty);
     input.onchange=()=>{
       filenames.textContent=Array.from(input.files,f=>f.name).join(' · ') || empty;
@@ -349,10 +349,25 @@ function projectReview(signal) {
   };
   reset.hidden=true;
   planLabel.append(plan,el('span','',dual('Choose JSON','选择 JSON')),planName);
-  options.append(el('summary','',dual('Missing or reordered retests','复测缺失或顺序不同')),
+  options.append(el('summary','',dual('Pairing and effect plans','配对清单与效果计划')),
     el('p','muted',dual('List one label per selected file, in display order. Missing retests stay unknown.',
       '按两侧所选文件的显示顺序分别填写编号。没有对应复测的基线保留为未知。')),
     el('code','', '{"before":["A","B","C"],"after":["C","A"]}'),planLabel,reset);
+  const design=el('input','sr-only');
+  design.id='series-effect-plan'; design.type='file'; design.accept='.json';
+  label(design,dual('Effect plan','效果计划'));
+  const designLabel=el('label','ledger-row series-picker');
+  const designName=el('small','muted');
+  const resetDesign=button('link',()=>{ design.value=''; design.onchange(); },dual('Clear effect plan','清除效果计划'));
+  design.onchange=()=>{
+    designName.textContent=design.files[0]?.name || '';
+    resetDesign.hidden=!design.files.length;
+    clearSeries();
+  };
+  resetDesign.hidden=true;
+  designLabel.append(design,el('span','',dual('Choose effect plan','选择效果计划')),designName);
+  options.append(el('p','muted',dual('To evaluate a rule or workflow, also select the JSON plan recorded before the runs.',
+    '评估规则或工作流时，请同时选择运行前登记的 JSON 效果计划。')),designLabel,resetDesign);
   panel.append(options);
   const out=el('div','series-output');
   out.setAttribute('aria-live','polite');
@@ -399,10 +414,12 @@ function projectReview(signal) {
   const run=button('primary',async()=>{
     run.disabled=true;
     clearSeries();
-    for (const input of [...Object.values(inputs),plan,reset]) input.disabled=true;
+    const controls=[...Object.values(inputs),plan,reset,design,resetDesign];
+    for (const input of controls) input.disabled=true;
     try {
-      const payload={};
+      const payload={lang};
       if (plan.files.length) payload.pair_plan=await plan.files[0].text();
+      if (design.files.length) payload.effect_plan=await design.files[0].text();
       for (const [stage,input] of Object.entries(inputs)) {
         payload[stage]=await Promise.all(Array.from(input.files,async f=>({name:f.name,body:await f.text()})));
       }
@@ -453,11 +470,11 @@ function projectReview(signal) {
         if (g.verify) out.append(el('p','',dual('Verify · ','复验 · ')+g.verify[lang]));
       }
       if (groups.length) updateModel(ai);
-    } catch {out.textContent=dual('Check session identities, pair labels, file counts and the 64 MiB limit.',
-      '请核对会话是否重复、配对编号与文件数量是否匹配、总请求是否超过 64 MiB。');}
+    } catch {out.textContent=dual('Check session identities, pair labels, effect plan, file counts and the 64 MiB limit.',
+      '请核对会话是否重复、配对编号与文件数量是否匹配、效果计划是否有效、总请求是否超过 64 MiB。');}
     finally {
       run.disabled=false;
-      for (const input of [...Object.values(inputs),plan,reset]) input.disabled=false;
+      for (const input of controls) input.disabled=false;
     }
   },dual('Analyze selected sessions','分析所选会话'));
   run.id='series-run';

@@ -964,6 +964,36 @@ test('switch, search, refresh and alias are isolated between tabs and explicit p
   assert.deepEqual(errors,[]);
 });
 
+test('registered workflow windows lead to real paired calls and checks', {timeout:45000},async t=>{
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',contextExample);
+  await page.click('[data-view="diagnosis"]');
+  await page.click('#project-review summary');
+  const sample = name=>path.resolve(__dirname,'../examples/effects/'+name);
+  await page.setInputFiles('#series-before',[1,2].map(n=>sample('before-'+n+'.jsonl')));
+  await page.setInputFiles('#series-after',[2,1].map(n=>sample('after-'+n+'.jsonl')));
+  await page.setInputFiles('#series-plan',sample('pairs.json'));
+  await page.setInputFiles('#series-effect-plan',sample('plan.json'));
+  await page.click('#series-run');
+  await page.waitForSelector('.study-overview');
+  assert.match(await page.innerText('.study-overview'),/Planned 2 · Observed 2/);
+  assert.match(await page.innerText('.study-group'),/Quality preserved 2\/2/);
+  assert.match(await page.innerText('.study-window'),/400 ms|400 … 400\) ms/);
+  await page.locator('.study-window button').last().click();
+  const second = page.locator('#effect-pair-2');
+  assert.match(await second.innerText(),/Step 1 · Calls #2, #4 · 800 ms/);
+  assert.match(await second.innerText(),/Step 2 · Calls #2 · 400 ms/);
+  assert.match(await second.innerText(),/Reviews #5, #7/);
+  assert.doesNotMatch(await page.innerText('.study-overview'),/citation-batch|editor-A/);
+  await second.locator('button').click();
+  assert.deepEqual(await page.locator('.cohort-qa > details[open]').evaluateAll(rows=>rows.map(row=>row.id)),
+    ['effect-pair-2','observed-pair-2']);
+  await page.setViewportSize({width:320,height:800});
+  assert.equal(await page.locator('.study-group').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  await page.setInputFiles('#series-effect-plan',[]);
+  assert.equal(await page.locator('.study-overview').count(),0);
+  assert.deepEqual(errors,[]);
+});
+
 test('paired retests preserve an absent run and align reordered files', {timeout:45000},async t=>{
   const {page,errors}=await openDashboard(t,'Asia/Shanghai',contextExample);
   await page.click('[data-view="diagnosis"]');

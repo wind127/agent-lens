@@ -38,6 +38,7 @@ packages = [
 [tool.setuptools.package-data]
 "agent_lens.web" = ["*.js", "*.css", "*.html", "*.svg"]
 "agent_lens._data.examples" = [
+    "effects/*.json", "effects/*.jsonl",
     "*.jsonl", "project/AGENTS.md", "context-project/AGENTS.md", "revisions/*.jsonl", "revisions/*-project/AGENTS.md",
     "rule-project/*.md", "rule-project/review/SKILL.md", "rule-project/review/check.py", "rule-project/review/settings.json",
 ]

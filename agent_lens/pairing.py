@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 
-def parse_plan(text):
+def parse_plan(text, *, effects=False):
     def unique(items):
         if len(items) != len(dict(items)):
             raise ValueError
@@ -15,19 +15,34 @@ def parse_plan(text):
         data = json.loads(text, object_pairs_hook=unique)
         if not isinstance(data, dict):
             raise ValueError
-        return data
     except (ValueError, TypeError, RecursionError):
+        if effects:
+            raise ValueError('Invalid effect plan. Supply a JSON object with unique keys.') from None
         raise ValueError('Invalid pair plan. Supply before and after label lists.') from None
+    if effects:
+        from .effect_plan import validate
+        validate(data)
+    return data
 
 
-def load_plan(path):
+def load_plan(path, *, effects=False):
     if path is None:
         return None
     try:
         text = Path(path).read_text(encoding='utf-8-sig')
     except (OSError, ValueError):
-        raise ValueError('Cannot read the selected pair plan.') from None
-    return parse_plan(text)
+        kind = 'effect' if effects else 'pair'
+        raise ValueError(f'Cannot read the selected {kind} plan.') from None
+    return parse_plan(text, effects=effects)
+
+
+def study_for(pair_plan, effect_plan):
+    if effect_plan is None:
+        return None
+    if pair_plan is None:
+        raise ValueError('An effect plan requires a separate pair plan for the selected files.')
+    from .effects import Study
+    return Study(effect_plan, pair_plan['before'])
 
 
 def align(before, after, plan):

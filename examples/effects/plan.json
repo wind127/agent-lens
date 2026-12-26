@@ -1,0 +1,73 @@
+{
+  "windows": [
+    {
+      "id": "first",
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2026-02-01T00:00:00Z"
+    }
+  ],
+  "changes": [
+    {
+      "id": "citation-batch",
+      "target": "source-checks",
+      "change_kind": "workflow",
+      "task_id": "methods-revision",
+      "scenarios": [
+        "writing"
+      ],
+      "requirements": [
+        "claim-A",
+        "claim-B"
+      ],
+      "before": {
+        "rule_revision": "policy-v1",
+        "dependencies_revision": "sources-v1",
+        "triggered": true,
+        "step_id": 1,
+        "workflow_revision": "serial-v1"
+      },
+      "after": {
+        "rule_revision": "policy-v1",
+        "dependencies_revision": "sources-v1",
+        "triggered": true,
+        "step_id": 2,
+        "workflow_revision": "batch-v2"
+      },
+      "min_pairs": 2,
+      "resource": {
+        "metric": "activity_ms",
+        "statistic": "median"
+      },
+      "quality_metric": {
+        "id": "citation_accuracy",
+        "scenario": "writing",
+        "direction": "higher",
+        "tolerance": 0
+      }
+    }
+  ],
+  "pairs": [
+    {
+      "id": "editor-A",
+      "change": "citation-batch",
+      "window": "first",
+      "conditions": {
+        "model": "example-model",
+        "permissions": "read-edit",
+        "cache_state": "cold",
+        "task_scale": "two claims"
+      }
+    },
+    {
+      "id": "editor-B",
+      "change": "citation-batch",
+      "window": "first",
+      "conditions": {
+        "model": "example-model",
+        "permissions": "read-edit",
+        "cache_state": "cold",
+        "task_scale": "two claims"
+      }
+    }
+  ]
+}

@@ -436,7 +436,7 @@ def _test_match(before, after):
     return len(passed), bool(passed) and passed.issubset(current) and all(v == 'ok' for v in current.values())
 
 
-def cohort(before, after):
+def cohort(before, after, *, study=None):
     if after and len(before) != len(after):
         raise ValueError('Align the pairs before computing the cohort.')
     for key in ('identity', 'log'):
@@ -445,7 +445,7 @@ def cohort(before, after):
             raise ValueError('Duplicate session or export. Select distinct runs.')
     pairs, grouped = [], defaultdict(list)
     for i, (a, b) in enumerate(zip(before, after), 1):
-        grouped[group_key(a)].append(i)
+        grouped[group_key(a), study.changes[i-1] if study else None].append(i)
         if b is None:
             pairs.append(dict(mode='missing_retest', comparable=False, verified=False,
                               strict_reduction=None, quality_preserved=None, metrics=[], checks=[],
@@ -459,7 +459,13 @@ def cohort(before, after):
         pairs[-1]['check_count'], pairs[-1]['matched_checks'] = (
             _test_match(a, b) if pairs[-1]['quality']['code_required'] else (0, False))
     groups = [_group_summary(pairs, ids, before, after) for ids in grouped.values()]
+    effects = (study.evaluate(before, after) if study else
+               dict(planned=None, observed=sum(b is not None for b in after)))
+    for row in effects.get('pairs', ()):
+        if row['selection']:
+            pairs[row['selection']-1]['quality_preserved'] = row['quality_preserved']
     return dict(pairs=pairs, valid_pairs=sum(len(g['pairs']) for g in groups), total_pairs=len(pairs),
+                effects=effects,
                 missing_retests=sum(b is None for b in after), groups=groups,
                 code_pairs=sum(p['quality']['code_required'] for p in pairs),
                 matched_checks=sum(p['matched_checks'] for p in pairs),

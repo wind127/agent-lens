@@ -84,7 +84,7 @@ Codex calls cancelled before dispatch remain in the call count and pairing audit
 
 #### Pair plans
 
-For `preflight` or `project-review`, add `--pair-plan pairs.json`. In the dashboard, expand **Missing or reordered retests** and select the JSON file. Supply one unique label per file on each side, in the order shown. For three baselines A, B, C and two retests C, A, save this file.
+For `preflight` or `project-review`, add `--pair-plan pairs.json`. In the dashboard, expand **Pairing and effect plans** and select the JSON file. Supply one unique label per file on each side, in the order shown. For three baselines A, B, C and two retests C, A, save this file.
 
 ```json
 {"before":["A","B","C"],"after":["C","A"]}
@@ -98,9 +98,26 @@ Group by baseline conditions, scenario and method mapping, material and criteria
 
 `matched_checks` requires at least one known passing baseline target, all such targets retained and all identified retest targets passing. An extra passing target can still match this signal. Strict comparison also checks target equality, case IDs and coverage. When active time is primary, secondary reread differences describe the whole selected scope. To check savings on a specific file or range, select that issue and verify the same target. A group charge total requires every planned pair and matching currency, rates and cache accounting.
 
+#### Study a rule or workflow
+
+[The example design](../examples/effects/plan.json) compares separate source lookups with one batch lookup. Both runs check both citations. Each of the two independent pairs saves 400 ms of tool activity in this synthetic example. The second pair runs the new method first. The [file selection](../examples/effects/pairs.json) lists the retests in reverse order.
+
+```sh
+python -m agent_lens plan-id examples/effects/plan.json
+python -m agent_lens preflight --before examples/effects/before-1.jsonl examples/effects/before-2.jsonl --after examples/effects/after-2.jsonl examples/effects/after-1.jsonl --pair-plan examples/effects/pairs.json --effect-plan examples/effects/plan.json --effect-report workflow.html
+```
+
+1. Before collecting logs, register the eligible tasks and pair IDs. Each pair references a change, the expected model, permissions, cache state and task scale (also `code_start` for code), and a window. Give windows explicit time zones in chronological, non-overlapping order. Include the start and exclude the end. Do not add IDs to the design after observing outcomes.
+2. Each change identifies one task, the scenarios and affected requirement IDs, a target, at least two repetitions and a resource metric and statistic. Change only `rule_revision` or `workflow_revision`. Keep `dependencies_revision` fixed. Set `triggered` on each side. Use a positive rule line for a triggered rule or a positive step number for a workflow. Set the quality metric, direction and absolute tolerance in advance. A tolerance of 0.02 allows two percentage points. A missing guardrail leaves quality preservation unknown.
+3. Use `plan-id` to obtain the identifier for the full design. Record it as `metadata.effect.plan_digest` on the initial request, alongside the pair, task, change, side, actual revisions and `changed_targets`. See the [baseline](../examples/effects/before-1.jsonl) and [retest](../examples/effects/after-1.jsonl). This binds the reported design to the run. It cannot authenticate the exporter or prove when the plan was created.
+4. In the final message record `metadata.effect_trace` with `target`, `triggered`, `requirement_ids` and `call_refs` pointing to actual invocation event IDs. Workflow calls carry `workflow_revision`, `step_id` and `requirement_ids`. A rule call uses `metadata.trigger` with `kind: "rule"`, the unique `event_id` of a prior complete read and `rule_ref` with `file` and `line`. The read records `metadata.rule_revision`. For an intentionally removed rule explicitly record `triggered: false` and an empty call list. Silence is insufficient.
+5. Select both files in **Pairing and effect plans**, or use both options with `preflight` or `project-review`. A new output path is required for `--effect-report`. The standalone page links windows to numbered pairs and evidence steps. File paths, plan labels, prompts and raw results stay out of this page. The separate single-run `report` command includes raw replay data.
+
+Read `effects` in preflight or `evaluation.verification.effects` in project review. Each planned pair contributes one transition. Unknown includes missing baselines and retests. Only comparable pairs contribute to resource differences. A recovered process failure or a newly documented check does not establish an accuracy increase. Compare within each group and version pair. Empty windows remain empty. A shift in the cold/warm cache mix can reverse a pooled median without changing either group's performance. Local version aliases follow plan order. A single pair supports an observation only.
+
 #### Reading the result
 
-- `strict_reduction` is baseline minus retest for the selected metric when comparable. A negative value means an increase. Missing evidence gives `null`. `verified` records a confirmed decrease on that metric. `quality_preserved` remains unknown. A reduction alone cannot establish that a rule improved the work.
+- `strict_reduction` is baseline minus retest for the selected metric when comparable. A negative value means an increase. Missing evidence gives `null`. `verified` records a confirmed decrease on that metric. Without a registered quality comparison, `quality_preserved` remains unknown. A reduction alone cannot establish that a rule improved the work.
 - Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-9`. Required reviews and concurrent reads still contribute to observed reads. They cannot count as reusable calls. See [call attribution](reference.md#rule-dependencies-and-call-attribution).
 - A cost difference requires complete evidence. The exporter must supply a positive integer `metadata.billing_expected_records` for the selected session or turn, independently of the observed charges. Multiple declarations in that scope must agree. Do not infer this count from tool calls. The baseline stores expected, usage and billed counts, a decimal subtotal and a fingerprint of model, rate version, currency and cache accounting. Missing records, inconsistent terms or unknown cache conditions block the difference. A reported subtotal may still be available.
 - Project review shows the median and range of per-pair charge differences. An incomplete group can report a subset median and range only. If three bills change from $2 each to $1, $1 and $5, the median saving is $1 but total spend rises from $6 to $7. Do not extrapolate a subset to the whole batch.
@@ -233,7 +250,7 @@ Codex 在执行前取消的调用仍保留在调用总数和配对记录里。�
 
 #### 配对清单
 
-`preflight` 和 `project-review` 都可加 `--pair-plan pairs.json`。网页在项目分析中展开 **复测缺失或顺序不同**，选择同一份 JSON 文件。按两侧实际选中文件的显示顺序分别填写编号。基线依次为 A、B、C，只提交了 C、A 的复测时，清单写成下面这样。
+`preflight` 和 `project-review` 都可加 `--pair-plan pairs.json`。网页在项目分析中展开 **配对清单与效果计划**，选择同一份 JSON 文件。按两侧实际选中文件的显示顺序分别填写编号。基线依次为 A、B、C，只提交了 C、A 的复测时，清单写成下面这样。
 
 ```json
 {"before":["A","B","C"],"after":["C","A"]}
@@ -247,9 +264,26 @@ Codex 在执行前取消的调用仍保留在调用总数和配对记录里。�
 
 `matched_checks` 要求基线至少有一个已识别且通过的测试目标，这些目标在复测中全部保留，且复测已识别的目标全部通过。新增通过的目标仍可计入这项匹配。严格比较还会核对目标集合是否相同、用例是否保留及覆盖率变化。主指标为活动时长时，次要的重读差值反映整个所选范围的计数变化。要核对特定文件或范围的减量，请选中对应问题并核对同一目标。整组费用还要求全部预定配对可比，币种、费率和缓存计费方式一致且记录完整。
 
+#### 评估规则或工作流
+
+[合成计划](../examples/effects/plan.json)比较逐条查询来源与批量查询来源。两次都核查两条引文，两组独立配对的工具活动时长都减少了 400 ms。第二组先试新流程。[配对清单](../examples/effects/pairs.json)按倒序列出复测文件。
+
+```sh
+python -m agent_lens plan-id examples/effects/plan.json
+python -m agent_lens preflight --before examples/effects/before-1.jsonl examples/effects/before-2.jsonl --after examples/effects/after-2.jsonl examples/effects/after-1.jsonl --pair-plan examples/effects/pairs.json --effect-plan examples/effects/plan.json --effect-report workflow-zh.html --lang zh
+```
+
+1. 运行前登记适用任务和配对编号。每对指定变更、时间窗以及模型、权限、缓存和任务规模，编程任务还要指定 `code_start`。时间窗必须带时区，按时间排序且不能重叠，包含起点、不含终点。看到结果后再追加编号会改变计划指纹。
+2. 每项变更登记任务、场景、受影响的必查项、目标、最少重复次数（至少两对）、资源指标和统计方式。只改 `rule_revision` 或 `workflow_revision` 中的一项，保持 `dependencies_revision` 不变。两侧各自预定是否触发，触发规则时给出正整数行号，工作流给出正整数步骤号。事先选定质量指标、方向和容许退化幅度。容差 0.02 表示两个百分点。没有质量约束时，质量保持为未知。
+3. 用 `plan-id` 计算整份计划的指纹。任务起始消息的 `metadata.effect` 记录 `plan_digest`、配对编号、任务编号、变更编号、所属方案、实际版本及 `changed_targets`。参见[基线](../examples/effects/before-1.jsonl)和[复测](../examples/effects/after-1.jsonl)。指纹用于核对日志与计划的一致性，无法鉴定采集端身份及实际登记时间。
+4. 完成消息的 `metadata.effect_trace` 记录 `target`、`triggered`、`requirement_ids` 和实际调用事件编号 `call_refs`。工作流调用须标明 `workflow_revision`、`step_id` 和 `requirement_ids`。规则调用的 `metadata.trigger` 指明 `kind: "rule"`，用 `event_id` 指向此前完整读取规则的唯一事件，用 `rule_ref` 的 `file`、`line` 定位文件和行。读取事件要有 `metadata.rule_revision`。按计划移除规则时，复测明确记录 `triggered: false` 和空调用列表，不能根据日志沉默推断未触发。
+5. 在网页的 **配对清单与效果计划** 中选择两份文件，或给 `preflight`、`project-review` 同时指定两个参数。用 `--effect-report` 指定新 HTML 文件，可从时间窗定位配对和证据步骤。此页面省略路径、计划标签、提示词及原始返回内容。单次 `report` 命令生成的报告仍含原始回放数据。
+
+查看预检中的 `effects` 或项目分析中的 `evaluation.verification.effects`。每对预定任务都计入验收状态转变，未交基线或复测记为未知。资源差异只统计可比配对。补做曾跳过的核查或补齐日志都不能单独证明准确率提高。同一分组、同一版本对内比较，空窗不补值，版本用计划中的顺序代号表示。冷热缓存占比改变会使混合中位数反转，应分别观察各组表现。单对结果只说明本次观察。
+
 #### 如何解读结果
 
-- `strict_reduction` 只在可比时给出所选指标的基线值减复测值。负数表示增加，证据不足时为 `null`。`verified` 表示确认该指标下降。成果质量是否保持（`quality_preserved`）仍为未知。不能仅凭指标下降断言规则改善了成果。
+- `strict_reduction` 只在可比时给出所选指标的基线值减复测值。负数表示增加，证据不足时为 `null`。`verified` 表示确认该指标下降。未登记质量比较时，`quality_preserved` 为未知。不能仅凭指标下降断言规则改善了成果。
 - 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-9` 口径重算。必要复核和并发读取仍保留在读取记录中，不列为可复用候选。详见[规则依赖与行为归因](reference.md#规则依赖与行为归因)。
 - 费用差额要求完整账单。采集端应在所选会话或轮次内用正整数 `metadata.billing_expected_records` 独立声明应计记录数。重复声明须一致，不能用工具调用数或现有账单条数反推。基线保存应计、用量和实计记录数、十进制小计及模型、费率版本、币种和缓存计费方式的组合指纹。缺记录、口径冲突或缓存条件未知时保留可核实的小计，差额留空。
 - 项目分析分别显示每对费用减量的中位数和范围。只有组内全部预定配对都可比且计费证据完整时，才计算该组总额。三笔账单从每笔 2 美元变为 1、1、5 美元，典型单次少花 1 美元，总费用却从 6 增至 7 美元。子集结果不能外推到全部计划任务。

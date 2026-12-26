@@ -12,6 +12,47 @@ from .replay import build_replay
 from .schema import Event
 
 
+def write_effect_report(data, output, lang='en'):
+    """A portable, content-free view. Links use plan positions, never user labels."""
+    from .effect_view import sections
+    if data['planned'] is None:
+        raise ValueError('An effect report needs an effect plan.')
+    path = Path(output)
+    if path.suffix.lower() != '.html':
+        raise ValueError('Choose a new .html file for the effect report.')
+    title = '规则与工作流效果' if lang == 'zh' else 'Rule and workflow effects'
+    page = [f'<!doctype html><html lang="{lang}"><meta charset="utf-8">',
+            '<meta name="viewport" content="width=device-width,initial-scale=1">',
+            f'<title>Agent Lens · {title}</title>', """<style>
+body{margin:0;background:#10151d;color:#e8edf6;font:16px/1.55 system-ui,sans-serif}
+main{max-width:55rem;margin:auto;padding:clamp(1rem,4vw,3rem);overflow-wrap:anywhere}
+h1,h2{line-height:1.35;margin:.5rem 0 1rem}h2{font-size:1.14rem}h1{font-size:1.65rem}
+section{border-top:1px solid #394758;padding:1rem 0;scroll-margin-top:1rem}
+section:target{outline:2px solid #80dace;outline-offset:.4rem}
+p{margin:.4rem 0;color:#cbd6e5}a{color:#80dace;display:inline-block;padding:.4rem .65rem .4rem 0}
+@media print{body{background:white;color:black}p,a{color:inherit}section{break-inside:avoid}}
+</style><main id="overview">Agent Lens"""]
+    for section in sections(data, lang):
+        tag = 'h1' if section['kind'] == 'overview' else 'h2'
+        anchor = f' id="pair-{section["pair"]}"' if 'pair' in section else ''
+        page.append(f'<section{anchor}><{tag}>{html.escape(section["title"])}</{tag}>')
+        page.extend('<p>' + html.escape(line) + '</p>' for line in section['lines'])
+        for n in section.get('pairs', []):
+            label = '配对' if lang == 'zh' else 'Pair'
+            page.append(f'<a href="#pair-{n}">{label} #{n}</a>')
+        if anchor:
+            page.append('<a href="#overview">' + ('返回概览' if lang == 'zh' else 'Overview') + '</a>')
+        page.append('</section>')
+    page.append('</main></html>')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open('x', encoding='utf-8') as file:
+            file.write('\n'.join(page))
+    except OSError:
+        raise ValueError('Choose a new writable HTML file for the effect report.') from None
+    return path
+
+
 def _json_script(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 

@@ -27,6 +27,26 @@ class ProjectTests(unittest.TestCase):
         self.assertIn('sessions',packet)
         for secret in ('router.py','demo-before','pytest -q','Check route','return user'):
             self.assertNotIn(secret,packet)
+        self.assertEqual({'planned': None, 'observed': 2}, report['evaluation']['verification']['effects'])
+
+    def test_distinct_changes_never_share_a_median_or_an_advisor_payload(self):
+        from copy import deepcopy
+        from test_effects import study, trace
+        design = study()
+        change = deepcopy(design['changes'][0])
+        change['id'] += '-second'
+        change['after']['workflow_revision'] = 'private-next'
+        design['changes'].append(change)
+        design['pairs'][1]['change'] = change['id']
+        files = {side: [trace(design, i, side) for i in range(2)] for side in ('before','after')}
+        ids = [entry['id'] for entry in design['pairs']]
+        result = review_series(**files, project=self.root, pair_plan=dict(before=ids, after=ids), effect_plan=design)
+        verification = result['evaluation']['verification']
+        self.assertIsNone(verification['median_reduction'])
+        self.assertEqual(2, len(verification['effects']['groups']))
+        self.assertEqual([True, True], [p['quality_preserved'] for p in verification['pairs']])
+        self.assertNotIn('private-', json.dumps(verification))
+        self.assertNotIn('effects', json.dumps(result['review']))
 
     def test_missing_checks_and_mirror(self):
         with self.assertRaises(ValueError):
