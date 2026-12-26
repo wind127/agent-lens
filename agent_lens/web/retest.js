@@ -10,7 +10,8 @@ const Retest = (() => {
     call: dual('calls', '次'), count: dual('items', '项'), byte: dual('bytes', '字节'),
     ms: dual('ms', '毫秒'), token: 'Token', path: dual('paths', '条路径'), USD:'USD',
   });
-  const number = n => Number.isFinite(n) ? n.toLocaleString(lang==='zh'?'zh-CN':'en-US',{maximumFractionDigits:10}) : NA();
+  const number = n => Number.isFinite(n) ? n.toLocaleString(lang==='zh'?'zh-CN':'en-US',
+    n && Math.abs(n)<1e-10 ? {notation:'scientific', maximumSignificantDigits:8} : {maximumFractionDigits:10}) : NA();
   function delta(n, unit) {
     if (!Number.isFinite(n)) return NA();
     if (!n) return dual('Unchanged','持平');
@@ -75,6 +76,9 @@ const Retest = (() => {
       box.append(el('p','',dual('Task ','任务 ')+completion(data.before_completed)+' → '+completion(data.after_completed)+
         dual(' · Coverage ',' · 测试覆盖率 ')+coverage(data.before_coverage)+' → '+coverage(data.after_coverage)));
     }
+    if (data.quality_preserved === null) box.append(el('p','muted',
+      dual('Quality preservation is unknown. Verification applies to the selected metric only.',
+        '成果质量是否保持仍未知。验证结论只适用于所选指标。')));
     for (const reason of data.reasons) box.append(el('p','caution',nameOf(reason)));
     box.append(el('h4','',dual('Required checks','必要测试')));
     if (!data.checks.length) box.append(el('p','',dual('No matching test targets recorded.','没有可逐项比较的测试目标。')));
@@ -101,13 +105,25 @@ const Retest = (() => {
   function cohort(data) {
     const box = el('section','cohort-qa');
     box.append(el('h3','',dual('Comparable pairs','可比较的配对')+' '+data.valid_pairs+'/'+data.total_pairs));
-    if (data.metrics.length) box.append(metricsTable(data.metrics,true));
+    if (data.missing_retests) box.append(el('p','caution',
+      dual('Missing retests · ','缺少复测 · ')+data.missing_retests));
+    for (const group of data.groups || [{metrics:data.metrics}]) {
+      if (data.groups?.length>1) box.append(el('h4','',dual('Pairs ','配对 ')+group.pairs.join(', ')));
+      if (group.metrics.length) box.append(metricsTable(group.metrics,true));
+      const cost=group.metrics.find(row=>row.id==='cost');
+      if (cost) {
+        const total=cost.total_reduction==null ? dual('Incomplete billing coverage','计费证据不完整') :
+          number(cost.total_before)+' → '+number(cost.total_after)+' USD · '+delta(cost.total_reduction,cost.unit);
+        box.append(el('p','muted',dual('Total charges for comparable pairs in this group · ','本组可比配对的总费用 · ')+total));
+      }
+    }
     if (!data.valid_pairs) box.append(el('p','caution',dual('Improvement unconfirmed','尚不能确认优化有效')));
     data.pairs.forEach((pair,i) => {
       const line = el('details');
       line.append(el('summary','',dual('Pair ','配对 ')+(i+1)+' · '+
         (pair.verified ? dual('Verified','已验证') : pair.reasons.map(nameOf).join(' · ') || dual('Unverified','尚未验证'))));
-      line.append(comparison(pair));
+      if (pair.mode!=='missing_retest') line.append(comparison(pair));
+      else line.append(el('p','muted',dual('Outcome unknown.','结果未知。')));
       box.append(line);
     });
     return box;
@@ -154,12 +170,13 @@ const Retest = (() => {
   }
 
   function controls(card, scope, results, changed) {
-    const state = results.byId.get(card.id);
+    const state = card ? results.byId.get(card.id) : results.scope;
     const wrap = el('div','verify-actions');
     const status = el('small','baseline-note');
     status.setAttribute('role','status');
     const actions = el('div','audit-refs');
-    const pair = {baseline:scope.baseline,issue:card.id,turn:scope.id || ''};
+    const pair = {baseline:scope.baseline,turn:scope.id || ''};
+    if (card) pair.issue = card.id;
     const save = button('evidence-ref save-baseline',() => {
       try {
         localStorage.setItem(storageKey,JSON.stringify(pair));
@@ -181,7 +198,11 @@ const Retest = (() => {
     };
     state.update();
     actions.append(save,picker(pair,state),last);
-    wrap.append(actions,el('small','',dual(
+    wrap.append(actions);
+    if (!card) wrap.append(el('p','',dual(
+      'This checks whether candidate calls decreased. It cannot confirm unchanged quality or lower costs.',
+      '这里只核对候选调用次数是否减少，无法据此确认质量保持不变或费用下降。')));
+    wrap.append(el('small','',dual(
       'Compare directly here. Saving replaces one baseline in this browser only, with fingerprints, scope, evidence IDs and metrics. No log text.',
       '可直接对比。设为基线会替换本浏览器中的一份记录，仅含指纹、范围、证据编号和指标，不保存日志原文。')),status);
     return wrap;
@@ -191,11 +212,12 @@ const Retest = (() => {
     const wrap = el('div','stored-pair');
     let data;
     try {data = JSON.parse(localStorage.getItem(storageKey));} catch {return wrap;}
-    if (!data?.baseline || typeof data.issue !== 'string') return wrap;
+    if (!data?.baseline || ('issue' in data && typeof data.issue !== 'string')) return wrap;
     const live = current.baseline;
     const same = live && ['log','turn','version','definition'].every(k=>live[k]===data.baseline[k]) &&
-      Object.hasOwn(live.issues,data.issue);
-    if (same && !results.byId.has(data.issue)) results.byId.set(data.issue,{});
+      (!data.issue || Object.hasOwn(live.issues,data.issue));
+    if (same && data.issue && !results.byId.has(data.issue)) results.byId.set(data.issue,{});
+    const state = data.issue ? results.byId.get(data.issue) : results.scope;
     const scope = el('input');
     scope.type = 'text';
     scope.value = data.turn || '';
@@ -208,12 +230,12 @@ const Retest = (() => {
       wrap.replaceChildren();
     },dual('Clear baseline','清除基线'));
     const target = data.baseline.issues?.[data.issue];
-    const metric = target?.metric;
+    const metric = data.issue ? target?.metric : 'candidate_calls';
     const hint = metric ? (metric === 'candidate_calls' ? dual('Candidate calls','候选调用次数') :
       dual('Failed calls','失败调用'))+' '+number(data.baseline.metrics?.[metric]) : target?.code || '';
     wrap.append(el('b','',[dual('Saved baseline','已存基线'),data.turn || dual('Full session','完整会话'),hint,
       data.issue,data.baseline.version].filter(Boolean).join(' · ')),
-      prompt,picker(data,same ? results.byId.get(data.issue) : {}),clear);
+      prompt,picker(data,same ? state : {}),clear);
     return wrap;
   }
 

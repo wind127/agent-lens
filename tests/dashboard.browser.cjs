@@ -31,8 +31,18 @@ async function openDashboard(t, timezoneId = 'Asia/Shanghai', options = {}) {
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
-  await page.goto(url + (options.query || ''));
-  await page.locator(options.query ? '#diagnosis .audit-item' : '.event > summary').first().waitFor();
+  const failed = [];
+  const onFailure = r => failed.push([new URL(r.url()).pathname, r.failure()?.errorText]);
+  page.on('requestfailed', onFailure);
+  try {
+    await page.goto(url + (options.query || ''));
+    await page.locator(options.query ? '#diagnosis .audit-item' : '.event > summary').first().waitFor();
+  } catch (error) {
+    const notice = await page.evaluate(() => document.querySelector('#notice')?.dataset.t).catch(() => null);
+    throw new Error('Dashboard startup failed ' + JSON.stringify({errors,failed,notice}), {cause:error});
+  } finally {
+    page.off('requestfailed', onFailure);
+  }
   return {page, errors};
 }
 
@@ -282,6 +292,70 @@ test('insights keep an isolated failed command visible without a project or a mo
   assert.match(localized, /未验证/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
   assert.deepEqual(errors, []);
+});
+
+test('scope retests work without issue cards and restore a saved turn independently', {timeout:45000}, async t => {
+  const file = name => path.resolve(__dirname, '../examples/retest-' + name + '.jsonl');
+  const {page,errors} = await openDashboard(t,'Asia/Shanghai',{file:file('before'),project:null});
+  const saved = () => page.evaluate(()=>JSON.parse(localStorage.getItem('agent-lens-baseline-v1')));
+  const compare = async (source,turn) => {
+    const response = page.waitForResponse(r=>r.url().endsWith('/api/retest'));
+    await page.locator(source+' .retest-file').setInputFiles(file('after'));
+    const pair = await response;
+    assert.equal(pair.status(),200);
+    const request = pair.request().postDataJSON();
+    assert.equal(Object.hasOwn(request,'issue'),false);
+    assert.equal(request.turn,turn);
+    assert.equal(request.baseline.turn,turn);
+    assert.equal((await pair.json()).focus,'candidate_calls');
+    await page.waitForSelector('.pair-window .comparison');
+    assert.equal(await page.locator('.pair-window [data-metric="target"]').count(),0);
+    await page.keyboard.press('Escape');
+  };
+
+  await openRows(page,[{kind:'prompt',input:'A session without any tool calls.'}]);
+  await page.click('[data-view="diagnosis"]');
+  await page.setViewportSize({width:320,height:850});
+  assert.equal(await page.locator('.insight-card').count(),0);
+  assert.ok(await page.locator('.scope-retest .save-baseline').isVisible());
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
+  await compare('.scope-retest','');
+  assert.match(await page.innerText('#comparison-state'),/Full session.*Improvement unconfirmed/);
+  await page.click('.scope-retest .save-baseline');
+  const session = await saved();
+  assert.equal(Object.hasOwn(session,'issue'),false);
+  assert.equal(session.baseline.scope,'session');
+  assert.doesNotMatch(JSON.stringify(session),/without any tool calls/);
+  await page.click('#lang-toggle');
+  assert.match(await page.innerText('.stored-pair'),/完整会话.*候选调用次数/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
+  await compare('.stored-pair','');
+  assert.match(await page.innerText('#comparison-state'),/完整会话.*尚不能确认优化有效/);
+
+  await page.reload();
+  await page.click('[data-view="diagnosis"]');
+  await page.selectOption('#review-scope','T1');
+  assert.ok(await page.locator('.insight-card .save-baseline').first().isVisible());
+  await page.click('.scope-retest > summary');
+  await page.click('.scope-retest .save-baseline');
+  const turn = await saved();
+  assert.equal(Object.hasOwn(turn,'issue'),false);
+  assert.equal(turn.baseline.turn,'T1');
+  await page.reload();
+  await page.click('[data-view="diagnosis"]');
+  assert.equal(await page.inputValue('.stored-pair input[type=text]'),'T1');
+  await compare('.stored-pair','T1');
+  assert.match(await page.innerText('#comparison-state'),/尚未验证|Not verified/);
+  await page.selectOption('#review-scope','T1');
+  const impact = await page.innerText('.review-impact');
+  await compare('.stored-pair','T1');
+  assert.match(await page.innerText('#comparison-state'),/T1.*(复测已验证|Verified by retest)/);
+  assert.equal(await page.innerText('.review-impact'),impact);
+  await page.selectOption('#review-scope','');
+  assert.match(await page.innerText('#comparison-state'),/尚未验证|Not verified/);
+  await page.selectOption('#review-scope','T1');
+  assert.match(await page.innerText('#comparison-state'),/T1.*(复测已验证|Verified by retest)/);
+  assert.deepEqual(errors,[]);
 });
 
 test('insights follow a local fact through the original call, a draft and comparable retests', {timeout:90000}, async t => {
@@ -600,6 +674,43 @@ test('switch, search, refresh and alias are isolated between tabs and explicit p
   await page.locator('.session-row').first().click();
   await page.waitForFunction(()=>document.querySelector('#tokens').innerText.includes('3,072'));
   assert.match(await other.innerText('#tokens'),/3,072/);
+  assert.deepEqual(errors,[]);
+});
+
+test('paired retests preserve an absent run and align reordered files', {timeout:45000},async t=>{
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',contextExample);
+  await page.click('[data-view="diagnosis"]');
+  await page.click('#project-review summary');
+  const trace=(stage,label)=>{
+    const source=require('node:fs').readFileSync(path.resolve(__dirname,'../examples/retest-'+stage+'.jsonl'),'utf8');
+    const rows=source.trim().split('\n').map(s=>JSON.parse(s));
+    for (const row of rows) {
+      row.session_id+='-'+label;
+      row.ts=row.ts.replace('09:',({A:'10:',B:'11:',C:'12:'})[label]);
+    }
+    rows[0].metadata.model='synthetic-'+label;
+    rows[0].metadata.billing_expected_records=1;
+    rows[1].tokens_in=10;
+    rows[1].metadata={...rows[1].metadata,model:rows[0].metadata.model,billing:{
+      model:rows[0].metadata.model,rate_version:'v1',currency:'USD',cache_relation:'included',
+      amount:stage==='before'?2:label==='C'?5:1,
+    }};
+    return {name:stage+label+'.jsonl',mimeType:'application/json',buffer:Buffer.from(rows.map(r=>JSON.stringify(r)).join('\n'))};
+  };
+  await page.setInputFiles('#series-before',['A','B','C'].map(k=>trace('before',k)));
+  await page.setInputFiles('#series-after',['C','A'].map(k=>trace('after',k)));
+  await page.setInputFiles('#series-plan',{name:'pairs.json',mimeType:'application/json',
+    buffer:Buffer.from('{"before":["A","B","C"],"after":["C","A"]}')});
+  await page.click('#series-run');
+  await page.waitForSelector('.cohort-qa');
+  const text=await page.innerText('.cohort-qa');
+  assert.match(text,/Comparable pairs 2\/3/);
+  assert.match(text,/Pair 2 · Retest not supplied/);
+  assert.match(text,/2 → 1 USD · Down 1 USD/);
+  assert.match(text,/2 → 5 USD · Up 3 USD/);
+  assert.match(await page.innerText('#project-review'),/Missing runs prevent a comparison of totals/);
+  assert.doesNotMatch(await page.innerText('.series-metrics'),/→/);
+  assert.equal(await page.locator('.cohort-qa > .compare-metrics').count(),2);
   assert.deepEqual(errors,[]);
 });
 

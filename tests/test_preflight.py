@@ -37,6 +37,37 @@ def tool(call_id, text):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_codex_pre_dispatch_abort_is_an_attempt_only(self):
+        for name in ('function_call', 'custom_tool_call'):
+            rows = tool('one', 'placeholder')
+            rows[0]['payload']['type'] = name
+            rows[1]['payload'].update(type=name+'_output', output='aborted before dispatch')
+            data = events([prompt('task'), *rows, *tool('two', 'successful result')])
+            result, base = inspect_run(data)
+            self.assertEqual((2, 2, 1, 0), tuple(result[k] for k in ('calls','paired','reads','rereads')))
+            self.assertEqual(1, result['cancelled_before_dispatch'])
+            self.assertFalse(result['failures'])
+            self.assertEqual(0, base['outstanding'])
+            self.assertEqual('cancelled', analyze(data)['calls'][0]['status'])
+            self.assertEqual([], next(e for e in data if e.parent_id == 'one').metadata['read_paths'])
+
+    def test_codex_pre_dispatch_marker_must_be_exact_and_unwrapped(self):
+        for output in ('Output: aborted before dispatch', 'aborted before dispatch\nmore',
+                       [{'type': 'input_text', 'text': 'aborted before dispatch'}]):
+            rows = tool('one', 'placeholder')
+            rows[1]['payload']['output'] = output
+            result, _ = inspect_run(events([prompt('task'), *rows]))
+            self.assertEqual((1, 0), (result['reads'], result['cancelled_before_dispatch']))
+
+    def test_cancelled_dispatch_is_neither_a_test_nor_a_write(self):
+        rows = tool('aborted', 'placeholder')
+        rows[0]['payload']['arguments']['cmd'] = 'echo abc > hidden.py; pytest tests'
+        rows[1]['payload']['output'] = 'aborted before dispatch'
+        data = events([prompt('task'), *tool('one', 'original'), *rows, *tool('two', 'original')])
+        result, _ = inspect_run(data)
+        self.assertEqual(0, result['test_targets'])
+        self.assertEqual(1, result['candidates'])
+
     def test_no_content_from_native_context_or_wrapper(self):
         data = events([
             {'type': 'session_meta', 'payload': {'id': 'private-session', 'git': {'commit_hash': 'a'*40}}},

@@ -4,14 +4,16 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
+from decimal import Decimal, localcontext
 from statistics import median
 
-from . import __version__
-from .accounting import METRICS, bi
+from . import __version__, billing
+from .acceptance import compare_snapshots, recorded, snapshot
+from .accounting import METRICS, MONEY, bi
 from .boundaries import user_request
 from .case_evidence import case_fingerprints, check_cases
 
-DEFINITION = 'agent-lens/attributed-4'
+DEFINITION = 'agent-lens/attributed-6'
 CONDITIONS = {
     'goal': bi('Task goal', '任务目标'),
     'code_start': bi('Starting revision', '代码起点'),
@@ -31,24 +33,15 @@ def _number(x):
     return type(x) in (int, float) and 0 <= x <= 1e18
 
 
-def _recorded(value):
-    """Matching placeholders cannot establish a shared experiment condition."""
-    if isinstance(value, str):
-        return value.strip().casefold() not in {
-            '', 'unknown', 'n/a', 'redacted', '[redacted]', '<redacted>', '未知', '已脱敏'
-        }
-    if isinstance(value, (list, dict)):
-        parts = value.values() if isinstance(value, dict) else value
-        return bool(value) and all(_recorded(part) for part in parts)
-    return value is not None
-
-
 def _focus(card, index):
     code = card['code']
     metric = ('candidate_calls' if code in ('redundant_read', 'repeat_return') else
               'failed_calls' if code in ('execution_failure', 'failed_retry') else None)
-    return dict(code=code, indices=card['indices'], metric=metric,
-                target=index.get(card['indices'][0]) if metric and card['indices'] else None)
+    target = None
+    if metric and card['indices']:
+        first = card['indices'][0]
+        target = index.get((first, card.get('path'))) if metric == 'candidate_calls' else index.get(first)
+    return dict(code=code, indices=card['indices'], metric=metric, target=target)
 
 
 def baseline(events, summary, indices, metrics, cards, turn=''):
@@ -60,7 +53,7 @@ def baseline(events, summary, indices, metrics, cards, turn=''):
             value = e.metadata.get(field)
             if field == 'goal':
                 value = e.metadata.get('task_goal') or (e.input if user_request(e) else None)
-            if _recorded(value):
+            if recorded(value):
                 by_condition[field].append(fingerprint(value))
     conditions = {}
     for key, values in by_condition.items():
@@ -94,11 +87,13 @@ def baseline(events, summary, indices, metrics, cards, turn=''):
     for a in summary['accesses']:
         if a['index'] not in selected or not a['counted'] or a['mode'] != 'read':
             continue
-        key = fingerprint(('read', a['path'], a.get('interval')))
-        index[a['index']] = key
+        extent = 'whole_file' if a.get('attributed') else a.get('interval')
+        key = fingerprint(('read', a['path'], extent))
+        index[a['index'], a['path']] = key
         item = targets.setdefault(key, dict(count=0, unknown=False))
         item['count'] += int(bool(a.get('candidate')))
-        item['unknown'] |= a['reason'] == 'unknown' or not events[a['end']].output
+        item['unknown'] |= (a['reason'] == 'unknown' or not a['comparable_return']
+                            or 'mixed_batch' in a['tags'])
     for c in summary['calls']:
         i = c['index']
         if i in selected:
@@ -111,6 +106,8 @@ def baseline(events, summary, indices, metrics, cards, turn=''):
     return dict(version=__version__, definition=DEFINITION, scope='turn' if turn else 'session', turn=turn,
                 identity=fingerprint(sorted({e.session_id for e in rows})), log=fingerprint(content),
                 single=len({e.session_id for e in rows}) == 1, conditions=conditions,
+                acceptance=snapshot(rows),
+                billing=billing.snapshot(events, selected, metrics, fingerprint, summary.get('replicas')),
                 unparsed=any(e.kind == 'unknown' and e.name == 'Unparsed line' for e in rows),
                 outstanding=sum(1 for r in summary['recoveries'] if r['index'] in selected and r['state'] != 'recovered'),
                 completed=all(x is True for x in completions) if completions else None,
@@ -128,13 +125,17 @@ def _rows(before, after, mode):
         a, b = (s['metrics'].get(key) for s in (before, after))
         if not all(x is None or _number(x) for x in (a, b)):
             raise ValueError('Invalid metric')
-        delta = None if a is None or b is None or mode=='reanalysis' else round(a-b, 10)
-        percent = round(100*delta/a, 2) if a and delta is not None else None
-        counts = [len(s['evidence'].get(key, [])) for s in (before, after)]
-        desc = bi(f'Evidence steps {counts[0]} → {counts[1]}', f'证据步骤 {counts[0]} → {counts[1]}')
-        if delta is None:
+        if key == 'cost':
+            delta, percent, desc = billing.compare(before, after, mode)
+        elif a is None or b is None or mode == 'reanalysis':
+            delta = percent = None
             desc = bi('Definitions differ or values missing', '口径不同或存在缺测')
-        elif key in ('tool_ms','activity_ms'):
+        else:
+            delta = round(a-b, 10)
+            percent = round(100*delta/a, 2) if a else None
+            counts = [len(s['evidence'].get(key, [])) for s in (before, after)]
+            desc = bi(f'Evidence steps {counts[0]} → {counts[1]}', f'证据步骤 {counts[0]} → {counts[1]}')
+        if delta is not None and key in ('tool_ms','activity_ms'):
             text = ' → '.join(f"{n}/{s['metrics']['calls']}" for n,s in zip(counts,(before,after)))
             desc = bi('Timed calls ' + text, '已计时调用 ' + text)
             if any(n != s['metrics']['calls'] for n,s in zip(counts,(before,after))):
@@ -157,6 +158,12 @@ def verify(before, after, issue=None):
         reasons.append(bi('Same session or copied log. Choose an independent run.', '同一会话或镜像，请选择独立复测。'))
     if before['scope'] != after['scope'] or not all(x['single'] is True for x in (before, after)):
         reasons.append(bi('Select two single sessions or matching turns.', '请选择两个独立会话或对应的任务轮次。'))
+    empty = dict(state='unknown', checks=None)
+    acceptance = compare_snapshots(before.get('acceptance', empty), after.get('acceptance', empty) or {})
+    if (acceptance['before_state'] != 'unknown' or acceptance['after_state'] != 'unknown') and (
+            acceptance['state'] not in ('same', 'expanded')):
+        reasons.append(bi('Acceptance checklist missing, inconsistent or not fully passed.',
+                          '验收清单缺失、前后不一致或未全部通过。'))
     if before.get('unparsed') or after.get('unparsed'):
         reasons.append(bi('A log has unparsed records. Check the original export.',
                           '日志含无法解析的记录，请核对原始导出。'))
@@ -222,23 +229,75 @@ def verify(before, after, issue=None):
         else:
             reasons.append(bi('This finding needs a manual evidence check.', '此提示需要人工核对，不能以数量下降判定有效。'))
     comparable = not reasons
-    improved = any(r['id']==metric and r['delta'] is not None and r['delta']>0 for r in rows)
+    reduction = next((r['delta'] for r in rows if r['id'] == metric), None) if comparable else None
+    improved = reduction is not None and reduction > 0
     if comparable and not improved:
         reasons.append(bi('No measured decrease in the target metric.', '所选指标没有可核实的下降。'))
     return dict(mode=mode, focus=metric, comparable=comparable, verified=comparable and improved,
+                strict_reduction=reduction, quality_preserved=None,
                 before_coverage=before['coverage'], after_coverage=after['coverage'],
                 before_completed=before['completed'], after_completed=after['completed'],
-                reasons=reasons, checks=checks, metrics=rows, before_turn=before['turn'], after_turn=after['turn'])
+                reasons=reasons, checks=checks, acceptance=acceptance,
+                metrics=rows, before_turn=before['turn'], after_turn=after['turn'])
+
+
+def group_key(base):
+    """Never expose the matching fingerprints as group labels."""
+    checks = sorted((k, sorted(v.get('case_ids') or [])) for k,v in base['checks'].items())
+    checklist = sorted((base.get('acceptance') or {}).get('checks') or {})
+    bill = base.get('billing')
+    return fingerprint((base['definition'], base['scope'], base['conditions'], checks, checklist,
+                        bill.get('basis') if isinstance(bill, dict) else None))
+
+
+def _aggregate(pairs, ids, before, after):
+    values = defaultdict(list)
+    charges = []
+    for i in ids:
+        for row in pairs[i-1]['metrics']:
+            if row['delta'] is not None:
+                if row['id'] == 'cost':
+                    charges.append((Decimal(before[i-1]['billing']['subtotal']),
+                                    Decimal(after[i-1]['billing']['subtotal'])))
+                else:
+                    values[row['id']].append(row['delta'])
+    rows = []
+    for k,v in values.items():
+        rows.append(dict(id=k, unit=METRICS[k][0], label=METRICS[k][1],
+                         median=median(v), min=min(v), max=max(v), n=len(v)))
+    if charges:
+        # Subtract and aggregate unrounded amounts before converting to JSON numbers.
+        with localcontext(MONEY):
+            deltas = [a-b for a,b in charges]
+            complete = len(charges) == len(ids)
+            rows.append(dict(id='cost', unit=METRICS['cost'][0], label=METRICS['cost'][1],
+                             n=len(charges), median=float(median(deltas)),
+                             min=float(min(deltas)), max=float(max(deltas)),
+                             total_before=float(sum(a for a,b in charges)) if complete else None,
+                             total_after=float(sum(b for a,b in charges)) if complete else None,
+                             total_reduction=float(sum(deltas)) if complete else None))
+    return rows
 
 
 def cohort(before, after):
-    pairs = [verify(a, b) for a, b in zip(before, after)]
-    valid = [pair for pair in pairs if pair['comparable']]
-    values = defaultdict(list)
-    for pair in valid:
-        for row in pair['metrics']:
-            if row['delta'] is not None:
-                values[row['id']].append(row['delta'])
-    return dict(pairs=pairs, valid_pairs=len(valid), total_pairs=len(pairs),
-                metrics=[dict(id=k, unit=METRICS[k][0], label=METRICS[k][1],
-                              median=median(v), min=min(v), max=max(v), n=len(v)) for k,v in values.items()])
+    if after and len(before) != len(after):
+        raise ValueError('Align the pairs before computing the cohort.')
+    for key in ('identity', 'log'):
+        values = [run[key] for side in (before, after) for run in side if run is not None]
+        if len(set(values)) != len(values):
+            raise ValueError('Duplicate session or export. Select distinct runs.')
+    pairs, grouped = [], defaultdict(list)
+    for i, (a, b) in enumerate(zip(before, after), 1):
+        if b is None:
+            pairs.append(dict(mode='missing_retest', comparable=False, verified=False,
+                              strict_reduction=None, quality_preserved=None, metrics=[], checks=[],
+                              reasons=[bi('Retest not supplied.', '未提供复测。')]))
+            continue
+        pair = verify(a, b)
+        pairs.append(pair)
+        if pair['comparable']:
+            grouped[group_key(a)].append(i)
+    groups = [dict(pairs=ids, metrics=_aggregate(pairs, ids, before, after)) for ids in grouped.values()]
+    return dict(pairs=pairs, valid_pairs=sum(len(g['pairs']) for g in groups), total_pairs=len(pairs),
+                missing_retests=sum(b is None for b in after), groups=groups,
+                metrics=groups[0]['metrics'] if len(groups)==1 else [])

@@ -1,7 +1,9 @@
 """Compute measured lower bounds once per attributed call, never from adjacent gaps."""
 from collections import Counter, defaultdict
+from decimal import Context, Decimal, localcontext
 from math import isfinite
 
+from .acceptance import recorded
 from .replay import _timestamp_ms
 
 
@@ -67,14 +69,26 @@ def _charge(event):
     amount = bill.get('amount')
     cache = any(m.get(k) for k in ('cache_read_tokens','cached_input_tokens','cache_write_tokens'))
     basis = m.get('cache_relation') or {'codex':'included', 'claude_code':'separate'}.get(event.source)
+    if 'cache_relation' in m and bill.get('cache_relation') != m['cache_relation']:
+        return None
     if cache and (basis not in ('included', 'separate') or bill.get('cache_relation') != basis):
         return None
-    if (bill.get('currency') == 'USD' and isinstance(bill.get('rate_version'), str) and bill['rate_version']
-            and isinstance(bill.get('model'), str) and bill['model']
+    if (bill.get('currency') == 'USD' and isinstance(bill.get('rate_version'), str) and recorded(bill['rate_version'])
+            and isinstance(bill.get('model'), str) and recorded(bill['model'])
             and bill.get('model') == m.get('model') and bill.get('cache_relation') in ('included', 'separate', 'none')
             and type(amount) in (float, int) and 0 <= amount <= 1e12 and isfinite(amount)):
-        return amount
+        return Decimal(str(amount))
     return None
+
+
+# The numeric API accepts up to 19 integer digits and floats down to 5e-324.
+# Retain the full decimal subtotal until the JSON number is needed.
+MONEY = Context(prec=350)
+
+
+def _charge_total(amounts):
+    with localcontext(MONEY):
+        return sum(amounts)
 
 
 def _union(intervals):
@@ -82,8 +96,11 @@ def _union(intervals):
     for spans in intervals.values():
         last = None
         for left, right in sorted(spans):
+            # A nested or repeated interval adds no time to the covered prefix.
+            if right <= left or (last is not None and right <= last):
+                continue
             total += right - (max(left, last) if last is not None else left)
-            last = right if last is None else max(right, last)
+            last = right
     return total
 
 
@@ -162,7 +179,7 @@ class Accountant:
                       tool_ms=duration if measured else None, activity_ms=_union(spans) if timed else None,
                       untimed=len(refs['untimed']),
                       tokens=sum(r['input'] + r['output'] + r['unsplit'] for r in usage) if usage else None,
-                      cost=round(sum(amounts), 10) if billed else None)
+                      cost=float(_charge_total(amounts)) if billed else None)
         reasons = {k: MISSING[k] for k, v in values.items() if v is None}
         for key, count in (('tool_ms', len(measured)), ('activity_ms', len(timed))):
             if count and count < len(starts):

@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from .analyze import analyze
 from .context import _command
 from .instructions import read_instructions
+from .pairing import align
 from .verification import cohort
 
 
@@ -59,9 +60,11 @@ def _rule(code, name):
             'zh':f'同一轮内复用 {name} 已返回的片段，只补读缺失范围。编辑、压缩上下文或版本不确定时重新核对。'}
 
 
-def review_series(before, after, project, after_project=None):
-    if len(before)<2 or (after and len(after)!=len(before)):
-        raise ValueError('Select at least two distinct sessions and one optional matched follow-up per session.')
+def review_series(before, after, project, after_project=None, *, pair_plan=None):
+    if len(before) < 2:
+        raise ValueError('Select at least two distinct baseline sessions.')
+    after = align(before, after, pair_plan)
+    complete = bool(after) and all(trace is not None for trace in after)
     scans = [read_instructions(project), read_instructions(after_project or project)]
     if not all(scan.root for scan in scans):
         raise ValueError('Choose the trusted project for this comparison.')
@@ -72,6 +75,10 @@ def review_series(before, after, project, after_project=None):
         baselines.append([])
         total = Counter()
         for events in traces:
+            if events is None:
+                baselines[-1].append(None)
+                dataset.append(({}, {}))
+                continue
             sid, fingerprint = _identity(events)
             if sid in ids or fingerprint in hashes:
                 raise ValueError('Duplicate session or export. Select distinct runs, not mirrors.')
@@ -95,7 +102,7 @@ def review_series(before, after, project, after_project=None):
                            counterexamples=[i for i,(signals,_) in enumerate(datasets[0],1) if key not in signals],
                            verify={'en':'Compare the same task and test coverage in independent sessions.',
                                    'zh':'在独立会话中复做同一任务，核对相同测试和覆盖范围。'},
-                           after_sessions=sum(key in signals for signals,_ in datasets[1]) if after else None))
+                           after_sessions=sum(key in signals for signals,_ in datasets[1]) if complete else None))
         findings.append(dict(id=uid,code=code,count=n,indices=[],rule_ids=[],sessions=[r['session'] for r in refs]))
     paired = []
     verification = cohort(*baselines)
@@ -106,7 +113,7 @@ def review_series(before, after, project, after_project=None):
                            verified=verification['pairs'][idx-1]['verified']))
     matched = sum(x['matched'] for x in paired)
     evaluation = dict(before=stats[0],after=stats[1] or None,
-                      delta={k:stats[1][k]-v for k,v in stats[0].items()} if after else None,
+                      delta={k:stats[1][k]-v for k,v in stats[0].items()} if complete else None,
                       pairs=paired, verification=verification, matched_checks=matched,
                       comparable=verification['valid_pairs']==len(before),
                       rules=[dict(files=len(scan.documents),lines=sum(d['stats']['lines'] for d in scan.documents))

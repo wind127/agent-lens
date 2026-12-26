@@ -81,6 +81,9 @@ def export_report(
     if pair := (comparison or {}).get('verification'):
         heading = 'Verified in this pair · 本次复测已验证' if pair['verified'] else 'Improvement unconfirmed · 尚不能确认优化有效'
         verdict = f'<section><h2>{heading}</h2>'
+        if pair.get('quality_preserved') is None:
+            verdict += ('<p>Verification applies to the selected metric only. Quality preservation is unknown. '
+                        '验证结论只适用于所选指标。成果质量是否保持仍未知。</p>')
         def coverage(value):
             return f'{value}%' if value is not None else 'Unknown'
         verdict += (f"<p>Coverage / 覆盖率　{coverage(pair['before_coverage'])} → {coverage(pair['after_coverage'])}"

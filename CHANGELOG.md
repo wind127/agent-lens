@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Fix nested tool timing. Retest sessions or tasks without a finding. Use a [pair plan](docs/verification.md#pair-plans) for missing or reordered retests. Report differences by condition and check billing coverage and rates before comparing costs.
+- 修复嵌套调用的活动时长计算。没有问题卡时也能复测会话或任务。[配对清单](docs/verification.md#配对清单)支持缺交和乱序复测。按运行条件分组，核对账单覆盖情况及费率后再计算费用差额。
+
+- Match explicit full-file results by path, separate recovery evidence from script completion and compare optional acceptance checklists. Recompute older baselines before comparing.
+- 按路径核对逐文件全文，区分故障恢复与外层脚本完成，支持比较可选验收清单。旧基线需用本版重算。
+- Exclude Codex calls cancelled before dispatch from file and test counts.
+- Codex 在执行前取消的调用不再计入读写和测试。
+
 - Check selected logs with `preflight` without displaying their text. Keep mid-turn replies within matching Codex turn markers.
 - 新增 `preflight` 本地预检，按轮次输出统计并隐藏日志原文。Codex 轮次标记配对时，中途答复归入原轮次。
 

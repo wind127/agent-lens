@@ -2,7 +2,9 @@
 
 [English](README.md) · **简体中文** · [v0.10.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
 
-**助手修好了问题吗？原来的测试都跑了吗？** 在本机回放工具调用和文件读写，从一次失败追到修复和复测。修改 `AGENTS.md` 后，还能对比两次运行，检查重复工作是否减少、必要测试是否保留。
+**Agent Lens 旨在成为面向通用 AI Agent 的行为分析、规则评估与工作流优化工具。**
+
+目前，你可以在本机回放日志，查看工具调用、文件读写和助手在失败后的处理过程。对比 `AGENTS.md` 修改前后的两次运行时，严格复测仍需核对测试结果、原有用例是否保留及测试覆盖率。查看[产品方向](#产品方向)。
 
 [![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -56,6 +58,8 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 2. 点击 **复制改进建议** 预览草案。本轮先复用刚读过的完整片段。文件有修改、输出被截断、上下文丢失或明确要求复核时，仍需重新读取。
 3. 点击 **选择复测会话**，打开 [retest-after.jsonl](examples/retest-after.jsonl)。想稍后继续，可点 **设为基线**。在本浏览器的同一主机和端口下只保存一份，随时可以 **清除基线**。
 
+没有问题卡时，也能直接选择 **复测完整会话** 或 **复测任务**。这两个入口核对候选调用次数。验证通过只说明目标指标下降，成果质量是否保持还需独立证据。费用差额还要求有完整、同口径的[计费记录](docs/verification.md#如何解读结果)。
+
 | [查看重复读取](docs/context-review.zh-CN.png) | [核对复测结果](docs/retest.zh-CN.png) |
 | --- | --- |
 | [![本机分析定位到重复片段、两次候选调用和 2,400 个字节，并提供可复制的建议](docs/context-review.zh-CN.png)](docs/context-review.zh-CN.png) | [![复测少了两次调用，原有两组测试都通过，覆盖率保持 92%](docs/retest.zh-CN.png)](docs/retest.zh-CN.png) |
@@ -69,6 +73,8 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 | 测试覆盖率 | 92% | 92% |
 
 **先用一份日志检查证据。** 运行 `python -m agent_lens preflight --before examples/retest-before.jsonl --lang zh`，查看缺失字段和无法核对的重读数量。加 `--json` 可查看逐轮统计。预检只读指定文件，不输出任务原文、命令、文件路径或会话标识。详见[预检说明](docs/verification.md#本地预检)。
+
+运行 `python -m agent_lens preflight --before examples/checklist-before.jsonl --after examples/checklist-after.jsonl --lang zh`，体验[多文件读取核对](docs/verification.md#多文件读取和复查背景)和[验收清单比较](docs/verification.md#验收清单)。示例展示了调用次数下降时如何发现漏做的检查。
 
 **六个用例都通过了，怎么还会漏测？** 换成当前源码里的 [retest-swapped.jsonl](examples/retest-swapped.jsonl)。两条命令仍各自显示 `3 passed`，覆盖率也保持在 92%。但第一组把 `test_fallback` 换成了 `test_extra_option`。页面会提示**保留 2 个用例，缺少 1 个，新增 1 个**，尚不能确认优化有效。
 
@@ -225,7 +231,9 @@ python -m agent_lens serve --file examples/series-before-1.jsonl --project examp
 python -m agent_lens project-review --project examples/context-project --before examples/series-before-1.jsonl examples/series-before-2.jsonl --after examples/series-after-1.jsonl examples/series-after-2.jsonl --lang zh
 ```
 
-省略 `--after` 可以先查找反复出现的问题。评测时请按列表顺序配对同类任务。请查看 `evaluation.verification` 中的质量检查和有效配对数。兼容字段 `matched_checks` 只表示测试匹配情况。用 `--after-project` 指定另一份规则目录，或用 `--ai-model 模型名` 让本地模型排出优先级。详见[指标定义与限制](docs/audit.md#简体中文)。
+省略 `--after` 可以先查找反复出现的问题。默认按列表顺序配对。复测缺交或顺序不同时，给 `preflight` 或 `project-review` 加上 [`--pair-plan pairs.json`](docs/verification.md#配对清单)。未交的运行保留为未知。不同条件下的结果分组展示。
+
+请查看 `evaluation.verification` 中的检查结果和有效配对数。兼容字段 `matched_checks` 只表示测试匹配情况。用 `--after-project` 指定另一份规则目录，或用 `--ai-model 模型名` 让本地模型排出优先级。详见[指标定义与限制](docs/audit.md#简体中文)。
 
 </details>
 
@@ -288,10 +296,10 @@ python -m agent_lens eval
 
 服务只监听 `127.0.0.1`。Agent Lens 不发送遥测数据，原始日志留在本机。可选的云端分析只发送[你已授权的脱敏证据](#云端分析授权)。日志和导出的报告可能包含提示词、凭据、源代码或工具输出，分享前请先检查。
 
-## About | 关于
+## 产品方向
 
-Replay coding agent sessions locally, inspect tools and file access, and compare `AGENTS.md` revisions.
+我们计划按任务场景设置验收标准，首批覆盖编程、论文修订和计算实验，后续扩展到数据分析、文献调研和日常办公。
 
-在本机回放 AI 编程助手的执行过程，查看工具调用和文件读写，对比 `AGENTS.md` 修改前后的效果。
+[产品设计](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [指标字典](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [实施计划](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md)
 
 [适配器说明与调研记录（英文）](docs/reference.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [变更记录](CHANGELOG.md) · [MIT 许可证](LICENSE)

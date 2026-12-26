@@ -4,8 +4,9 @@ import ntpath
 import re
 
 from .context import _command
-from .boundaries import checkpoint
+from .boundaries import checkpoint, runner_text, single_summary
 from .replay import _timestamp_ms as ms
+from .schema import execution_failed
 
 
 def activity(events, ledger):
@@ -76,11 +77,49 @@ _MISSING = re.compile(r"""FileNotFoundError:[^\r\n]*?: ['"]([^'"\r\n]+)['"]""")
 _ERROR = re.compile(r'(?m)^\s*(\w+(?:Error|Exception)):')
 
 
+def _wrapper_only(event, output, checks):
+    """A successful script may have printed only stdout, omitting the command's exit."""
+    first = output[0] if isinstance(output, list) and output else output
+    if isinstance(first, dict):
+        first = first.get('text')
+    wrapped = (isinstance(first, str) and re.match(r'(?i)^\s*Script completed\b', first)
+               or event.source == 'codex' and (event.tool or event.name).lower() in ('exec', 'functions.exec'))
+    if not wrapped or execution_failed(output) is False:
+        return False
+    return not (len(checks) == 1 and checks[0]['basis'] == 'runner' and checks[0]['status'] == 'ok'
+                and checks[0]['count'] and single_summary(runner_text(output)))
+
+
+def _command_scope(event):
+    args = event.input
+    if isinstance(args, dict):
+        return args.get('workdir') or args.get('cwd') or ''
+    # A literal nested command drops the wrapper's working directory. Require
+    # the same script when it sets one instead of guessing the JS expression.
+    if isinstance(args, str) and (event.tool or event.name).lower() in ('exec', 'functions.exec'):
+        if re.search(r'\b(?:workdir|cwd)\b', args):
+            return args
+    return ''
+
+
 def recovery(events, ledger):
+    if not any(c['status'] == 'error' for c in ledger['calls']):
+        return []
     history = []
     tests = defaultdict(list)
     for check in ledger['tests']:
         tests[check['index']].append(check)
+    # A later success is context only until the original target is matched.
+    successes, latest = set(), defaultdict(dict)
+    for call in ledger['calls']:
+        if call['status'] != 'ok':
+            continue
+        i = call['index']
+        if _wrapper_only(events[i], events[call['end']].output, tests.get(i, ())):
+            latest[call['turn']]['wrapper_only'] = i
+        else:
+            latest[call['turn']]['other_success'] = i
+            successes.add(i)
     for pos,c in enumerate(ledger['calls']):
         if c['status'] != 'error':
             continue
@@ -88,7 +127,10 @@ def recovery(events, ledger):
         source = events[i]
         output = str(events[j].output)
         error = _ERROR.search(output)
-        record = dict(index=i,end=j,state='unknown',reason=error[1] if error else 'failed')
+        later = latest[c['turn']]
+        evidence = next((k for k in ('other_success', 'wrapper_only') if later.get(k, -1) > j), 'none')
+        record = dict(index=i,end=j,state='unknown',reason=error[1] if error else 'failed',
+                      recovery_evidence=evidence)
         history.append(record)
         if tests[i]:
             failed = [t for t in tests[i] if t['status'] == 'error' and t['target']]
@@ -100,18 +142,19 @@ def recovery(events, ledger):
                 if (follow['index'] <= j or follow['turn'] != c['turn'] or follow['target'] != target
                         or follow['status'] not in ('ok', 'error')):
                     continue
-                if (follow['status'] == 'ok' and failed[0]['count'] and
-                        (follow['count'] or 0) < failed[0]['count']):
+                if follow['status'] == 'ok' and (follow['index'] not in successes or
+                        (follow['count'] or 0) < (failed[0]['count'] or 0)):
                     continue
                 record.update(fix=follow['index'], verification=follow['end'], basis='same_test', target=target)
                 if follow['status'] == 'ok':
-                    record['state'] = 'recovered'
+                    record.update(state='recovered', recovery_evidence='confirmed')
                     break
                 record['state'] = 'unresolved'
             continue
         cmd = _command(source)
         if not cmd:
             continue
+        directory = _command_scope(source)
         missing = _MISSING.search(output)
         original = {ntpath.normcase(p) for p in _PATH.findall(cmd)}
         for next_call in ledger['calls'][pos+1:]:
@@ -121,7 +164,7 @@ def recovery(events, ledger):
             check = _command(events[a])
             if not check:
                 continue
-            same = check == cmd
+            same = check == cmd and directory == _command_scope(events[a])
             correction = False
             if missing:
                 target = ntpath.normcase(missing[1].replace('\\\\','\\'))
@@ -131,10 +174,12 @@ def recovery(events, ledger):
             if not (same or correction):
                 continue
             state = next_call['status']
+            if state == 'ok' and a not in successes:
+                continue
             record.update(fix=a, verification=b, basis='path_change' if correction else 'same_command')
             if state == 'error':
                 record['state'] = 'unresolved'
             elif state == 'ok' and (same or re.search(r'Command output:\s*(?!</)\S',str(events[b].output))):
-                record['state'] = 'recovered'
+                record.update(state='recovered', recovery_evidence='confirmed')
                 break
     return history

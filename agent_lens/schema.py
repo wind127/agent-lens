@@ -528,7 +528,12 @@ def normalize_codex(raw: dict[str, Any], index: int, session_id: str = "session"
             call_id = str(_first(payload, "call_id", "callId", default=""))
             name = str(context.get("codex_calls", {}).get(call_id, item_type.replace("_output", "")))
             output = _first(payload, "output", "result", default="")
-            status = _status(payload.get("status")) or ("error" if error_signal(output) else "ok")
+            status = _status(payload.get("status"))
+            # The native sentinel is a bare result. Wrapped stdout may quote it.
+            if status in ("", "cancelled") and output == "aborted before dispatch":
+                status = "cancelled"
+                meta["cancelled_before_dispatch"] = True
+            status = status or ("error" if error_signal(output) else "ok")
             return [Event(base, sid, ts, "tool_result", name, name, status, output=output, parent_id=call_id, source="codex", metadata={**meta, "record_role": item_type})]
         if item_type in {"message", "reasoning"}:
             role = str(payload.get("role", "assistant"))

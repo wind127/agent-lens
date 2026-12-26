@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from .antigravity import body
 from .boundaries import CALLS, checkpoint, correlate, delimit, failure_kind, scope, task_groups, test_runs
 from .context import _digest, _read_text
+from .file_access import _path
 from .schema import execution_failed
 
 
@@ -112,8 +113,50 @@ def _classify(prev, now, write):
     return 'changed_' + kind, None
 
 
+def _file_returns(event, result, ops):
+    """Accept only explicit complete file results. Never split stdout or use list order."""
+    output = result.output
+    if not isinstance(output, dict) or 'files' not in output:
+        return None
+    files = output['files']
+    args = event.input
+    if (event.kind != 'file_read' or not isinstance(args, dict)
+            or set(args) - {'paths', 'workdir', 'cwd'} or not isinstance(args.get('paths'), list)
+            or len(args['paths']) != len(ops) or not isinstance(files, list) or len(files) != len(ops) or not files
+            or result.status != 'ok' or result.metadata.get('truncated') or output.get('truncated')
+            or event.metadata.get('truncated') or output.get('error')
+            or set(output) - {'files', 'status', 'complete', 'truncated', 'error'}
+            or output.get('status', 'ok') != 'ok' or output.get('complete', True) is not True
+            or any(op['mode'] != 'read' or not op.get('path') or op.get('conditional') for op in ops)):
+        return {}
+    paths = {op['path'] for op in ops}
+    if len(paths) != len(ops):
+        return {}
+    # Preserve the session directory already resolved by annotate_file_access.
+    # Match by explicit name, accepting the request spelling or its resolved path.
+    names = {_path(name, ''): op['path'] for name, op in zip(args['paths'], ops)}
+    if '' in names or len(names) != len(paths):
+        return {}
+    contents = {}
+    for item in files:
+        if (not isinstance(item, dict) or item.get('complete') is not True or item.get('truncated')
+                or set(item) - {'path', 'content', 'complete', 'truncated', 'status', 'error'}
+                or item.get('status', 'ok') != 'ok' or item.get('error')):
+            return {}
+        name = _path(item.get('path'), '')
+        path = names.get(name, name)
+        text = item.get('content')
+        if (not path or path not in paths or path in contents or not isinstance(text, str)
+                or not text.strip() or _TRUNCATED.search(text)):
+            return {}
+        contents[path] = text
+    return contents
+
+
 def _compare(accesses, events, failed, turns):
     previous, writes, last_edit, last_failure, compacted = {}, {}, {}, {}, {}
+    batches = defaultdict(list)
+    last_call, contents = None, None
     cursor = 0
     for row in accesses:
         i, j = row['index'], row['end']
@@ -135,11 +178,20 @@ def _compare(accesses, events, failed, turns):
         if not row['counted']:
             continue
         ops = event.metadata.get('operations', ())
-        single = len(ops) == 1 and not row['tags']
-        span, kind, content = _read(event, events[j], single)
-        row.update(interval=span, evidence=kind)
+        if last_call != i:
+            last_call, contents = i, _file_returns(event, events[j], ops)
+        if contents is not None:
+            span, kind, content = None, 'text', contents.get(row['path'])
+            request = ('whole_file', row['path'])
+            row['attributed'] = content is not None
+            if len(ops) > 1:
+                batches[i].append(row)
+        else:
+            span, kind, content = _read(event, events[j], len(ops) == 1 and not row['tags'])
+            request = _digest([event.kind, event.tool, event.input])
+        row.update(interval=span, evidence=kind, comparable_return=bool(content))
         old = previous.get(k)
-        now = row, kind, content, _digest([event.kind, event.tool, event.input])
+        now = row, kind, content, request
         reason, shared = _classify(old, now, writes.get(k))
         row['reason'] = reason
         if k in writes:
@@ -167,6 +219,13 @@ def _compare(accesses, events, failed, turns):
                 row['duplicate_chars'] = len(shared) if isinstance(shared, str) else None
                 row['candidate'] = not tags
         previous[k] = now
+    # The call is only reusable if every item is. Per-file duplicate bytes remain observable.
+    for rows in batches.values():
+        if not all(row['candidate'] for row in rows):
+            for row in rows:
+                if row['candidate']:
+                    row['candidate'] = False
+                    row['tags'].append('mixed_batch')
 
 
 def _repeat_failures(events, calls, tests):
@@ -239,7 +298,8 @@ def collect(events, failures):
                     launch=launched.get((scope(e),e.parent_id)), raw=m.get('raw_index', i),
                     result_raw=r.metadata.get('raw_index',j) if j != i else None,
                     basis=r.metadata.get('match_basis'), exit_code=r.metadata.get('exit_code'))
-        checks = test_runs(e, r, item)
+        undispatched = state == 'cancelled' and r.metadata.get('cancelled_before_dispatch')
+        checks = [] if undispatched else test_runs(e, r, item)
         tests.extend(checks)
         if any(check['status'] == 'error' for check in checks):
             state = item['status'] = 'error'
@@ -256,6 +316,8 @@ def collect(events, failures):
             last[tid] = key,j,i
         else:
             last.pop(tid,None)
+        if undispatched:
+            continue
         source = 'direct' if e.kind in ('file_read','file_write') else 'shell'
         args = e.input if isinstance(e.input,dict) else {}
         for op in m.get('operations', ()):
