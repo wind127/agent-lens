@@ -1,12 +1,12 @@
 # Agent Lens
 
-**English** · [简体中文](README.zh-CN.md) · [v0.10.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
+**English** · [简体中文](README.zh-CN.md) · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
 
 **Agent Lens aims to help you analyze how general-purpose AI agents behave, evaluate the rules they follow and improve your workflows.**
 
 Today you can replay logs locally to inspect tool calls, file reads and writes, and how an agent responded to a failure. When comparing runs before and after an `AGENTS.md` change, a strict retest still requires test results, evidence that the original cases were retained and coverage data. [Product direction](#product-direction)
 
-[![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
+[![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
 <p align="center"><img src="docs/dashboard.png" alt="Agent Lens shows the auth test failing at 16:00:04, a second read of src/auth.py, a patch and a passing test at 16:00:08 (UTC+08:00)" width="100%"></p>
 
@@ -17,6 +17,17 @@ Works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. No A
 ## Start in under a minute
 
 Python 3.10+ is the only runtime requirement. No account, database or Docker setup.
+
+**Install from PyPI** (zero Git required):
+
+```bash
+pip install agent-lens-replay
+agent-lens serve
+```
+
+Or run directly with [uv](https://docs.astral.sh/uv/): `uvx --from agent-lens-replay agent-lens serve`.
+
+**Or run from source** (required for commands below that pass relative `examples/` paths):
 
 ```bash
 git clone https://github.com/wind127/agent-lens
