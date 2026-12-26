@@ -1,7 +1,7 @@
 """Agent Lens: inspect what coding agents did, with evidence."""
 from pathlib import Path
 
-__version__ = "0.10.0"
+__version__ = "0.10.1"
 
 # Wheels bundle the examples and evaluation suite under the package.
 DATA_ROOT = Path(__file__).resolve().parent / "_data"
