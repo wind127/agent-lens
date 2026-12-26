@@ -148,7 +148,7 @@ Project review rejects duplicate sessions and mirrors. Each recurrence counts in
 在起始用户请求的 `metadata.evaluation` 中声明任务。每侧选一个独立会话或一个任务轮次。两侧目标、模型、工具权限、缓存条件及任务规模须一致。使用唯一的成功助手消息记录 `metadata.task_completed: true`。请求中的完成标志、未确认恢复的失败或其他轮次的核查结果不能证明任务完成。一个会话包含多个任务时，请选择对应轮次。
 
 - **声明任务。** `scenarios` 是非空场景列表，`profiles` 逐一指定验收方法。例如 `{"writing":["writing"],"experiment":["experiment"]}` 要求同时核对写作与实验。可追加 `custom` 和对应要求。两侧起始材料与验收标准须一致。
-- **选择主指标。** `primary_metric` 默认取 `candidate_calls`（候选调用次数）。若指定 `activity_ms`（工具活动区间并集），所有调用都要有完整的计时证据。可比时 `strict_reduction` 为基线减复测，证据不足时留空。分别查看 `quality` 中的验收结果与主指标变化。成果质量是否保持仍为未知。
+- **选择主指标。** `primary_metric` 默认取 `candidate_calls`（候选调用次数）。比较整个会话或轮次时，任一侧存在无法核对的重读（包括复测新增的重读），只展示已识别的候选数，严格减量留空。单个问题仍按所选目标核对。若指定 `activity_ms`（工具活动区间并集），所有调用都要有完整的计时证据。可比时 `strict_reduction` 为基线减复测，证据不足时留空。分别查看 `quality` 中的验收结果与主指标变化。成果质量是否保持仍为未知。
 - **软件开发。** 声明 `code`，保留 `code_start`、必要测试目标、完整用例和覆盖率。可用 `evaluation.test_ids` 预定必要用例，防止两次都漏跑同一用例。代码与写作混合时须保留两类要求，同时提供代码起点与材料版本。日志同时有代码起点和已识别的测试目标时，仅声明非代码任务会触发范围冲突。
 - **论文写作。** 声明 `writing`、`input_revision` 与非空的 `requirements`。每个要求包含 `id`、`scenario`、`criterion`、`artifact`、`scope`。核查来源身份及论点支持关系时加 `kind: "citation"`。对照[初次运行](../examples/writing-before.jsonl)、[完整复测](../examples/writing-after.jsonl)和[明确跳过核查](../examples/writing-omitted.jsonl)。工具只能核对采集端记录的评审结论，无法自行判断引文正确性。
 - **计算实验。** 声明 `experiment`、`input_revision` 和固定的 `protocol`。后者包括数据版本、参数、环境、随机性策略、指标、单位、目标值、绝对容差和重复次数。每次试验须有任务内唯一的 `run_id`，用配对工具结果记录一次有限数值测量。[基线](../examples/experiment-before.jsonl)和[复测](../examples/experiment-after.jsonl)都符合 9.5–10.5 的闭区间。[结果为 10.6](../examples/experiment-drift.jsonl) 时，即便耗时少了 300 毫秒也不能确认改进。

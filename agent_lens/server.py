@@ -80,6 +80,11 @@ class Sessions:
         return events, self.describe(path, events, source, key)
 
 
+class DashboardServer(ThreadingHTTPServer):
+    # Allow bursts of script and stylesheet connections while the accept loop is busy.
+    request_queue_size = max(16, ThreadingHTTPServer.request_queue_size)
+
+
 class Handler(BaseHTTPRequestHandler):
     sessions = None
     reviews = None
@@ -344,7 +349,7 @@ def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, 
     Dashboard.samples = rule_samples(scan)
     Dashboard.replay = build_replay(Dashboard.events)
     Dashboard.project = project
-    server = ThreadingHTTPServer(('127.0.0.1', port), Dashboard)
+    server = DashboardServer(('127.0.0.1', port), Dashboard)
     url = f'http://127.0.0.1:{server.server_port}'
     print(f"Agent Lens running at {url}", flush=True)
     if open_browser:

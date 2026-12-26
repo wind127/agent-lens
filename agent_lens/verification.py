@@ -94,9 +94,12 @@ def baseline(events, summary, indices, metrics, cards, turn=''):
     # Keep a count per semantic target including targets without a current warning.
     # A missing file or test is not evidence of zero redundant work on that target.
     targets, index = {}, {}
+    candidate_evidence_complete = True
     for a in summary['accesses']:
         if a['index'] not in selected or not a['counted'] or a['mode'] != 'read':
             continue
+        if a['reason'] == 'unknown':
+            candidate_evidence_complete = False
         extent = 'whole_file' if a.get('attributed') else a.get('interval')
         key = fingerprint(('read', a['path'], extent))
         index[a['index'], a['path']] = key
@@ -123,6 +126,7 @@ def baseline(events, summary, indices, metrics, cards, turn=''):
                 completed=completed, multiple_tasks=not turn and len(summary.get('turns', ())) > 1,
                 coverage=coverage[-1] if coverage and _number(coverage[-1]) and coverage[-1] <= 100 else None,
                 checks=checks, issues={c['id']: _focus(c, index) for c in cards},
+                candidate_evidence_complete=candidate_evidence_complete,
                 targets=targets, evidence=metrics['evidence'], measured=metrics['coverage'],
                 metrics={k: metrics[k] for k in METRICS if not k.startswith('savable_') and k!='duplicate_tokens'})
 
@@ -266,7 +270,7 @@ def verify(before, after, issue=None):
     for side, run in (('before', before), ('after', after)):
         state = verdict[side + '_state']
         verdict[side + '_state'] = quality.acceptance_state(run, validated_state=state)
-        if state == 'passed' and 'required_cases' in quality.missing_fields(run):
+        if quality.missing_required_cases(run):
             reasons.append(bi('A predeclared test case was omitted.', '未执行事先声明的必要用例。'))
     if not reasons and (verdict['before_state'] != 'passed' or verdict['after_state'] != 'passed'):
         reasons.append(bi('Acceptance is incomplete.', '验收未通过或证据不完整。'))
@@ -286,6 +290,9 @@ def verify(before, after, issue=None):
             or run['measured'].get('timed') != run['metrics'].get('calls') for run in (before, after)):
         reasons.append(bi('Active time requires timing for every call.', '活动时长要求所有调用均有计时证据。'))
     if not issue and metric == 'candidate_calls':
+        if any(run.get('candidate_evidence_complete') is not True for run in (before, after)):
+            reasons.append(bi('Incomplete reread evidence prevents a full candidate count.',
+                              '部分重读证据不完整，无法确认候选调用总数。'))
         for ref in before['issues'].values():
             if ref['metric'] != metric:
                 continue
