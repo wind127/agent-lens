@@ -888,10 +888,10 @@ def _infer_source(path: Path) -> str:
     return path.stem.lower()
 
 
-def load_events(path: str | Path, source: str = "auto", *, media_dir=None, session_root=None) -> list[Event]:
+def load_events(path: str | Path, source: str = "auto", *, media_dir=None, session_root=None, registered=False) -> list[Event]:
     path = Path(path)
     with path.open("r", encoding="utf-8-sig") as stream:
-        events = read_events(stream, path, source)
+        events = read_events(stream, path, source, registered=registered)
     if session_root:
         from .file_access import annotate_file_access
         annotate_file_access(events, session_root)
@@ -926,11 +926,20 @@ def _record_identity(raw: dict[str, Any], event: Event) -> None:
             event.metadata["originator"] = item["originator"].strip()
 
 
-def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]:
+def unique_fields(items):
+    obj = dict(items)
+    if len(obj) != len(items):
+        raise ValueError('Duplicate JSON field.')
+    return obj
+
+
+def read_events(stream: TextIO, path: Path, source: str = "auto", *, registered=False) -> list[Event]:
     """Read an open stream. The path is only a hint for the adapter and session."""
     from .file_access import annotate_file_access
 
-    inferred = source if source != "auto" else _infer_source(path)
+    # Mixed registered files must stand on their own, without filename hints.
+    inferred = "generic" if registered else source if source != "auto" else _infer_source(path)
+    unique = unique_fields if registered else None
     fallback_session = _antigravity_session_id(path, path.stem) if inferred == "antigravity" else path.stem
     events: list[Event] = []
     context: dict[str, Any] = {"fallback_session": fallback_session}
@@ -959,8 +968,10 @@ def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]
     def records():
         if path.suffix.lower() == ".json":
             try:
-                value = json.load(stream)
+                value = json.load(stream, object_pairs_hook=unique)
             except json.JSONDecodeError as exc:
+                if registered:
+                    raise
                 yield 0, exc.doc
                 return
             yield from enumerate(value if isinstance(value, list) else [value])
@@ -969,14 +980,19 @@ def read_events(stream: TextIO, path: Path, source: str = "auto") -> list[Event]
             if not line.strip():
                 continue
             try:
-                yield i, json.loads(line)
+                yield i, json.loads(line, object_pairs_hook=unique)
             except json.JSONDecodeError:
+                if registered:
+                    raise
                 yield i, line.strip()
 
     from .antigravity import correlate
     from .usage import usage_record
     usage_seen = {}
     for i, raw in records():
+        if registered and (not isinstance(raw, dict) or not isinstance(raw.get('session_id'), str)
+                           or not raw['session_id'].strip()):
+            raise ValueError('Each registered event needs an explicit session ID.')
         if not isinstance(raw, dict):
             events.append(Event(f"e{i:05d}", fallback_session, "", "unknown", "Unparsed line", output=raw, source=inferred))
             continue

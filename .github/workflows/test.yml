@@ -32,8 +32,9 @@ jobs:
           node --check agent_lens/web/app.js
           node --check agent_lens/web/ui.js
           node --check agent_lens/web/review.js
-      - name: Test timeline grouping, replay and filters
-        run: node --test tests/review.test.js
+          node --check agent_lens/web/registration.js
+      - name: Test timeline grouping, replay, filters and task declarations
+        run: node --test tests/review.test.js tests/registration.test.cjs
       - name: Test replay clocks and dashboard interactions in Chrome
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.60.0

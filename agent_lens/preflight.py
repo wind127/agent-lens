@@ -132,7 +132,7 @@ def inspect_run(events, *, study=None):
     return public, base
 
 
-def preflight(before, after=(), *, pair_plan=None, effect_plan=None):
+def preflight(before, after=(), *, pair_plan=None, effect_plan=None, loaded=False):
     if not before:
         raise ValueError('Select at least one baseline.')
     after = align(before, after, pair_plan)
@@ -141,7 +141,7 @@ def preflight(before, after=(), *, pair_plan=None, effect_plan=None):
 
     def load(path, label):
         try:
-            events = load_events(path)
+            events = path if loaded else load_events(path)
             identity, digest = _identity(events)
             public, base = inspect_run(events, study=study)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError, OverflowError):

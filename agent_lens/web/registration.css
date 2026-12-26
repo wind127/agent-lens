@@ -1,0 +1,48 @@
+#registration {
+  padding: 4px var(--pad) 16px;
+  line-height: 1.55;
+  container-type: inline-size;
+}
+#registration .muted { margin: 0 0 12px; font-size: 12.5px; }
+#registration-error { color: var(--warn); font-size: 13px; margin-top: 10px; }
+#registration-error:empty { display: none; }
+#registration :is(.model-actions, .registration-grid, fieldset) { margin-block: 12px; }
+#registration .registration-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 215px),1fr));
+  gap: 10px 14px;
+}
+#registration label { display: grid; gap: 5px; font-size: 13px; font-weight: 550; color: var(--ink); }
+#registration label :is(input,select,textarea) {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: 400;
+  width: 100%;
+  min-height: 38px;
+}
+#registration label [aria-invalid] { border-color: var(--danger); }
+#registration label :is(input,select,textarea):hover { border-color: var(--border-strong); }
+#registration textarea { resize: vertical; }
+#registration textarea:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+#registration fieldset {
+  background: var(--quiet); border: 1px solid var(--edge);
+  border-radius: 10px; margin-inline: 0; padding: 0 14px 2px;
+}
+#registration legend { padding: 0 5px; color: var(--ink); font-weight: 620; }
+#registration .registration-add { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 8px; }
+#registration .registration-remove { color: var(--danger); margin-bottom: 8px; }
+#registration .link { min-height: 34px; }
+#registration .quiet:disabled { opacity: .65; }
+#registration-preview {
+  display: block; width: 100%; height: 180px; padding: 10px 12px; margin: 0 0 12px;
+  font: 12px/1.55 var(--mono); color: var(--ink); background: var(--quiet);
+  border: 1px solid var(--edge); border-radius: var(--radius-control);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+@container (max-width: 420px) {
+  #registration label :is(input,select,textarea) { font-size: 16px; }
+  #registration :is(.primary,.quiet) { flex: 1 1 135px; min-height: 42px; }
+}

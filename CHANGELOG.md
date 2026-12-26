@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.11.0rc1 · Local candidate / 本地候选版
+
+- Prepare a single-scenario acceptance declaration in the browser. Include custom requirements without recording a decision. Match registered baselines and retests in one selection with [`--logs`](docs/verification.md#pair-plans). The report identifies a revision change even when a workflow step or rule stays at the same number.
+- 可在浏览器登记单一场景的验收标准并追加自定义要求，声明不含判定结果。用 [`--logs`](docs/verification.md#配对清单) 一次导入已登记的基线和复测。流程步骤或规则行号未变时，报告指出发生变化的版本。
 
 - Register a rule or workflow change and trace paired outcomes across time windows. Select calls, activity time, token usage or USD charges before collecting evidence. [Read the advice](docs/verification.md#decide-whether-to-keep-a-change) in the CLI, dashboard or standalone report. Rebuild saved baselines with `agent-lens/attributed-11` from the original logs.
 - 支持预先登记规则或流程调整，按时间窗追踪配对结果。主指标可选调用次数、工具活动时长、Token 用量或美元费用。命令行、网页和离线报告按预定质量要求与目标给出[复测建议](docs/verification.md#判断是否保留调整)。请用原日志按 `agent-lens/attributed-11` 重建旧基线。
@@ -24,6 +27,8 @@
 - 按路径核对逐文件全文，区分故障恢复与外层脚本完成，支持比较可选验收清单。旧基线需用本版重算。
 - Exclude Codex calls cancelled before dispatch from file and test counts.
 - Codex 在执行前取消的调用不再计入读写和测试。
+
+## 0.10.1 · 2026-12-26
 
 - Check selected logs with `preflight` without displaying their text. Keep mid-turn replies within matching Codex turn markers.
 - 新增 `preflight` 本地预检，按轮次输出统计并隐藏日志原文。Codex 轮次标记配对时，中途答复归入原轮次。

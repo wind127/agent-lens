@@ -225,19 +225,28 @@ class Handler(BaseHTTPRequestHandler):
                 self._reject_post(413)
                 return
             data = json.loads(self.rfile.read(size))
-            def parse(items):
-                if not isinstance(items,list) or len(items)>32:
+            def parse(items, limit=32):
+                if not isinstance(items,list) or len(items)>limit:
                     raise ValueError
                 traces = []
                 for entry in items:
                     name = Path(entry['name'].replace('\\\\','/')).name
                     adapter = 'cursor' if name.lower().endswith('.txt') else 'auto'
-                    traces.append(read_events(io.StringIO(entry['body'].lstrip('\ufeff')), Path(name), adapter))
+                    traces.append(read_events(io.StringIO(entry['body'].lstrip('\ufeff')), Path(name), adapter,
+                                              registered='logs' in data))
                 return traces
-            from .pairing import parse_plan
-            plan = parse_plan(data['pair_plan']) if 'pair_plan' in data else None
+            from .pairing import parse_plan, registered_runs
             design = parse_plan(data['effect_plan'], effects=True) if 'effect_plan' in data else None
-            result = review_series(parse(data['before']), parse(data['after']), self.project,
+            if 'logs' in data:
+                if not design or {'before', 'after', 'pair_plan'}.intersection(data):
+                    raise ValueError
+                before, after, plan = registered_runs(parse(data['logs'], 64), design)
+                if len(before) > 32:
+                    raise ValueError
+            else:
+                plan = parse_plan(data['pair_plan']) if 'pair_plan' in data else None
+                before, after = parse(data['before']), parse(data['after'])
+            result = review_series(before, after, self.project,
                                    pair_plan=plan, effect_plan=design, dependency_files=self.dependency_files)
             from .effect_view import sections
             verification = result['evaluation']['verification']

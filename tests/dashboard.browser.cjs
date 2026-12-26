@@ -1041,6 +1041,67 @@ test('aggregate citation reviews and zero-call failures stay visible without fal
   assert.deepEqual(errors,[]);
 });
 
+test('registered batch matches shuffled files and clears stale results', {timeout:45000},async t=>{
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',contextExample);
+  await page.click('[data-view="diagnosis"]');
+  await page.click('#project-review summary');
+  await page.check('#series-auto');
+  const sample = name=>path.resolve(__dirname,'../examples/effects/'+name);
+  await page.setInputFiles('#series-logs',['after-2','before-1','before-2','after-1'].map(s=>sample(s+'.jsonl')));
+  await page.click('#series-run');
+  assert.match(await page.innerText('.series-output'),/effect plan/i);
+  await page.setInputFiles('#series-effect-plan',sample('plan.json'));
+  const request=page.waitForRequest(r=>r.url().endsWith('/api/cohort'));
+  await page.click('#series-run');
+  const body=(await request).postDataJSON();
+  assert.equal(body.logs.length,4);
+  assert.ok(!('before' in body || 'after' in body || 'pair_plan' in body));
+  await page.waitForSelector('.study-overview');
+  assert.match(await page.innerText('.study-group'),/Quality preserved 2\/2/);
+  assert.match(await page.innerText('.study-decision'),/Keep within the tested scope/);
+  const clash=structuredClone(body);
+  clash.logs[0].body=clash.logs[0].body.replace('"side":','"side":"hidden","side":');
+  const rejection=await page.evaluate(async payload=>{
+    const response=await fetch('/api/cohort',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    return [response.status,await response.text()];
+  },clash);
+  assert.deepEqual(rejection,[422,'']);
+  await page.uncheck('#series-auto');
+  assert.equal(await page.innerText('.series-output'),'');
+  assert.equal(await page.locator('#series-logs').isVisible(),false);
+  assert.deepEqual(errors,[]);
+});
+
+test('create a writing declaration with no saved review or network request', {timeout:45000},async t=>{
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',{project:null});
+  await page.click('[data-view="diagnosis"]');
+  await page.click('#registration > summary');
+  const sent=[];
+  page.on('request', r=>{ if (r.method()==='POST') sent.push(r.url()); });
+  await page.selectOption('#registration-scenario','writing');
+  await page.fill('#registration-revision','draft-v1');
+  for (const name of ['id','artifact','scope','criterion']) {
+    await page.fill('#registration [data-kind="citation"] [name="'+name+'"]','example-'+name);
+  }
+  await page.click('#registration-generate');
+  const result=JSON.parse(await page.inputValue('#registration-preview'));
+  assert.deepEqual(Object.keys(result.metadata),['evaluation']);
+  const spec=result.metadata.evaluation;
+  assert.deepEqual(spec.profiles,{writing:['writing']});
+  assert.equal(spec.requirements[0].criterion,'example-criterion');
+  assert.ok(!('passed' in spec.requirements[0]));
+  const download=page.waitForEvent('download');
+  await page.click('#registration-download');
+  const file=await download;
+  assert.deepEqual(JSON.parse(require('node:fs').readFileSync(await file.path(),'utf8')),result);
+  await page.setViewportSize({width:320,height:800});
+  assert.equal(await page.locator('#registration').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  await page.fill('#registration-revision','draft-v2');
+  assert.equal(await page.inputValue('#registration-preview'),'');
+  assert.deepEqual(sent,[]);
+  assert.deepEqual(errors,[]);
+});
+
 test('registered workflow windows lead to real paired calls and checks', {timeout:45000},async t=>{
   const {page,errors}=await openDashboard(t,'Asia/Shanghai',contextExample);
   await page.click('[data-view="diagnosis"]');

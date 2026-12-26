@@ -1,6 +1,6 @@
 # Agent Lens
 
-**English** · [简体中文](README.zh-CN.md) · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
+**English** · [简体中文](README.zh-CN.md) · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.1 release](https://github.com/wind127/agent-lens/releases/tag/v0.10.1) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
 
 **Agent Lens helps you analyze AI agent behavior, evaluate rules and improve workflows.**
 
@@ -42,10 +42,10 @@ In the last three retests, replace `-after.jsonl` with `-omitted.jsonl`. Each ru
 
 ### Should you keep the change?
 
-Run this from the source checkout to compare two ways of checking the same two citations in each pair.
+From this source checkout, compare two ways to verify the same two citations. `--logs` uses the registered pair ID and side in each initial request. Files can be in any order.
 
 ```sh
-python -m agent_lens preflight --before examples/effects/before-1.jsonl examples/effects/before-2.jsonl --after examples/effects/after-2.jsonl examples/effects/after-1.jsonl --pair-plan examples/effects/pairs.json --effect-plan examples/effects/plan.json
+python -m agent_lens preflight --logs examples/effects/after-2.jsonl examples/effects/before-1.jsonl examples/effects/before-2.jsonl examples/effects/after-1.jsonl --effect-plan examples/effects/plan.json --require-comparable
 ```
 
 | Synthetic retest | Observation | Recommendation |
@@ -86,20 +86,24 @@ Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --n
 ```
 
 <details>
-<summary>Install the v0.10.0 wheel without Git</summary>
+<summary>Install the v0.10.1 wheel without Git</summary>
 
-For `preflight`, `compare --require-verified` and the expanded evaluation suite, run the current source checkout as shown above. These additions came after v0.10.0.
+Install the stable version from PyPI. The acceptance form, registered log import and rule studies require this checkout or its corresponding candidate build.
 
 ```bash
-python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.10.0/agent_lens-0.10.0-py3-none-any.whl
+python -m pip install "agent-lens-replay==0.10.1"
 python -m agent_lens serve
 ```
 
-The [release](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) includes a SHA-256 checksum. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
+[PyPI](https://pypi.org/project/agent-lens-replay/0.10.1/#files) lists file hashes. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
 
 </details>
 
 ## Verify an improvement
+
+**Before the run**, open **AI review → Plan task acceptance**. Pick a scenario and a primary metric. For writing, enter the draft revision and each citation's ID, artifact, scope and criterion. Add any custom checks. Download `evaluation.json` and have your recorder include its `metadata.evaluation` in the first user request. The form stays in this tab. It cannot backfill old logs or certify outcomes.
+
+**After the run**, start the dashboard with `--project`. For a registered study, open **Project · compare sessions**, check **Match registered logs in one selection** and choose the logs and effect plan. Missing retests remain unknown. For ordinary logs use the separate baseline and follow-up pickers. [Try both modes](docs/verification.md#pair-plans).
 
 **Could the agent have skipped two of its three reads?** In this synthetic example the agent read the same 40 lines of `src/config.py` three times. Each reread returned the same 1,200 bytes, for 2,400 duplicate bytes in total. Nothing in the trace required another check.
 

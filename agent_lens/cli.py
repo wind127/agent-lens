@@ -186,6 +186,9 @@ def cmd_plan_id(args):
 
 
 def _effect_options(p):
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument('--before', nargs='+', help='one or more baseline logs')
+    source.add_argument('--logs', nargs='+', action='extend', help='mixed registered logs, matched using --effect-plan')
     p.add_argument('--effect-plan', help='registered study design, separate from file labels')
     p.add_argument('--effect-report', help='save an offline outcome report as a new HTML file')
 
@@ -196,13 +199,29 @@ def _effect_report(args, data):
         write_effect_report(data, args.effect_report, args.lang)
 
 
+def _selection(args):
+    from .pairing import load_plan, registered_runs
+    if args.logs and (args.after or args.pair_plan or not args.effect_plan):
+        raise ValueError('--logs requires --effect-plan and cannot use --after or --pair-plan.')
+    design = load_plan(args.effect_plan, effects=True)
+    if not args.logs:
+        return args.before, args.after, load_plan(args.pair_plan), design
+
+    def traces():
+        for i, path in enumerate(args.logs, 1):
+            try:
+                yield load_events(path, registered=True)
+            except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError, OverflowError):
+                raise ValueError(f'Log {i} could not be read.') from None
+    return (*registered_runs(traces(), design), design)
+
+
 def cmd_preflight(args: argparse.Namespace) -> int:
-    from .pairing import load_plan
     from .preflight import preflight, render
-    if args.require_comparable and not args.after and not args.pair_plan:
+    if args.require_comparable and not args.after and not args.pair_plan and not args.logs:
         raise ValueError('--require-comparable needs a matched --after list.')
-    data = preflight(args.before, args.after, pair_plan=load_plan(args.pair_plan),
-                     effect_plan=load_plan(args.effect_plan, effects=True))
+    before, after, labels, design = _selection(args)
+    data = preflight(before, after, pair_plan=labels, effect_plan=design, loaded=bool(args.logs))
     _effect_report(args, data['effects'])
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -310,11 +329,11 @@ def cmd_discover(args: argparse.Namespace) -> int:
 
 
 def cmd_series(args):
-    from .pairing import load_plan
     from .series import review_series
-    result = review_series([load_events(p) for p in args.before], [load_events(p) for p in args.after],
-                           args.project, args.after_project, pair_plan=load_plan(args.pair_plan),
-                           effect_plan=load_plan(args.effect_plan, effects=True))
+    before, after, labels, design = _selection(args)
+    if not args.logs:
+        before, after = [load_events(p) for p in before], [load_events(p) for p in after]
+    result = review_series(before, after, args.project, args.after_project, pair_plan=labels, effect_plan=design)
     _effect_report(args, result['evaluation']['verification']['effects'])
     if args.ai_model:
         try:
@@ -356,7 +375,6 @@ def main(argv: list[str] | None = None) -> int:
     _effect_options(p)
     p.add_argument('--project',required=True)
     p.add_argument('--after-project')
-    p.add_argument('--before',nargs='+',required=True)
     p.add_argument('--after',nargs='+',default=[])
     p.add_argument('--pair-plan', help='JSON label lists matching the selected before and after files')
     p.add_argument('--lang',choices=['zh','en'],default='en')
@@ -386,7 +404,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--cases', default=str(DATA_ROOT / 'evals' / 'cases.json')); p.set_defaults(func=cmd_eval)
     p = sub.add_parser('preflight', help='inspect selected logs without printing content, paths or identities')
     _effect_options(p)
-    p.add_argument('--before', nargs='+', required=True, help='one or more baseline logs')
     p.add_argument('--after', nargs='+', default=[], help='optional retests in baseline order unless using --pair-plan')
     p.add_argument('--pair-plan', help='JSON label lists matching the selected before and after files')
     p.add_argument('--lang', choices=['en', 'zh'], default='en')

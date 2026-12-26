@@ -1,6 +1,6 @@
 # Agent Lens
 
-[English](README.md) · **简体中文** · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
+[English](README.md) · **简体中文** · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.1 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.10.1) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
 
 **Agent Lens 是面向通用 AI Agent 的行为分析、规则评估与工作流优化工具。**
 
@@ -42,10 +42,10 @@ python -m agent_lens compare examples/office-before.jsonl examples/office-after.
 
 ### 这项调整值得保留吗？
 
-从源码目录运行下面的命令，对照两种查证流程。每一对都核查同样的两条引文。
+在本版源码目录中运行以下命令。两种流程都核查相同的两条引文。`--logs` 按起始消息中的登记编号和方案配对，文件顺序不限。
 
 ```sh
-python -m agent_lens preflight --before examples/effects/before-1.jsonl examples/effects/before-2.jsonl --after examples/effects/after-2.jsonl examples/effects/after-1.jsonl --pair-plan examples/effects/pairs.json --effect-plan examples/effects/plan.json --lang zh
+python -m agent_lens preflight --logs examples/effects/after-2.jsonl examples/effects/before-1.jsonl examples/effects/before-2.jsonl examples/effects/after-1.jsonl --effect-plan examples/effects/plan.json --require-comparable --lang zh
 ```
 
 | 合成复测 | 观察结果 | 建议 |
@@ -86,20 +86,24 @@ python -m agent_lens serve
 ```
 
 <details>
-<summary>不用 Git，直接安装 v0.10.0 的 wheel 包</summary>
+<summary>不用 Git，直接安装 v0.10.1 的 wheel 包</summary>
 
-`preflight`、`compare --require-verified` 和扩展后的评测集是在 v0.10.0 之后加入的。使用这些功能时，请按上方步骤运行当前源码。
+稳定版可从 PyPI 安装。下文的验收表单、按登记编号配对和规则效果评估需要本版源码或对应候选包。
 
 ```bash
-python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.10.0/agent_lens-0.10.0-py3-none-any.whl
+python -m pip install "agent-lens-replay==0.10.1"
 python -m agent_lens serve
 ```
 
-[发布页](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) 提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
+[PyPI 文件页](https://pypi.org/project/agent-lens-replay/0.10.1/#files)提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
 
 </details>
 
 ## 验证优化效果
+
+**运行前**，在 **AI 分析 → 登记任务验收标准** 中选择场景与主指标。论文任务可填写起始稿版本、引文编号、产物、核查范围与判断标准，另加自定义要求。下载 `evaluation.json` 后，让采集端将其中的 `metadata.evaluation` 写入第一次用户请求。表单仅在本页处理，不会补写历史日志或生成通过记录。
+
+**运行后**，若事先登记了效果计划，用 `--project` 启动网页，在 **项目分析 · 对比多次会话** 勾选 **一次选取日志，按登记编号配对**。选取同一计划的基线、复测和计划文件，缺交项会保留为未知。普通日志仍可分两侧选择。[按步骤试用](docs/verification.md#配对清单)。
 
 **同一段代码读了三次，后两次能省吗？** 这个合成会话中，助手三次读取 `src/config.py` 的第 1–40 行。后两次各返回了相同的 1,200 字节，合计重复 2,400 字节。日志中没有发现必须复查的理由。
 

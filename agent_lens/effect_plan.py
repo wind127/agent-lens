@@ -99,6 +99,13 @@ def _change(change):
     _quality(change)
 
 
+def registration(plan_id, item, change, side):
+    """Exact run header shared by import and evidence verification."""
+    return dict(plan_digest=plan_id, pair_id=item['id'], change_id=change['id'], side=side,
+                task_id=change['task_id'], changed_targets=[change['target']],
+                **{k: change[side][k] for k in REVISIONS})
+
+
 def validate(plan):
     """Return the canonical identifier to record at the start of each independent run."""
     _require(isinstance(plan, dict) and set(plan) == {'windows', 'changes', 'pairs'}, 'top-level fields')

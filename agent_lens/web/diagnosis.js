@@ -508,7 +508,7 @@ const Diagnosis = (() => {
     state.series?.abort();
     state.series = new AbortController();
     container.replaceChildren(Insights.overview(report, state, selectTurn), controls(report),
-      projectReview(state.series.signal), list);
+      Registration.panel(state), projectReview(state.series.signal), list);
     renderList(report);
   }
 

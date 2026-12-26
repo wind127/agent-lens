@@ -135,7 +135,10 @@ def _decision(advice, lang):
     kind = (bi('Rule', '规则') if adjustment['kind']=='rule' else bi('Workflow', '工作流'))[lang]
     source = f"{kind} #{adjustment['target']} · v{adjustment['before']} → v{adjustment['after']}"
     a, b = adjustment['before_ref'], adjustment['after_ref']
-    if adjustment['kind'] == 'workflow':
+    if a is not None and a == b:
+        ref = (bi('Step number', '步骤编号') if adjustment['kind'] == 'workflow' else bi('Line number', '行号'))[lang]
+        action = f'{kind}版本变更，{ref}仍为 {a}' if zh else f'{kind} version changed. {ref} remains {a}.'
+    elif adjustment['kind'] == 'workflow':
         action = f'步骤 {a} 改为步骤 {b}' if zh else f'Replace step {a} with step {b}'
     elif b is None:
         action = f'移除规则行 {a}' if zh else f'Remove rule line {a}'

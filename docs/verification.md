@@ -84,6 +84,18 @@ Codex calls cancelled before dispatch remain in the call count and pairing audit
 
 #### Pair plans
 
+**Registered runs in one selection.** In **AI review → Plan task acceptance**, choose a scenario, a primary metric and the exact material revision or test IDs. Download the declaration. Merge `metadata.evaluation` into the initial user request via your recorder, preserving conditions and the [effect registration](#study-a-rule-or-workflow). This single-scenario form does not create a study design, log or review. Record each actual outcome separately. Mixed tasks still need all applicable profiles.
+
+For a registered study, check **Match registered logs in one selection** under project comparison. Choose the effect plan and the mixed logs. The dashboard accepts up to 32 files per side and 64 MiB for the entire request. CLI equivalent from the repository root, also supported by `project-review --project examples/project` with the same `--logs` and `--effect-plan` options.
+
+```sh
+python -m agent_lens preflight --logs examples/effects/after-2.jsonl examples/effects/before-1.jsonl examples/effects/before-2.jsonl examples/effects/after-1.jsonl --effect-plan examples/effects/plan.json --require-comparable
+```
+
+Use normalized JSONL, NDJSON or a JSON array with an explicit `session_id` on every event. The only `metadata.effect` must accompany the declaration on the initial request. The plan digest, pair, task, change, side, target and versions must agree. The importer uses plan order and rejects duplicate keys, repeated sides and orphan retests. Missing runs remain visible. Keep `--logs` separate from `--before`, `--after` and `--pair-plan`. A successful `--require-comparable` confirms ordinary comparability and the expected pair count. Check `effects.recommendations` for evidence linking the change to the registered conditions and outcome.
+
+**Explicit labels.**
+
 For `preflight` or `project-review`, add `--pair-plan pairs.json`. In the dashboard, expand **Pairing and effect plans** and select the JSON file. Supply one unique label per file on each side, in the order shown. For three baselines A, B, C and two retests C, A, save this file.
 
 ```json
@@ -111,7 +123,7 @@ python -m agent_lens preflight --before examples/effects/before-1.jsonl examples
 2. Each change identifies one task, the scenarios and affected requirement IDs, a target, at least two repetitions and a resource metric and statistic. Change only `rule_revision` or `workflow_revision`. Keep `dependencies_revision` fixed. Set `triggered` on each side. Use a positive rule line for a triggered rule or a positive step number for a workflow. Set the quality metric, direction and absolute tolerance in advance. A tolerance of 0.02 allows two percentage points. A missing guardrail leaves quality preservation unknown.
 3. Use `plan-id` to obtain the identifier for the full design. Record it as `metadata.effect.plan_digest` on the initial request, alongside the pair, task, change, side, actual revisions and `changed_targets`. See the [baseline](../examples/effects/before-1.jsonl) and [retest](../examples/effects/after-1.jsonl). This binds the reported design to the run. It cannot authenticate the exporter or prove when the plan was created.
 4. In the final message record `metadata.effect_trace` with `target`, `triggered`, `requirement_ids` and `call_refs` pointing to actual invocation event IDs. Workflow calls carry `workflow_revision`, `step_id` and `requirement_ids`. A rule call uses `metadata.trigger` with `kind: "rule"`, the unique `event_id` of a prior complete read and `rule_ref` with `file` and `line`. The read records `metadata.rule_revision`. For an intentionally removed rule explicitly record `triggered: false` and an empty call list. Silence is insufficient. The recorded instruction must name the observed file or script. A prohibition cannot prove a trigger. Conditional instructions require `metadata.condition_met: true` on the call. Each supporting operation must finish before the corresponding review starts, unless the operation is the review itself.
-5. Select both files in **Pairing and effect plans**, or use both options with `preflight` or `project-review`. A new output path is required for `--effect-report`. The standalone page links windows to numbered pairs and evidence steps. File paths, plan labels, prompts and raw results stay out of this page. The separate single-run `report` command includes raw replay data.
+5. [Match registered logs](#pair-plans) with the effect plan or select both files in **Pairing and effect plans** for manual pairing. A new output path is required for `--effect-report`. The standalone page links windows to numbered pairs and evidence steps. File paths, plan labels, prompts and raw results stay out of this page. The separate single-run `report` command includes raw replay data.
 
 Read `effects` in preflight or `evaluation.verification.effects` in project review. Each planned pair contributes one transition. Unknown includes missing baselines and retests. Only comparable pairs contribute to resource differences. A recovered process failure or a newly documented check does not establish an accuracy increase. Compare within each group and version pair. Empty windows remain empty. A shift in the cold/warm cache mix can reverse a pooled median without changing either group's performance. Local version aliases follow plan order. A single pair supports an observation only.
 
@@ -266,6 +278,18 @@ Codex 在执行前取消的调用仍保留在调用总数和配对记录里。�
 
 #### 配对清单
 
+**一次选取已登记日志。** 在 **AI 分析 → 登记任务验收标准** 选场景、主指标，填写起始材料版本或用例编号。下载声明后，由采集端将 `metadata.evaluation` 合入首次用户请求，保留运行条件和[效果登记信息](#评估规则或工作流)。表单仅生成单场景的标准。效果计划需另行制定，运行日志和验收结论按实际发生情况记录。混合任务仍须明确所有适用场景。
+
+打开项目分析，勾选 **一次选取日志，按登记编号配对**，选取效果计划及对应的全部日志。网页每侧最多 32 份文件，整个请求最多 64 MiB。以下命令在源码根目录运行。`project-review --project examples/project` 同样支持下列 `--logs` 和 `--effect-plan` 参数。
+
+```sh
+python -m agent_lens preflight --logs examples/effects/after-2.jsonl examples/effects/before-1.jsonl examples/effects/before-2.jsonl examples/effects/after-1.jsonl --effect-plan examples/effects/plan.json --require-comparable --lang zh
+```
+
+使用规范化 JSONL、NDJSON 或 JSON 数组，每条事件明确记录 `session_id`。唯一的 `metadata.effect` 和验收声明须位于同一条首次用户请求中。计划指纹、配对编号、任务、变更、所属方案、目标和版本均须匹配。按计划顺序配对，拒绝重复键、同侧重复和无基线的复测。缺交的运行仍会显示。`--logs` 与 `--before`、`--after`、`--pair-plan` 分开使用。`--require-comparable` 通过只说明常规配对可比且数量符合计划。是否符合登记条件、能否将结果关联到变更，还需查看 `effects.recommendations`。
+
+**手动指定编号。**
+
 `preflight` 和 `project-review` 都可加 `--pair-plan pairs.json`。网页在项目分析中展开 **配对清单与效果计划**，选择同一份 JSON 文件。按两侧实际选中文件的显示顺序分别填写编号。基线依次为 A、B、C，只提交了 C、A 的复测时，清单写成下面这样。
 
 ```json
@@ -293,7 +317,7 @@ python -m agent_lens preflight --before examples/effects/before-1.jsonl examples
 2. 每项变更登记任务、场景、受影响的必查项、目标、最少重复次数（至少两对）、资源指标和统计方式。只改 `rule_revision` 或 `workflow_revision` 中的一项，保持 `dependencies_revision` 不变。两侧各自预定是否触发，触发规则时给出正整数行号，工作流给出正整数步骤号。事先选定质量指标、方向和容许退化幅度。容差 0.02 表示两个百分点。没有质量约束时，质量保持为未知。
 3. 用 `plan-id` 计算整份计划的指纹。任务起始消息的 `metadata.effect` 记录 `plan_digest`、配对编号、任务编号、变更编号、所属方案、实际版本及 `changed_targets`。参见[基线](../examples/effects/before-1.jsonl)和[复测](../examples/effects/after-1.jsonl)。指纹用于核对日志与计划的一致性，无法鉴定采集端身份及实际登记时间。
 4. 完成消息的 `metadata.effect_trace` 记录 `target`、`triggered`、`requirement_ids` 和实际调用事件编号 `call_refs`。工作流调用须标明 `workflow_revision`、`step_id` 和 `requirement_ids`。规则调用的 `metadata.trigger` 指明 `kind: "rule"`，用 `event_id` 指向此前完整读取规则的唯一事件，用 `rule_ref` 的 `file`、`line` 定位文件和行。读取事件要有 `metadata.rule_revision`。按计划移除规则时，复测明确记录 `triggered: false` 和空调用列表，不能根据日志沉默推断未触发。规则行须指向实际读取的文件或执行的脚本。禁止性要求不能证明触发，条件要求还需在调用中记录 `metadata.condition_met: true`。支持核查的调用应在对应核查开始前返回，调用本身就是该次核查时除外。
-5. 在网页的 **配对清单与效果计划** 中选择两份文件，或给 `preflight`、`project-review` 同时指定两个参数。用 `--effect-report` 指定新 HTML 文件，可从时间窗定位配对和证据步骤。此页面省略路径、计划标签、提示词及原始返回内容。单次 `report` 命令生成的报告仍含原始回放数据。
+5. 选择效果计划[按登记编号配对](#配对清单)，或在 **配对清单与效果计划** 中指定两份文件手动配对。用 `--effect-report` 指定新 HTML 文件，可从时间窗定位配对和证据步骤。此页面省略路径、计划标签、提示词及原始返回内容。单次 `report` 命令生成的报告仍含原始回放数据。
 
 查看预检中的 `effects` 或项目分析中的 `evaluation.verification.effects`。每对预定任务都计入验收状态转变，未交基线或复测记为未知。资源差异只统计可比配对。补做曾跳过的核查或补齐日志都不能单独证明准确率提高。同一分组、同一版本对内比较，空窗不补值，版本用计划中的顺序代号表示。冷热缓存占比改变会使混合中位数反转，应分别观察各组表现。单对结果只说明本次观察。
 

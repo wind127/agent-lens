@@ -319,14 +319,23 @@ function projectReview(signal) {
   }
   panel.append(el('p','muted',dual('Choose two or more baselines, or one with a registered effect plan. Retests pair in listed order by default. ',
     '选择至少两条基线，已登记效果计划时可选一条。复测默认按列表顺序配对。')+summary.project_option));
+  const toggle=el('label','ledger-row');
+  const auto=el('input');
+  auto.id='series-auto'; auto.type='checkbox';
+  toggle.append(auto,dual('Match registered logs in one selection','一次选取日志，按登记编号配对'));
+  const hint=el('p','muted',dual('Choose a saved effect plan and its logs in any order. Each retest needs a baseline. Missing retests stay unknown.',
+    '选择事先登记的效果计划及对应日志，顺序不限。每条复测须有基线，缺少的复测保留为未知。'));
+  hint.hidden=true;
+  panel.append(toggle,hint);
   const inputs = {};
-  for (const stage of ['before','after']) {
-    const title=stage==='before'?dual('Baseline','基线'):dual('Follow-ups','复测');
+  const stages={before:dual('Baseline','基线'),after:dual('Follow-ups','复测'),logs:dual('Registered logs','已登记日志')};
+  for (const [stage,title] of Object.entries(stages)) {
     const field=el('label','ledger-row series-picker');
+    field.hidden=stage==='logs';
     const input=inputs[stage]=el('input','sr-only');
     label(input,title);
     input.type='file'; input.multiple=true; input.accept='.jsonl,.json,.txt,.ndjson'; input.id='series-'+stage;
-    const empty=stage==='before'?dual('Required','必选'):dual('Optional','可选');
+    const empty=stage==='after'?dual('Optional','可选'):dual('Required','必选');
     const filenames=el('small','muted',empty);
     input.onchange=()=>{
       filenames.textContent=Array.from(input.files,f=>f.name).join(' · ') || empty;
@@ -349,7 +358,8 @@ function projectReview(signal) {
   };
   reset.hidden=true;
   planLabel.append(plan,el('span','',dual('Choose JSON','选择 JSON')),planName);
-  options.append(el('summary','',dual('Pairing and effect plans','配对清单与效果计划')),
+  const manual=el('div');
+  manual.append(
     el('p','muted',dual('List one label per selected file, in display order. Missing retests stay unknown.',
       '按两侧所选文件的显示顺序分别填写编号。没有对应复测的基线保留为未知。')),
     el('code','', '{"before":["A","B","C"],"after":["C","A"]}'),planLabel,reset);
@@ -366,9 +376,18 @@ function projectReview(signal) {
   };
   resetDesign.hidden=true;
   designLabel.append(design,el('span','',dual('Choose effect plan','选择效果计划')),designName);
-  options.append(el('p','muted',dual('To evaluate a rule or workflow, also select the JSON plan recorded before the runs.',
+  const heading=el('summary','',dual('Pairing and effect plans','配对清单与效果计划'));
+  options.append(heading,manual,el('p','muted',dual('To evaluate a rule or workflow, also select the JSON plan recorded before the runs.',
     '评估规则或工作流时，请同时选择运行前登记的 JSON 效果计划。')),designLabel,resetDesign);
   panel.append(options);
+  auto.onchange=()=>{
+    manual.hidden=auto.checked;
+    hint.hidden=!auto.checked;
+    options.open=auto.checked;
+    heading.textContent=auto.checked?dual('Required effect plan','必选效果计划'):dual('Pairing and effect plans','配对清单与效果计划');
+    for (const [stage,input] of Object.entries(inputs)) input.parentElement.hidden=auto.checked!==(stage==='logs');
+    clearSeries();
+  };
   const out=el('div','series-output');
   out.setAttribute('aria-live','polite');
   let cohort, pending;
@@ -414,13 +433,18 @@ function projectReview(signal) {
   const run=button('primary',async()=>{
     run.disabled=true;
     clearSeries();
-    const controls=[...Object.values(inputs),plan,reset,design,resetDesign];
+    const controls=[...Object.values(inputs),plan,reset,design,resetDesign,auto];
     for (const input of controls) input.disabled=true;
     try {
       const payload={lang};
-      if (plan.files.length) payload.pair_plan=await plan.files[0].text();
+      if (auto.checked && (!design.files.length || !inputs.logs.files.length)) {
+        out.textContent=dual('Choose both an effect plan and its registered logs.','请同时选择效果计划和已登记日志。');
+        return;
+      }
+      if (!auto.checked && plan.files.length) payload.pair_plan=await plan.files[0].text();
       if (design.files.length) payload.effect_plan=await design.files[0].text();
       for (const [stage,input] of Object.entries(inputs)) {
+        if (auto.checked!==(stage==='logs')) continue;
         payload[stage]=await Promise.all(Array.from(input.files,async f=>({name:f.name,body:await f.text()})));
       }
       const post=async (path,data)=>{

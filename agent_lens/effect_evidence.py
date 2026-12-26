@@ -8,7 +8,7 @@ from . import acceptance
 from .accounting import Accountant
 from .evidence import returned_before
 from .attribution import _complete, recorded_rule_matches
-from .effect_plan import REVISIONS, labels, timestamp
+from .effect_plan import REVISIONS, labels, registration, timestamp
 from .verification import fingerprint
 
 
@@ -195,9 +195,7 @@ def evidence(run, state, plan_id, item, change, window, side):
     if any(base['conditions'].get(k) != fingerprint(fingerprint(v)) for k, v in item['conditions'].items()):
         issues.append('conditions')
     meta = events[start].metadata.get('effect')
-    expected = dict(plan_digest=plan_id, pair_id=item['id'], change_id=change['id'], side=side,
-                    task_id=change['task_id'], changed_targets=[change['target']],
-                    **{k: version[k] for k in REVISIONS})
+    expected = registration(plan_id, item, change, side)
     if starts != [start] or meta != expected:
         issues.append('change_record')
     if len(completed) != 1 or completed[0] <= start:
