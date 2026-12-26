@@ -4,7 +4,9 @@ import unittest
 
 from agent_lens.schema import load_events
 from agent_lens.advisor import evidence, prompt
+from agent_lens.preflight import inspect_run
 from agent_lens.series import review_series
+from agent_lens.verification import cohort, verify
 
 
 class ProjectTests(unittest.TestCase):
@@ -43,3 +45,107 @@ class ProjectTests(unittest.TestCase):
         self.before[0][2].metadata.clear()
         report = review_series(self.before,[],self.root)
         self.assertEqual([g['code'] for g in report['groups']],['failed_retry'])
+
+    def writing(self, stage, hour=9, scenario='writing'):
+        rows = load_events(self.root / f'writing-{stage}.jsonl')
+        for event in rows:
+            event.session_id += f'-{hour}'
+            event.ts = event.ts.replace('T09:', f'T{hour:02}:')
+        if scenario != 'writing':
+            task = rows[0].metadata['evaluation']
+            task.update(scenarios=[scenario], profiles={scenario: ['custom']})
+            task['requirements'][0]['scenario'] = scenario
+        return rows
+
+    def test_separate_incompatible_cohorts(self):
+        before = [self.writing('before'), self.writing('before', 10), self.writing('after', 11),
+                  load_events(self.root/'experiment-before.jsonl')]
+        after = [self.writing('after'), self.writing('omitted', 10), self.writing('before', 11),
+                 load_events(self.root/'experiment-after.jsonl')]
+        report = review_series(before, after, self.root/'context-project')['evaluation']
+        self.assertEqual((0, 3), (report['matched_checks'], report['matched_acceptance']))
+        self.assertEqual([True, False, True, True], [p['acceptance_matched'] for p in report['pairs']])
+        result = report['verification']
+        self.assertEqual(0, result['code_pairs'])
+        self.assertEqual([], result['metrics'])
+        calls, timing = result['groups']
+        self.assertEqual(([1,2,3], [1,3], 3, 2),
+                         tuple(calls[k] for k in ('all_pairs','pairs','total_pairs','valid_pairs')))
+        self.assertEqual(('candidate_calls', 'call', -2, 0, 2), tuple(
+            calls[k] for k in ('primary_metric','unit','min_reduction','median_reduction','max_reduction')))
+        self.assertEqual([dict(pair=2, reasons=result['pairs'][1]['reasons'])], calls['excluded'])
+        self.assertEqual(('activity_ms', 'ms', [4], 300), tuple(
+            timing[k] for k in ('primary_metric','unit','pairs','median_reduction')))
+        mirror = self.writing('before')
+        for event in mirror:
+            event.session_id = 'renamed-copy'
+        with self.assertRaisesRegex(ValueError, 'Duplicate'):
+            review_series(before, [mirror, *after[1:]], self.root)
+
+    def test_same_custom_checklist_different_scenarios(self):
+        def traces(stage):
+            return [self.writing(stage, 10, 'literature'), self.writing(stage, 11, 'office')]
+        report = review_series(traces('before'), traces('after'), self.root)['evaluation']
+        groups = report['verification']['groups']
+        self.assertEqual([(['literature'], [1]), (['office'], [2])],
+                         [(g['scenarios'], g['pairs']) for g in groups])
+        self.assertEqual(2, report['matched_acceptance'])
+        pair = verify(inspect_run(traces('before')[0])[1], inspect_run(traces('after')[1])[1])
+        self.assertFalse(pair['quality']['scenario_matches'])
+        self.assertFalse(pair['quality']['acceptance_matched'])
+
+    def test_same_task_separates_material_standard_metric_and_billing(self):
+        def snapshots(stage):
+            snapshots = []
+            for hour in range(9,16):
+                events = self.writing(stage, hour)
+                spec = events[0].metadata['evaluation']
+                if hour == 10:
+                    spec['input_revision'] = 'private-revision'
+                elif hour == 11:
+                    spec['requirements'][0]['criterion'] = 'private-standard'
+                elif hour == 12:
+                    spec['primary_metric'] = 'activity_ms'
+                events[0].metadata['billing_expected_records'] = 1
+                events[1].tokens_in = 10
+                events[1].metadata.update(model='example-model', billing=dict(
+                    model='example-model', currency='USD', amount=2 if stage == 'before' else 1,
+                    rate_version='private-rate' if hour == 13 else 'v1',
+                    cache_relation='included' if hour == 14 else 'separate'))
+                snapshots.append(inspect_run(events)[1])
+            return snapshots
+        before, after = snapshots('before'), snapshots('after')
+        for last in (None, inspect_run(self.writing('omitted', 15))[1]):
+            result = cohort(before, [*after[:-1], last])
+            groups = result['groups']
+            self.assertEqual([[1,7], [2], [3], [4], [5], [6]], [g['all_pairs'] for g in groups])
+            self.assertEqual(6, result['valid_pairs'])
+            self.assertIsNone(result['median_reduction'])
+            cost = next(row for row in groups[0]['metrics'] if row['id'] == 'cost')
+            self.assertEqual((1, 1, None), (cost['n'], cost['median'], cost['total_reduction']))
+            self.assertNotIn('private-', json.dumps(groups))
+
+    def test_no_eligible_pairs(self):
+        before = [inspect_run(self.writing('before', n))[1] for n in (9,10)]
+        result = cohort(before, [inspect_run(self.writing('omitted'))[1], None])
+        self.assertEqual(0, result['valid_pairs'])
+        group, = result['groups']
+        self.assertEqual([1, 2], group['all_pairs'])
+        self.assertEqual([1, 2], [item['pair'] for item in group['excluded']])
+        self.assertEqual([], group['pairs'])
+        self.assertEqual([], group['metrics'])
+        for key in ('min_reduction','median_reduction','max_reduction'):
+            self.assertIsNone(group[key])
+        self.assertEqual('unknown', result['pairs'][1]['quality']['after_state'])
+        self.assertEqual([], cohort(before, [])['groups'])
+
+    def test_saved_scenarios_only_use_fixed_names(self):
+        before, after = (inspect_run(self.writing(stage))[1] for stage in ('before','after'))
+        for bad in (None, dict(scenarios=['private-scenario']), dict(scenarios=[{}])):
+            before['task'] = bad
+            result = verify(before, after)
+            self.assertEqual(['unknown'], result['quality']['before_scenarios'])
+            self.assertEqual(['writing'], result['quality']['after_scenarios'])
+            self.assertFalse(result['quality']['scenario_matches'])
+            self.assertFalse(result['quality']['acceptance_matched'])
+            self.assertNotIn('private-scenario', json.dumps(result))

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compare independent runs by scenario, requirements and measurement unit. Retain missing and failed pairs with reasons. Follow source lines and replay steps in offline reports. The [24 local evaluation cases](evals/README.md) include mixed tasks, replaced checks and relaxed tolerances.
+- 复测按场景、要求和计量单位分组，保留缺交与失败配对及原因。命令行、网页和离线报告区分验收结果与主指标变化，支持从报告定位规则行和回放步骤。[24 项本地评测](evals/README.md)包含混合任务漏测、替换清单项和放宽实验容差等反例。
+
 - Trace explicitly allowed [rule dependencies and call causes](docs/reference.md#rule-dependencies-and-call-attribution). Count shared calls once, keep required and concurrent reads out of reuse suggestions and measure recovery over complete ten-minute windows. Rebuild saved baselines from the original logs for `agent-lens/attributed-8`.
 - 新增[规则依赖与行为归因](docs/reference.md#规则依赖与行为归因)。多条规则共用一次调用时只计一次。必要复核、并发读取不列为可复用候选。恢复率按完整的十分钟观察窗口计算。请用原日志按 `agent-lens/attributed-8` 重算旧基线。
 

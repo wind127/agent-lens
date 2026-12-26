@@ -55,6 +55,13 @@ Matched Codex start and end IDs group mid-turn replies without dropping the adde
 
 Codex calls cancelled before dispatch remain in the call count and pairing audit. An exact, unwrapped `aborted before dispatch` result with no conflicting status increments `cancelled_before_dispatch`. It contributes no file operations, tests or successful recovery.
 
+#### Run controlled retests
+
+1. Before collecting results, list the tasks and planned pairs, material and acceptance versions, primary metric and unit, required checks, model, permissions, cache and scale. Record the exact rule and dependency versions. The log alone cannot prove that files or runtime conditions stayed unchanged.
+2. Change one factor per pair. For multiple pairs alternate which variant runs first. Keep baseline and retest labels tied to the variants. Use new independent runs. Replaying, copying or reanalyzing one log cannot establish savings.
+3. Keep failed and missing runs in the plan. A flat pair with complete evidence passes `preflight --require-comparable` and fails `compare --require-verified`. Inspect the selected issue separately from the full task. A missing target gives an unknown change.
+4. Report [synthetic regression cases](../evals/README.md) separately from authorized real measurements. [Changed checks](../examples/writing-replaced.jsonl), [looser tolerance](../examples/experiment-loosened.jsonl) and [missing tests](../examples/mixed-omitted.jsonl) block strict comparison. See a complete [custom baseline](../examples/custom-before.jsonl) and [retest](../examples/custom-after.jsonl).
+
 #### Pair plans
 
 For `preflight` or `project-review`, add `--pair-plan pairs.json`. In the dashboard, expand **Missing or reordered retests** and select the JSON file. Supply one unique label per file on each side, in the order shown. For three baselines A, B, C and two retests C, A, save this file.
@@ -67,12 +74,16 @@ The results follow baseline order. Pairs 1 and 3 are checked against their own r
 
 Read `groups` in preflight or `evaluation.verification.groups` in project review. Each group lists baseline positions with matching conditions, checks and billing basis. Multiple groups have no combined median. Missing runs never count as zero. With missing retests the two raw totals cover different sets of sessions.
 
+Group by baseline conditions, scenario and method mapping, material and criteria versions, protocol, test targets and case IDs, primary metric and unit, and billing basis. `all_pairs` lists planned positions, `pairs` the valid subset and `excluded` the rest with reasons. The median and range use comparable pairs only and keep increases negative. An empty group has no estimate. Each secondary metric has its own evidence count. The test-target match denominator is `code_pairs`. Acceptance uses all planned pairs.
+
+`matched_checks` requires at least one known passing baseline target, all such targets retained and all identified retest targets passing. An extra passing target can still match this signal. Strict comparison also checks target equality, case IDs and coverage. When active time is primary, secondary reread differences describe the whole selected scope. To check savings on a specific file or range, select that issue and verify the same target. A group charge total requires every planned pair and matching currency, rates and cache accounting.
+
 #### Reading the result
 
 - `strict_reduction` is baseline minus retest for the selected metric when comparable. A negative value means an increase. Missing evidence gives `null`. `verified` records a confirmed decrease on that metric. `quality_preserved` remains unknown. A reduction alone cannot establish that a rule improved the work.
 - Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-8`. Required reviews and concurrent reads still contribute to observed reads. They cannot count as reusable calls. See [call attribution](reference.md#rule-dependencies-and-call-attribution).
 - A cost difference requires complete evidence. The exporter must supply a positive integer `metadata.billing_expected_records` for the selected session or turn, independently of the observed charges. Multiple declarations in that scope must agree. Do not infer this count from tool calls. The baseline stores expected, usage and billed counts, a decimal subtotal and a fingerprint of model, rate version, currency and cache accounting. Missing records, inconsistent terms or unknown cache conditions block the difference. A reported subtotal may still be available.
-- Project review shows the median and range of per-pair charge differences. Group totals require complete billing for every comparable pair in that group. If three bills change from $2 each to $1, $1 and $5, the median saving is $1 but total spend rises from $6 to $7. Do not extrapolate a subset to the whole batch.
+- Project review shows the median and range of per-pair charge differences. An incomplete group can report a subset median and range only. If three bills change from $2 each to $1, $1 and $5, the median saving is $1 but total spend rises from $6 to $7. Do not extrapolate a subset to the whole batch.
 
 #### Batch reads and review context
 
@@ -173,6 +184,13 @@ Codex 的开始和结束记录有匹配轮次编号时，中途答复归入原�
 
 Codex 在执行前取消的调用仍保留在调用总数和配对记录里。仅当返回值为独立的 `aborted before dispatch` 且无冲突状态时，计入 `cancelled_before_dispatch`。此类调用不计为文件读写、测试或恢复成功。
 
+#### 受控复测
+
+1. 先列出纳入的任务和配对、材料与验收标准版本、主指标与单位、必查项、模型、权限、缓存条件及任务规模。另行固定并记录规则及各级依赖版本。仅凭日志无法证明文件和运行环境始终相同。
+2. 每对只改一个因素。多对轮换两种方案的执行顺序，基线与复测标签始终对应各自方案。每次独立运行。回放、复制、重算同一份日志都不能证明节省。
+3. 失败和缺交仍保留在计划内。证据充分但指标持平时，`preflight --require-comparable` 返回 0，`compare --require-verified` 返回 1。选中问题只核对同一目标，目标缺失时变化为未知。
+4. [合成评测](../evals/README.md)仅用于核对判断逻辑，真实效果须另用获准的独立配对评估。[替换引文核查](../examples/writing-replaced.jsonl)、[放宽容差](../examples/experiment-loosened.jsonl)、[混合任务漏测](../examples/mixed-omitted.jsonl)都会阻止严格比较。另见自定义清单的[基线](../examples/custom-before.jsonl)与[复测](../examples/custom-after.jsonl)。
+
 #### 配对清单
 
 `preflight` 和 `project-review` 都可加 `--pair-plan pairs.json`。网页在项目分析中展开 **复测缺失或顺序不同**，选择同一份 JSON 文件。按两侧实际选中文件的显示顺序分别填写编号。基线依次为 A、B、C，只提交了 C、A 的复测时，清单写成下面这样。
@@ -185,12 +203,16 @@ Codex 在执行前取消的调用仍保留在调用总数和配对记录里。�
 
 在预检的 `groups` 或项目分析的 `evaluation.verification.groups` 中查看每组对应的基线序号。任务条件、测试、验收清单或计费口径不同的配对分组展示，跨组不计算统一中位数。未交复测不按零计算，此时两侧原始总量覆盖的会话不同，不能直接相减。
 
+分组依据为基线条件、场景与验收方法映射、材料与标准版本、实验协议、测试目标和用例、主指标与单位以及计费口径。`all_pairs` 列出全部预定序号，`pairs` 列出可比序号，`excluded` 保留其余序号和原因。中位数和范围只用可比配对，负值表示用量上升，无可比配对时留空。各次要指标分别报告有证据的样本数。测试目标匹配以适用代码验收的配对数 `code_pairs` 为分母，场景验收匹配以全部计划配对为分母。
+
+`matched_checks` 要求基线至少有一个已识别且通过的测试目标，这些目标在复测中全部保留，且复测已识别的目标全部通过。新增通过的目标仍可计入这项匹配。严格比较还会核对目标集合是否相同、用例是否保留及覆盖率变化。主指标为活动时长时，次要的重读差值反映整个所选范围的计数变化。要核对特定文件或范围的减量，请选中对应问题并核对同一目标。整组费用还要求全部预定配对可比，币种、费率和缓存计费方式一致且记录完整。
+
 #### 如何解读结果
 
 - `strict_reduction` 只在可比时给出所选指标的基线值减复测值。负数表示增加，证据不足时为 `null`。`verified` 表示确认该指标下降。成果质量是否保持（`quality_preserved`）仍为未知。不能仅凭指标下降断言规则改善了成果。
 - 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-8` 口径重算。必要复核和并发读取仍保留在读取记录中，不列为可复用候选。详见[规则依赖与行为归因](reference.md#规则依赖与行为归因)。
 - 费用差额要求完整账单。采集端应在所选会话或轮次内用正整数 `metadata.billing_expected_records` 独立声明应计记录数。重复声明须一致，不能用工具调用数或现有账单条数反推。基线保存应计、用量和实计记录数、十进制小计及模型、费率版本、币种和缓存计费方式的组合指纹。缺记录、口径冲突或缓存条件未知时保留可核实的小计，差额留空。
-- 项目分析分别显示每对费用减量的中位数和范围。只有组内全部可比配对的计费证据完整时，才计算该组总额。三笔账单从每笔 2 美元变为 1、1、5 美元，典型单次少花 1 美元，总费用却从 6 增至 7 美元。子集结果不能外推到全部计划任务。
+- 项目分析分别显示每对费用减量的中位数和范围。只有组内全部预定配对都可比且计费证据完整时，才计算该组总额。三笔账单从每笔 2 美元变为 1、1、5 美元，典型单次少花 1 美元，总费用却从 6 增至 7 美元。子集结果不能外推到全部计划任务。
 
 #### 多文件读取和复查背景
 

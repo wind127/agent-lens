@@ -2,9 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md) · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
 
-**Agent Lens aims to help you analyze how general-purpose AI agents behave, evaluate the rules they follow and improve your workflows.**
+**Agent Lens helps you analyze AI agent behavior, evaluate rules and improve workflows.**
 
-Replay logs locally to inspect file reads, tool time and recovery from failures. Compare independent runs using evidence suited to the task. The current source checks reviews against final drafts, experiment results against a protocol, and code changes against executed tests and coverage. [Try task-specific retests](#product-direction)
+Replay a session locally to trace time and token usage to individual calls. Compare independent runs to see which requirements survived a rule or workflow change and which metrics moved. Fewer calls, stable quality and lower bills each need their own evidence.
 
 [![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -13,6 +13,24 @@ Replay logs locally to inspect file reads, tool time and recovery from failures.
 **Why read `src/auth.py` twice?** At **16:00:04**, the auth test fails. A request without a token gets HTTP 200 when the test expects 401. The agent checks the guard again at **16:00:05**, patches it at **16:00:07** and reruns the same test at **16:00:08**. It passes.
 
 Works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. No API key is needed to inspect evidence or compare runs. For a second opinion, [switch between saved models](#model-settings) and [inspect each cloud request](#approve-a-cloud-review) before sending it.
+
+### Try three retests
+
+Run these synthetic pairs from the current source checkout. No API key is needed. See the release notes for the features in a published version.
+
+```bash
+python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified
+python -m agent_lens compare examples/experiment-before.jsonl examples/experiment-after.jsonl --require-verified
+python -m agent_lens compare examples/retest-before.jsonl examples/retest-after.jsonl --require-verified
+```
+
+| Scenario | Evidence checked | Result for this pair |
+|---|---|---|
+| Academic writing | Citation review covers the final draft | Candidate calls 3 → 1 |
+| Scientific experiments | Same protocol, both trials within tolerance | Active tool time 1200 → 900 ms |
+| Software development | Test targets and cases retained, coverage stays at 92% | Candidate calls 2 → 0 |
+
+[Custom checks and missing tests](#retest-by-task) · [Trace rule sources](#product-direction) · [Retest procedure](docs/verification.md#verify-the-change)
 
 ## Start in under a minute
 
@@ -244,7 +262,7 @@ python -m agent_lens project-review --project examples/context-project --before 
 
 Omit `--after` to look for recurring problems first. Comparisons default to list order. For missing or reordered retests, add [`--pair-plan pairs.json`](docs/verification.md#pair-plans) to `preflight` or `project-review`. Missing runs remain unknown. Results are grouped by matching conditions.
 
-Inspect `evaluation.verification` for checks and valid pairs. The legacy `matched_checks` field describes test matches only. Use `--after-project` for a second rules directory or `--ai-model MODEL` for local prioritization. See [metric definitions and limitations](docs/audit.md#english).
+Inspect original pair numbers, valid counts and exclusions in `evaluation.verification`. The `matched_checks` count tracks test targets and `matched_acceptance` tracks scenario acceptance. Comparability also requires matching run conditions. See [pair plans](docs/verification.md#pair-plans) and [metric definitions](docs/audit.md#english).
 
 </details>
 
@@ -290,7 +308,7 @@ The session picker uses local file metadata and indexes, including Codex’s ses
 python -m agent_lens eval
 ```
 
-The [19 deterministic cases](evals/README.md) cover session replay, useful rereads, failed retries, rule changes and retests with preserved, replaced or missing tests. They run without a model.
+The [24 deterministic cases](evals/README.md) cover replay, necessary rereads, retries, rule changes and task acceptance. Negative cases include replaced citation checks, relaxed tolerances and omitted tests. They run without a model.
 
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>
@@ -305,7 +323,7 @@ The [19 deterministic cases](evals/README.md) cover session replay, useful rerea
 
 ## Privacy
 
-The server listens on `127.0.0.1`. Agent Lens sends no telemetry. Raw logs stay local. Optional cloud reviews send only the [evidence you approve](#approve-a-cloud-review). Logs and exported reports may contain prompts, credentials, source code or tool output. Inspect them before sharing.
+The server listens on `127.0.0.1`. Agent Lens sends no telemetry. Raw logs stay local. Optional cloud reviews send only the [evidence you approve](#approve-a-cloud-review). Logs and exported reports may contain prompts, credentials, source code or tool output. Inspect them before sharing. Use [preflight](docs/verification.md#pair-plans) to inspect counts and evidence gaps without content or identifiers. Patterns can still identify a run. Reports and full JSON may include rule paths, criteria and raw events.
 
 ## Product direction
 
@@ -321,14 +339,19 @@ Of five calls, three have rule triggers, one follows the task and one has an unk
 
 ### Retest by task
 
-Run these synthetic examples from the source checkout. The manuscript retains its final citation check with two fewer candidate calls. Both experiment trials stay within tolerance as active tool time falls from 1200 to 900 ms.
+**Custom checklist.** The [handover baseline](examples/custom-before.jsonl) and [retest](examples/custom-after.jsonl) declare `other` with the `custom` method. A reviewer checks the delivery date against the approved schedule. Scope, revision and digest must identify the reviewed final note.
 
 ```bash
-python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified
-python -m agent_lens compare examples/experiment-before.jsonl examples/experiment-after.jsonl --require-verified
+python -m agent_lens compare examples/custom-before.jsonl examples/custom-after.jsonl --require-verified
 ```
 
-Replace the follow-up with [writing-omitted.jsonl](examples/writing-omitted.jsonl) or [experiment-drift.jsonl](examples/experiment-drift.jsonl) to see exit code 1 for a skipped check or an out-of-tolerance result. Mixed tasks retain every scenario’s checks. Undeclared logs keep the original code checks. Data analysis, literature review and office tasks can use [custom checks](docs/verification.md#task-specific-acceptance) while dedicated profiles are in development.
+**Mixed task.** This command exits 1. The manuscript check passes and code coverage remains at 92%. Only one of two test targets ran, which blocks comparison.
+
+```bash
+python -m agent_lens compare examples/mixed-before.jsonl examples/mixed-omitted.jsonl --require-verified
+```
+
+Other negative cases [replace a citation check](examples/writing-replaced.jsonl), [skip a review](examples/writing-omitted.jsonl), [relax tolerance](examples/experiment-loosened.jsonl) or [miss the target](examples/experiment-drift.jsonl). Undeclared logs keep legacy code checks. Data analysis, literature review and office work support [custom checks](docs/verification.md#task-specific-acceptance). Dedicated metrics for these tasks and long-term comparisons are planned.
 
 [Design proposal](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [Metric definitions](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [Implementation plan](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md) (in Chinese)
 

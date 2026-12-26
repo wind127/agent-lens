@@ -4,16 +4,16 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter, defaultdict
-from statistics import median
 
 from . import quality
 from .acceptance import compare_snapshots
 from .accounting import METRICS
 from .analyze import analyze
 from .pairing import align
+from .presentation import scenarios, unit_name
 from .schema import execution_failed, load_events
 from .series import _identity
-from .verification import CONDITIONS, group_key, verify
+from .verification import CONDITIONS, cohort
 
 
 def _signal(value):
@@ -149,35 +149,37 @@ def preflight(before, after=(), *, pair_plan=None):
         seen_logs.add(digest)
         return public, base
 
-    samples = []
-    grouped = defaultdict(list)
+    samples, baselines, retests = [], [], []
     for i, path in enumerate(before, 1):
         source, a = load(path, f'Before {i}')
+        baselines.append(a)
         metric = source['primary_metric']
         row = dict(number=i, before=source, primary_metric=metric, unit=METRICS[metric][0],
                    acceptance=compare_snapshots(a['acceptance']))
         if after and after[i-1] is None:
-            row.update(status='missing_retest', comparable=False, verified=False, reduction=None)
+            retests.append(None)
+            row.update(status='missing_retest')
         elif after:
             followup, b = load(after[i-1], f'After {i}')
-            pair = verify(a, b)
-            comparable = pair['comparable']
-            delta = pair['strict_reduction'] if comparable else None
-            if comparable:
-                grouped[group_key(a)].append(i)
-            row.update(after=followup, comparable=comparable, verified=comparable and pair['verified'],
-                       acceptance=pair['acceptance'], quality=pair['quality'],
-                       reduction=delta, differences=[k for k in CONDITIONS if k in a['conditions']
-                          and k in b['conditions'] and a['conditions'][k] != b['conditions']],
-                       reasons=pair['reasons'])
+            retests.append(b)
+            row.update(after=followup, differences=[k for k in CONDITIONS if k in a['conditions']
+                       and k in b['conditions'] and a['conditions'][k] != b['conditions'][k]])
         samples.append(row)
-    groups = [dict(pairs=ids, primary_metric=samples[ids[0]-1]['primary_metric'], unit=samples[ids[0]-1]['unit'],
-                   median_reduction=median(samples[i-1]['reduction'] for i in ids))
-              for ids in grouped.values()]
-    return dict(samples=samples, pairs=len(after), comparable=sum(map(len,grouped.values())),
-                missing_retests=sum(p is None for p in after), groups=groups,
+    result = cohort(baselines, retests)
+    for row, pair in zip(samples, result['pairs']):
+        row.update(comparable=pair['comparable'], verified=pair['verified'], quality=pair['quality'],
+                   reduction=pair['strict_reduction'], reasons=pair['reasons'],
+                   acceptance=pair.get('acceptance', row['acceptance']))
+    # Never project snapshots, test fingerprints, file identities or pair labels.
+    fields = ('all_pairs', 'pairs', 'total_pairs', 'valid_pairs', 'excluded', 'scenarios',
+              'primary_metric', 'unit', 'median_reduction', 'min_reduction', 'max_reduction')
+    groups = [{k: g[k] for k in fields} for g in result['groups']]
+    return dict(samples=samples, pairs=len(after), comparable=result['valid_pairs'],
+                code_pairs=result['code_pairs'], matched_checks=result['matched_checks'],
+                matched_acceptance=result['matched_acceptance'],
+                missing_retests=result['missing_retests'], groups=groups,
                 verified=sum(bool(p.get('verified')) for p in samples),
-                median_reduction=groups[0]['median_reduction'] if len(groups) == 1 else None)
+                median_reduction=result['median_reduction'])
 
 
 def render(data, lang):
@@ -204,7 +206,7 @@ def render(data, lang):
             if run['declaration'] == 'legacy':
                 print('  未声明场景，沿用代码验收。' if zh else '  No scenario declared. Using legacy code checks.')
             else:
-                names = ', '.join(run['scenarios'])
+                names = scenarios(run['scenarios'], lang)
                 print('  ' + names + ' · ' + METRICS[run['primary_metric']][1][lang])
             if run['missing']:
                 print(('  缺失或未确认 · ' if zh else '  Missing or unconfirmed · ') + ', '.join(run['missing']))
@@ -250,13 +252,29 @@ def render(data, lang):
                 print('  ' + reason[lang])
     if data['pairs']:
         n, total, improved = data['comparable'], data['pairs'], data['verified']
+        tests, accepted = data['matched_checks'], data['matched_acceptance']
+        if count := data['code_pairs']:
+            print(f'代码测试目标匹配 {tests}/{count}' if zh else f'Test targets matched {tests}/{count}')
+        print(f'场景验收匹配 {accepted}/{total}' if zh else f'Acceptance matched {accepted}/{total}')
         print(f'可比 {n}/{total} 组 · 目标指标下降 {improved} 组' if zh else f'Comparable {n}/{total} · Verified {improved}')
         for group in data['groups']:
-            ids = ', '.join(map(str, group['pairs']))
+            ids = ', '.join(map(str, group['all_pairs']))
+            scenes = scenarios(group['scenarios'], lang)
+            count = f"{group['valid_pairs']}/{group['total_pairs']}"
+            print(f'  配对 {ids} · {scenes} · 可比 {count}' if zh else
+                  f'  Pairs {ids} · {scenes} · Comparable {count}')
+            if group['excluded']:
+                missing = ', '.join(str(item['pair']) for item in group['excluded'])
+                print(f'    排除配对 {missing}，原因见各配对。' if zh else
+                      f'    Excluded pairs {missing}. See reasons above.')
             change = group['median_reduction']
             label = METRICS[group['primary_metric']][1][lang]
-            unit = group['unit']
-            print(f'  配对 {ids} · {label}减少量中位数 {change} {unit}' if zh else
-                  f'  Pairs {ids} · {label} · Median reduction {change} {unit}')
+            unit = unit_name(group['unit'], lang)
+            if change is None:
+                print(f'    {label}减少量未知。' if zh else f'    {label} · Reduction unknown.')
+            else:
+                bounds = f"{group['min_reduction']} … {group['max_reduction']} {unit}"
+                print(f'    {label}减少量中位数 {change} {unit} · 范围 {bounds}' if zh else
+                      f'    {label} · Median reduction {change} {unit} · Range {bounds}')
     else:
         print('未提供复测，无法判断变化。' if zh else 'No retest supplied. No change can be inferred.')

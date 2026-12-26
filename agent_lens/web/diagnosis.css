@@ -140,6 +140,14 @@
 .metric-row .link { margin: 0; gap: 1px; }
 .metric-row .icon { width: 14px; height: 14px; }
 .metric-row small { grid-column: 1 / -1; font-size: 12px; }
+.task-quality { margin-block: 14px; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 10px; background: var(--paper); }
+.task-quality h3 { flex-wrap: wrap; margin-bottom: 4px; color: var(--ink); font-size: 14.5px; }
+.task-quality p { font-size: 13px; margin-block: 6px; }
+.task-quality .profile-summary { font-weight: 600; color: var(--ink); margin-top: 12px; }
+.task-quality .caution { color: var(--warn); }
+.task-quality .metric-row { font-size: 13px; grid-template-columns: minmax(0,1fr) fit-content(52%); }
+.task-quality .metric-row > * { min-width: 0; }
+.cohort-group { color: var(--ink); margin-block: 16px 4px; }
 .priorities { padding-inline: var(--pad); }
 .insight-card { padding: 13px 0; }
 .insight-card + .insight-card { border-top: 1px solid var(--rule); }

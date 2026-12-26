@@ -38,7 +38,7 @@ function evidenceLink(i, title) {
   const row = review.rows[i];
   const go = button('link record-link', () => {
     $('#help').close();
-    const step = [...review.steps, ...review.system].find(s => [s.index,s.result?.index,s.launch?.index].includes(i));
+    const step = Review.evidenceIndex(review).get(i);
     if (step) jumpTo(step);
   }, title || '', ' #' + (row.metadata?.step_index ?? row.metadata?.raw_index ?? i) + ' ',
     timestamp({index:i,instant:Review.instantOf(row.ts)}));
@@ -79,6 +79,15 @@ function ledgerDetails(container, id, title, rows, render) {
   }
   group.addEventListener('toggle', () => { if (group.open && !start) appendRows(); });
   container.append(group);
+  return index => {
+    if (index < 0 || index >= rows.length) return;
+    group.open = true;
+    while (start <= index) appendRows();
+    const row = group.children[index+1];
+    row.tabIndex = -1;
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:'center'});
+  };
 }
 
 function behaviorView(container) {
@@ -96,6 +105,7 @@ function behaviorView(container) {
   const grid = el('div','metrics');
   const fields = [
     [dual('Confirmed causes','已确认主因'), ratio(coverage.confirmed,coverage.eligible)],
+    [dual('Attribution coverage','归因覆盖率'), Number.isFinite(coverage.rate) ? count(coverage.rate*100)+'%' : names.unknown],
     [dual('Unknown causes','主因未知'), count(coverage.unknown)],
     [dual('Cancelled before dispatch','执行前取消'), count(coverage.cancelled_before_dispatch)],
     [dual('Corrections / rework','纠正 / 返工'), count(data.corrections)+' / '+count(data.rework)],
@@ -115,12 +125,37 @@ function behaviorView(container) {
   section.append(el('h3','',dual('Call attribution','行为归因')), grid);
   const reasons = Object.entries(data.by_reason).filter(([,value]) => value.calls);
   section.append(el('p','',reasons.map(([key,value]) => names[key]+' '+count(value.calls)).join(' · ')));
+  const edges = new Map(), rules = new Map(), clues = [];
+  const key = (path,line) => path + ':' + line;
+  graph.edges.forEach((edge,i)=>{
+    if (edge.relation==='reference' && !edges.has(key(edge.source,edge.line))) edges.set(key(edge.source,edge.line),i);
+  });
+  const cited = new Set(summary.agents_md.flatMap(file=>(file.references || []).map(r=>key(file.relative,r.line))));
+  let locateEdge;
+  function sourceLink(path,n,sourceRow=false) {
+    const id = key(path,n), label = path+' L'+n;
+    if (cited.has(id)) return button('link',()=>showRule({file:path,line:n}),label);
+    if (!sourceRow && edges.has(id)) return button('link',()=>locateEdge(edges.get(id)),label);
+    return el('b','',label);
+  }
+  for (const call of data.calls) for (const ref of call.rules) {
+    if (!ref.confirmed) {
+      clues.push({call,ref});
+      continue;
+    }
+    const id = key(ref.node,ref.line);
+    if (!rules.has(id)) rules.set(id,[]);
+    rules.get(id).push(call);
+  }
   ledgerDetails(section,'cause-details',dual('Call evidence','逐次调用证据'),data.calls,(line,call)=>{
     line.append(evidenceLink(call.index,call.turn), el('b','',names[call.reason]));
+    for (const i of call.events || []) {
+      if (i!==call.index && i!==call.end && review.rows[i]) line.append(evidenceLink(i,dual('Source','来源')));
+    }
     for (const ref of call.rules) {
       const path = graph.nodes[ref.node-1]?.path;
-      if (path) line.append(el('span','',path+' L'+ref.line+' · '+(ref.confirmed ?
-        dual('Confirmed','已确认') : dual('Clue','线索'))));
+      if (path) line.append(sourceLink(path,ref.line),el('span','',ref.confirmed ?
+        dual('Confirmed','已确认') : dual('Clue','线索')));
     }
     if (call.recheck) line.append(el('span','',dual('Required review','必要复核')));
     if (call.candidate) line.append(el('span','',dual('Potential reuse','可复用候选')));
@@ -143,18 +178,29 @@ function behaviorView(container) {
       cycle:dual('Cycle','循环引用'), limit:dual('Limit reached','达到上限'),
       triggered:dual('Triggered','已触发'), not_triggered:dual('Not triggered','未触发'), unknown:names.unknown
     };
-    ledgerDetails(section,'dependency-links',dual('Rule dependencies','规则依赖'),graph.edges,(line,edge)=>{
+    locateEdge = ledgerDetails(section,'dependency-links',dual('Rule dependencies','规则依赖'),graph.edges,(line,edge)=>{
       const inherit = edge.relation === 'inheritance';
-      line.append(el('b','',edge.source+(inherit ? dual(' inherits',' 继承') : ' L'+edge.line)),
+      line.append(inherit ? el('b','',edge.source+dual(' inherits',' 继承')) : sourceLink(edge.source,edge.line,true),
         el('span','','→ '+(edge.target || '…')), el('span','',status[edge.status] || names.unknown));
       if (edge.condition) line.append(el('span','',dual('Conditional','有条件')));
       if (edge.negative) line.append(el('span','',dual('Prohibited','禁止')));
-      if (edge.overrides) line.append(el('span','',dual('Overrides ','覆盖 ')+edge.overrides.source+' L'+edge.overrides.line));
+      if (edge.overrides) line.append(dual('Overrides ','覆盖 '),sourceLink(edge.overrides.source,edge.overrides.line));
     });
-    ledgerDetails(section,'rule-triggers',dual('Triggers by rule line','各规则行的触发情况'),data.by_rule,(line,rule)=>{
-      line.append(el('b','',graph.nodes[rule.node-1].path+' L'+rule.line), el('span','',status[rule.state]),
+    const triggers = data.by_rule.filter(rule=>rule.state==='triggered');
+    ledgerDetails(section,'rule-triggers',dual('Confirmed triggers','已确认触发'),triggers,(line,rule)=>{
+      line.append(sourceLink(graph.nodes[rule.node-1].path,rule.line), el('span','',status[rule.state]),
         el('span','',[dual('Calls ','调用 ')+count(rule.calls), dual('Sessions ','会话 ')+count(rule.sessions),
           dual('Shared calls ','共享调用 ')+count(rule.shared_calls),dual('Missing evidence ','缺证据 ')+count(rule.missing)].join(' · ')));
+      for (const call of rules.get(key(rule.node,rule.line)) || []) line.append(evidenceLink(call.index,call.turn));
+    });
+    ledgerDetails(section,'rule-clues',dual('Rule clues','规则线索'),clues,(line,{call,ref})=>{
+      line.append(evidenceLink(call.index,call.turn),el('span','',dual('Unconfirmed link','关联未确认')));
+      line.append(sourceLink(graph.nodes[ref.node-1].path,ref.line));
+    });
+    ledgerDetails(section,'unconfirmed-rules',dual('Other rule lines','其他规则行'),
+      data.by_rule.filter(rule=>rule.state!=='triggered'),(line,rule)=>{
+      line.append(sourceLink(graph.nodes[rule.node-1].path,rule.line), el('span','',status[rule.state]),
+        el('span','',dual('Missing evidence ','缺证据 ')+count(rule.missing)));
     });
   }
   container.append(section);
@@ -372,10 +418,14 @@ function projectReview(signal) {
         retries:dual('Failed retries','重试失败'),failures:t('failures'),verified:dual('Passing checks','通过的验证')};
       const heading=el('div','series-heading');
       heading.append(el('h3','',v.after?dual('Baseline and retest','基线与复测'):dual('Baseline','基线')));
-      if(v.after) heading.append(el('span','review-badge info',
-        dual('Matched check signals','测试信号匹配')+' '+v.matched_checks+'/'+v.pairs.length));
+      const codePairs = v.verification?.code_pairs ?? v.pairs.length;
+      if(v.after && codePairs) heading.append(el('span','review-badge info',
+        dual('Matched check signals','测试信号匹配')+' '+v.matched_checks+'/'+codePairs));
+      if(v.after && Number.isInteger(v.matched_acceptance)) heading.append(el('span','review-badge info',
+        dual('Matched acceptance','验收匹配')+' '+v.matched_acceptance+'/'+v.pairs.length));
       const values=el('dl','series-metrics');
       for (const [k,name] of Object.entries(metrics)) {
+        if (k==='verified' && v.after && !codePairs) continue;
         const cell=el('div');
         cell.append(el('dt','',name),el('dd','',String(v.before[k])+(v.after?(partial?' / ':' → ')+v.after[k]:'')));
         values.append(cell);

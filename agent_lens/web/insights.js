@@ -59,12 +59,7 @@ const Insights = (() => {
       const links = [call.index,call.launch,call.end].filter(Number.isInteger);
       if (links.some(i=>relevant.has(i))) for (const i of links) relevant.add(i);
     }
-    const lookup = new Map(), ids = new Set();
-    for (const step of [...review.steps,...review.system]) {
-      for (const index of [step.index,step.launch?.index,step.result?.index]) {
-        if (Number.isInteger(index)) lookup.set(index,step);
-      }
-    }
+    const lookup = Review.evidenceIndex(review), ids = new Set();
     for (const i of relevant) ids.add(lookup.get(i)?.index ?? i);
     const positions = [...ids].sort((a,b)=>a-b);
     if (!positions.length) body.append(el('p','',dual(
@@ -136,11 +131,89 @@ const Insights = (() => {
 
   function metricLine(name,n,indices,reason) {
     const line = el('div','metric-row');
-    const value = Number.isFinite(n) ? n.toLocaleString(lang==='zh'?'zh-CN':'en-US',{maximumFractionDigits:10}) : unknown();
-    line.append(el('span','',name),indices?.length ?
-      button('link',()=>openProof(indices,name),value,icon('right')) : el('b','',value));
+    const value = typeof n==='string' ? n : Number.isFinite(n) ?
+      n.toLocaleString(lang==='zh'?'zh-CN':'en-US',{maximumFractionDigits:10}) : unknown();
+    const cell = indices?.length ? button('link',()=>openProof(indices,name),value,icon('right')) : el('b','',value);
+    if (indices?.length) label(cell,name+' · '+value+' · '+dual('See evidence','查看证据'));
+    line.append(el('span','',name),cell);
     if (reason) line.append(el('small','muted',local(reason)));
     return line;
+  }
+
+  function scenarioLine(id,record) {
+    const labels = {
+      citation_accuracy:dual('Citation accuracy','引用准确性'), citation_coverage:dual('Citations checked','引文核查覆盖率'),
+      omitted_requirements:dual('Requirements omitted','要求遗漏'), revision_rounds:dual('Revision rounds','修改轮次'),
+      test_pass_rate:dual('Test pass rate','测试通过率'), defects:dual('Defects','缺陷'),
+      rework_batches:dual('Rework batches','返工批次'), run_success_rate:dual('Experiment success rate','实验成功率'),
+      reproducibility:dual('Reproducibility','可复现性'), wall_ms:dual('Elapsed time','实耗时间'),
+      cpu_ms:dual('CPU time','CPU 时间'), gpu_ms:dual('GPU time','GPU 时间'),
+      peak_memory_bytes:dual('Peak memory','峰值内存'), cost:dual('Cost','费用')
+    };
+    const {value,unit,indices,observed,required,missing_reason,numerator,denominator} = record;
+    const suffix = {byte:dual('bytes','字节'),ms:'ms',USD:'USD'}[unit];
+    const title = (labels[id] || id)+(suffix?' · '+suffix:'');
+    const score = unit==='ratio' && Number.isFinite(value) ?
+      count(numerator)+'/'+count(denominator)+' · '+count(value*100)+'%' : value;
+    const gaps = {
+      missing_denominator:dual('No denominator','缺少分母'), missing_required_tests:dual('Required case list missing','缺少必测用例清单'),
+      missing_resource:dual('Resource data missing','资源记录不全'), missing_bill:dual('Billing evidence missing','缺少计费证据'),
+      missing_defect_review:dual('No defect review','缺少缺陷检查'), missing_rework:dual('No rework log','缺少返工记录'),
+      missing_review:dual('Review evidence missing','缺少核查证据'), missing_delivery:dual('No delivery record','缺少交付记录')
+    };
+    const notes = [];
+    if (missing_reason) {
+      notes.push(gaps[missing_reason] || dual('Incomplete evidence','证据不完整'));
+      if (Number.isFinite(required)) notes.push(dual('Recorded ','已记录 ')+observed+'/'+required);
+    }
+    for (const [key,name] of Object.entries({failed:dual('Failed','失败'),skipped:dual('Skipped','跳过'),
+      missing:dual('Missing','缺失'),unknown:unknown()})) {
+      if (record[key]) notes.push(name+' '+count(record[key]));
+    }
+    const line = metricLine(title,score,indices,notes.join(' · '));
+    line.dataset.metric = id;
+    return line;
+  }
+
+  function taskQuality(scope) {
+    const {baseline:base,quality,scenario_metrics:metrics} = scope;
+    const box = el('section','task-quality');
+    if (!Array.isArray(base?.task?.scenarios) || !base.task.profiles || !quality) {
+      box.append(el('p','caution',Retest.older()));
+      return box;
+    }
+    const task = base.task;
+    const state = {passed:dual('Passed','通过'),failed:dual('Failed','失败'),unknown:unknown()};
+    const heading = el('h3','audit-heading');
+    heading.append(el('span','',Retest.scenarios(task.scenarios)),el('span','review-badge '+
+      (quality.state==='passed'?'positive':quality.state==='failed'?'high':'medium'),
+      dual('Acceptance ','验收 ')+(state[quality.state] || unknown())));
+    box.append(heading);
+    if (task.mode==='legacy') box.append(el('p','audit-scope',dual(
+      'No scenario declared. Using legacy code checks.','未声明场景，沿用代码验收。')));
+    const coverage = Number.isFinite(base.coverage) ? count(base.coverage)+'%' : unknown();
+    const checks = Object.values(base.checks || {});
+    if (quality.code_required) {
+      box.append(el('p','',dual('Code coverage ','代码覆盖率 ')+coverage+' · '+
+        dual('Test targets ','测试目标 ')+count(checks.length)));
+      if (task.mode==='legacy') for (const [i,check] of checks.entries()) {
+        box.append(metricLine(dual('Test ','测试 ')+(i+1)+' · '+reasonText(check.status),check.count,check.steps,
+          check.case_ids?.length ? dual('Named cases ','有标识的用例 ')+count(check.case_ids.length) : ''));
+      }
+    } else if (task.mode==='declared') box.append(el('p','audit-scope',Retest.noCoverage()));
+    if (quality.reasons?.length) box.append(el('p','caution',dual('Check before comparing · ','比较前请核对 · ')+
+      quality.reasons.map(local).join(' ')));
+    const id = task.primary_metric;
+    box.append(metricLine(dual('Primary metric · ','主指标 · ')+Retest.primary(id)+(id==='activity_ms'?' · ms':dual(' · calls',' · 次')),
+      scope.metrics[id],scope.metrics.evidence?.[id]));
+    for (const scenario of task.scenarios) {
+      const profile = task.profiles[scenario];
+      if (profile?.required) box.append(el('p','profile-summary',Retest.scenarios([scenario])+' · '+
+        dual('Checks passed ','验收项通过 ')+profile.passed+'/'+profile.required+
+        (profile.missing ? dual(' · Missing ',' · 缺失 ')+profile.missing : '')));
+      for (const [key,record] of Object.entries(metrics?.[scenario] || {})) box.append(scenarioLine(key,record));
+    }
+    return box;
   }
 
   function measures(metrics) {
@@ -306,12 +379,12 @@ const Insights = (() => {
     const stamp = el('p','audit-scope');
     stamp.id = 'analysis-through';
     stamp.dataset.cursor = state.position ?? total();
-    section.append(title,where,stamp);
+    section.append(title,where,stamp,taskQuality(scope));
     requestAnimationFrame(updateScope);
     const first = cards[0];
     const lead = first ? local(first.title) : current.failed_calls ? dual('Check failed calls first.',
-      '请先核对失败步骤。') : dual('Check the test results and evidence gaps before changing the task.',
-        '先核对测试结果和缺失记录，再决定是否调整任务。');
+      '请先核对失败步骤。') : dual('Check acceptance and evidence gaps before changing the workflow.',
+        '先核对验收结果和缺失记录，再决定是否调整流程。');
     const advice = first ? local(first.impact) : dual('No savings can be attributed yet.','暂时无法判断能节省多少。');
     section.append(el('h3','review-lead',lead),el('p','review-impact',advice));
     if (first) {
@@ -349,8 +422,10 @@ const Insights = (() => {
       dual('No verified candidate. Check complete outputs.','暂无可确认的候选，请核对完整返回。') :
       current.candidate_calls == null ? local(current.reasons?.candidate_calls) || unknown() :
       count(current.candidate_calls)+dual(' candidate calls',' 次候选调用');
-    for (const [name,value] of [[dual('Observed','实际发生'),(current.duplicate_bytes == null ? '' :
-      dual('Identical content ','相同返回 '))+bytes('duplicate_bytes')],
+    const timed = scope.baseline?.task?.primary_metric==='activity_ms';
+    const observed = timed ? Retest.primary('activity_ms')+' '+(current.activity_ms==null ? unknown() : count(current.activity_ms)+' ms') :
+      (current.duplicate_bytes == null ? '' : dual('Identical content ','相同返回 '))+bytes('duplicate_bytes');
+    for (const [name,value] of [[dual('Observed','实际发生'),observed],
       [dual('Could reduce','可能减少'),possible],[dual('Retest','复测后变化'),dual('Not verified','尚未验证')]]) {
       const line = el('div');
       line.append(el('b','',name),el('span','',value));

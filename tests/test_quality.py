@@ -55,6 +55,41 @@ def mixed(side):
 
 
 class QualityTests(unittest.TestCase):
+    def test_unmatched_issue_does_not_fall_back_to_session_total(self):
+        before = base(writing('before'))
+        after = base([e for e in writing('after') if e.kind != 'file_read'])
+        result = verify(before, after, next(iter(before['issues'])))
+        self.assertEqual('target', result['focus'])
+        self.assertIsNone(result['strict_reduction'])
+        row = next(r for r in result['metrics'] if r['id'] == 'target')
+        self.assertIsNone(row['after'])
+
+    def test_selected_target_cannot_exceed_its_scope(self):
+        for count in (98, 1.5, True):
+            before, after = (base(writing(side)) for side in ('before', 'after'))
+            issue = next(iter(before['issues']))
+            before['targets'][before['issues'][issue]['target']]['count'] = count
+            result = verify(before, after, issue)
+            self.assertFalse(result['comparable'])
+            self.assertIsNone(result['strict_reduction'])
+
+    def test_missing_saved_timing_is_not_a_measured_change(self):
+        before, after = (base(experiment(side)) for side in ('before', 'after'))
+        after['evidence']['activity_ms'] = None
+        result = verify(before, after)
+        self.assertFalse(result['comparable'])
+        self.assertIsNone(result['strict_reduction'])
+
+    def test_incomplete_rereads_leave_timing_comparable(self):
+        left, right = (writing(side) for side in ('before', 'after'))
+        for rows in (left, right):
+            rows[0].metadata['evaluation']['primary_metric'] = 'activity_ms'
+        right[2].metadata['truncated'] = True
+        result = cohort([base(left)], [base(right)])
+        self.assertEqual(200, result['pairs'][0]['strict_reduction'])
+        for field in ('candidate_calls', 'candidate_bytes'):
+            self.assertNotIn(field, {row['id'] for row in result['metrics']})
+
     def test_explicit_noncompletion_fails_preflight_and_both_comparison_sides(self):
         for subject in ('retest', 'writing', 'experiment'):
             for side in ('before', 'after'):
@@ -227,6 +262,16 @@ class QualityTests(unittest.TestCase):
         self.assertFalse(verify(before,base(after))['comparable'])
         self.assertFalse(verify(before,base(writing('after')))['comparable'])
         self.assertFalse(verify(before,base(load_events(EXAMPLES / 'retest-after.jsonl')))['comparable'])
+
+    def test_missing_code_revision_cannot_match_mixed_acceptance(self):
+        rows = mixed('after')
+        del rows[0].metadata['code_start']
+        public, saved = inspect_run(rows)
+        pair = verify(base(mixed('before')), saved)
+        self.assertEqual('unknown', public['acceptance_state'])
+        self.assertEqual('unknown', pair['quality']['after_state'])
+        self.assertFalse(pair['quality']['acceptance_matched'])
+        self.assertIsNone(pair['strict_reduction'])
 
     def test_mixed_code_failure_takes_precedence_over_missing_review(self):
         for failure in ('failed', 'omitted', 'unknown'):

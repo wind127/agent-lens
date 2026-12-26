@@ -61,7 +61,7 @@ test('rule links, observed reads and confirmed causes stay separate', {timeout: 
   assert.match(links,/Not authorized/);
   assert.doesNotMatch(links,/require_source/);
   await page.click('#cause-details > summary');
-  await page.locator('#cause-details button[data-source="2"]').click();
+  await page.locator('#cause-details button[data-source="2"]').filter({hasText:'T1'}).click();
   await page.locator('#events details[open]').first().waitFor();
   assert.deepEqual(errors, []);
 });
@@ -138,6 +138,8 @@ test('collapse nested details without losing the current review', {timeout: 6000
     const data = await (await route.fetch()).json();
     data.trace = {name: 'demo.jsonl', demo: false};
     delete data.token_usage;
+    delete data.context.insights.quality;
+    delete data.context.insights.baseline.task;
     await route.fulfill({json: data});
   });
   await page.reload();
@@ -150,6 +152,8 @@ test('collapse nested details without losing the current review', {timeout: 6000
   await rows.first().click();
   await collapse.click();
   assert.equal(await page.locator('#events details[open]').count(), 0);
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await page.innerText('.task-quality'),/旧版结果|Older result/);
   assert.deepEqual(errors, []);
 });
 
@@ -314,6 +318,96 @@ test('insights keep an isolated failed command visible without a project or a mo
   assert.deepEqual(errors, []);
 });
 
+test('dependency_source_link follows the right turn and rule line beyond the first page', {timeout:60000}, async t => {
+  const {page, errors}=await openDashboard(t,'Asia/Shanghai',{
+    file:'examples/rule-review.jsonl', project:'examples/rule-project',
+    dependencies:['review/SKILL.md','review/check.py','review/settings.json'],
+  });
+  const example = require('node:fs').readFileSync(path.resolve(__dirname,'../examples/rule-review.jsonl'),'utf8');
+  const records = example.trim().split('\n').map(s=>JSON.parse(s));
+  const earlier = Array.from({length:65}, (_,i)=>({
+    session_id:records[0].session_id,id:'early-'+i,ts:'2026-01-01T08:00:00Z',
+    ...(i ? {kind:'file_read',path:'notes-'+i+'.md',output:'Prior work',status:'ok'} :
+      {kind:'prompt',input:'Read the earlier notes.'})
+  }));
+  await openRows(page,[...earlier,...records]);
+  await page.click('[data-view="agents"]');
+  await page.locator('#agents button.link').first().click();
+  await page.waitForFunction(()=>!document.querySelector('#timeline').hidden);
+  await page.click('[data-view="agents"]');
+  assert.match(await page.innerText('#call-causes'), /Attribution coverage/);
+  assert.match(await page.innerText('#call-causes'), /Confirmed triggers/);
+  assert.match(await page.innerText('#call-causes'), /Rule clues/);
+  await page.click('#rule-triggers > summary');
+  const triggered = page.locator('#rule-triggers .ledger-row').filter({hasText:'AGENTS.md L2'});
+  await triggered.locator('button[data-source="70"]').click();
+  assert.match(await page.innerText('#page-info'),/61–/);
+  assert.match(await page.innerText('.event[open]'),/source\.md/);
+  await page.click('[data-view="agents"]');
+  await page.click('#cause-details > summary');
+  await page.getByRole('button',{name:'Show more',exact:true}).click();
+  const call = page.locator('#cause-details .ledger-row').filter({has:page.locator('button[data-source="70"]')});
+  assert.match(await call.innerText(),/T2/);
+  assert.equal(await call.locator('[data-source="66"]').count(),1);
+  await call.getByRole('button',{name:/AGENTS.md L2/}).click();
+  assert.match(await page.innerText('#rule-0-2:focus'),/source note/);
+  await page.setViewportSize({width:320,height:840});
+  await page.click('#lang-toggle');
+  await page.click('#rule-triggers > summary');
+  await page.locator('#rule-triggers').getByRole('button',{name:/SKILL.md L1/}).click();
+  assert.match(await page.innerText('#dependency-links .ledger-row:focus'),/review\/check\.py/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
+  assert.deepEqual(errors,[]);
+});
+
+test('mixed_missing_test shows the omitted case despite a passing writing checklist', {timeout:60000}, async t => {
+  const {page,errors} = await openDashboard(t,'Asia/Shanghai',{file:'examples/mixed-before.jsonl',project:null});
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await page.innerText('.audit-overview'), /Academic writing.*Software development/);
+  await page.locator('.scope-retest .retest-file').setInputFiles(path.resolve(__dirname,'../examples/mixed-omitted.jsonl'));
+  const comparison=await page.innerText('.pair-window .comparison');
+  assert.match(comparison,/Acceptance Passed → Failed/);
+  assert.match(comparison,/92% → 92%/);
+  assert.match(comparison,/Missing|omitted/);
+  await page.keyboard.press('Escape');
+  const rows=require('node:fs').readFileSync(path.resolve(__dirname,'../examples/mixed-omitted.jsonl'),'utf8');
+  await openRows(page,rows.trim().split('\n').map(s=>JSON.parse(s)));
+  await page.click('[data-view="diagnosis"]');
+  await page.click('#lang-toggle');
+  await page.setViewportSize({width:320,height:850});
+  const text=await page.innerText('.task-quality');
+  assert.match(text,/验收.*失败/);
+  assert.match(text,/缺少必测用例/);
+  assert.match(text,/1\/2/);
+  assert.match(text,/92%/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
+  assert.deepEqual(errors,[]);
+});
+
+test('writing_without_coverage distinguishes inapplicable tests and stale saved results', {timeout:60000}, async t => {
+  const {page,errors} = await openDashboard(t,'Asia/Shanghai',{file:'examples/writing-before.jsonl',project:null});
+  await page.click('[data-view="diagnosis"]');
+  const text=await page.innerText('.audit-overview');
+  assert.match(text,/Academic writing/);
+  assert.match(text,/Code coverage does not apply/);
+  assert.match(text,/Citation[^\n]*\s*1\/1/);
+  await page.locator('.task-quality [data-metric="citation_accuracy"] .link').click();
+  assert.match(await page.innerText('.proof-step'),/review|editor/i);
+  await page.keyboard.press('Escape');
+  await page.click('.scope-retest .save-baseline');
+  await page.evaluate(()=>{
+    const key='agent-lens-baseline-v1', saved=JSON.parse(localStorage.getItem(key));
+    delete saved.baseline.task;
+    localStorage.setItem(key,JSON.stringify(saved));
+  });
+  await page.setViewportSize({width:320,height:850});
+  await page.click('#lang-toggle');
+  assert.match(await page.innerText('.stored-pair'), /旧版结果，请用当前版本重新分析/);
+  assert.match(await page.innerText('.task-quality'), /代码覆盖率不适用/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
+  assert.deepEqual(errors,[]);
+});
+
 test('writing and experiment retests respect their own checks and primary metrics', {timeout:60000}, async t => {
   const file = name => path.resolve(__dirname, '../examples/'+name+'.jsonl');
   const {page, errors} = await openDashboard(t,'Asia/Shanghai',{file:file('writing-before'),project:null});
@@ -321,7 +415,9 @@ test('writing and experiment retests respect their own checks and primary metric
   const check = async (selector, name, expected) => {
     const response = page.waitForResponse(r => r.url().endsWith('/api/retest'));
     await page.locator(selector+' .retest-file').setInputFiles(file(name));
-    const result = await (await response).json();
+    const reply=await response;
+    assert.equal('issue' in reply.request().postDataJSON(),false);
+    const result = await reply.json();
     assert.equal(result.strict_reduction,expected);
     await page.waitForSelector('.pair-window .compare-acceptance');
     const text = await page.innerText('.pair-window .comparison');
@@ -331,16 +427,48 @@ test('writing and experiment retests respect their own checks and primary metric
   };
   assert.match(await check('.scope-retest','writing-after',2),/Acceptance Passed → Passed/);
   assert.match(await check('.scope-retest','writing-omitted',null),/explicitly skipped/);
+  const missing = require('node:fs').readFileSync(file('writing-after'),'utf8').trim().split('\n')
+    .filter(line=>JSON.parse(line).kind!=='file_read').join('\n');
+  const pending = page.waitForResponse(r=>r.url().endsWith('/api/retest'));
+  await page.locator('.insight-card .retest-file').first().setInputFiles({name:'no-reads.jsonl',
+    mimeType:'application/json',buffer:Buffer.from(missing)});
+  const absent = await (await pending).json();
+  assert.equal(absent.focus,'target');
+  assert.equal(absent.comparable,false);
+  assert.equal(absent.strict_reduction,null);
+  assert.match(await page.innerText('.pair-window .compare-focus'),/Selected target.*Unknown → Unknown/);
+  await page.keyboard.press('Escape');
   const contents = require('node:fs').readFileSync(file('experiment-before'),'utf8');
   await openRows(page,contents.trim().split('\n').map(row => JSON.parse(row)));
   await page.click('[data-view="diagnosis"]');
   assert.match(await page.innerText('.scope-retest summary'),/Active time/);
+  assert.equal(await page.locator('.insight-card').count(),0);
+  assert.match(await check('.scope-retest','experiment-after',300),/1,200 → 900 ms/);
+  await page.selectOption('#review-scope','T1');
+  assert.match(await check('.scope-retest','experiment-after',300),/Down 300 ms/);
   await page.click('.scope-retest .save-baseline');
   await page.reload();
   await page.click('[data-view="diagnosis"]');
   assert.match(await page.innerText('.stored-pair'),/Active time .*1,200/);
   assert.match(await check('.stored-pair','experiment-after',300),/Down 300 ms/);
   assert.match(await check('.stored-pair','experiment-drift',null),/outside the declared tolerance/);
+  // A selected read within a timed task must compare only that operation.
+  const timedWriting = stage=>{
+    const input=require('node:fs').readFileSync(file('writing-'+stage),'utf8');
+    const rows=input.trim().split('\n').map(line=>JSON.parse(line));
+    rows[0].metadata.evaluation.primary_metric='activity_ms';
+    return rows;
+  };
+  await openRows(page,timedWriting('before'));
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await page.innerText('.scope-retest summary'),/Active time/);
+  const response = page.waitForResponse(r => r.url().endsWith('/api/retest'));
+  await page.locator('.insight-card .retest-file').first().setInputFiles({name:'timed.jsonl',mimeType:'application/json',
+    buffer:Buffer.from(timedWriting('after').map(row=>JSON.stringify(row)).join('\n'))});
+  const reply=await response;
+  assert.ok(reply.request().postDataJSON().issue);
+  assert.equal((await reply.json()).focus,'target');
+  assert.match(await page.innerText('.pair-window .compare-focus'),/Selected target.*3 → 1 calls/);
   assert.deepEqual(errors, []);
 });
 
@@ -756,11 +884,39 @@ test('paired retests preserve an absent run and align reordered files', {timeout
   const text=await page.innerText('.cohort-qa');
   assert.match(text,/Comparable pairs 2\/3/);
   assert.match(text,/Pair 2 · Retest not supplied/);
+  assert.match(text,/Excluded.*2.*Retest not supplied/);
+  assert.match(text,/Valid pairs 0\/1/);
+  assert.match(await page.innerText('#project-review'),/Matched acceptance 2\/3/);
   assert.match(text,/2 → 1 USD · Down 1 USD/);
   assert.match(text,/2 → 5 USD · Up 3 USD/);
   assert.match(await page.innerText('#project-review'),/Missing runs prevent a comparison of totals/);
   assert.doesNotMatch(await page.innerText('.series-metrics'),/→/);
   assert.equal(await page.locator('.cohort-qa > .compare-metrics').count(),2);
+  assert.deepEqual(errors,[]);
+});
+
+test('mixed cohorts separate call counts, signed milliseconds and excluded runs', {timeout:45000},async t=>{
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',contextExample);
+  const files=names=>names.map(name=>path.resolve(__dirname,'../examples/'+name+'.jsonl'));
+  await page.click('[data-view="diagnosis"]');
+  await page.click('#lang-toggle');
+  await page.setViewportSize({width:320,height:850});
+  await page.click('#project-review summary');
+  await page.setInputFiles('#series-before',files(['writing-before','experiment-after','mixed-before']));
+  await page.setInputFiles('#series-after',files(['writing-after','experiment-before','mixed-omitted']));
+  await page.click('#series-run');
+  await page.waitForSelector('.cohort-qa');
+  const headings = await page.locator('.cohort-group').allInnerTexts();
+  assert.equal(headings.length,3);
+  assert.match(headings[0],/论文写作.*候选调用次数.*配对 1.*有效配对 1\/1/);
+  assert.match(headings[1],/科学实验.*活动时长.*配对 2.*有效配对 1\/1/);
+  assert.match(headings[2],/论文写作.*软件开发.*配对 3.*有效配对 0\/1/);
+  const text=await page.innerText('.series-output');
+  assert.match(text,/验收匹配 2\/3/);
+  assert.match(text,/测试信号匹配 0\/1/);
+  assert.match(text,/减少量中位数 -300 ms.*范围 -300 … -300 ms/);
+  assert.match(text,/排除配对 3.*用例/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
   assert.deepEqual(errors,[]);
 });
 
