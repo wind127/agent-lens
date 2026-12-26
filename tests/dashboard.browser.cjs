@@ -294,6 +294,36 @@ test('insights keep an isolated failed command visible without a project or a mo
   assert.deepEqual(errors, []);
 });
 
+test('writing and experiment retests respect their own checks and primary metrics', {timeout:60000}, async t => {
+  const file = name => path.resolve(__dirname, '../examples/'+name+'.jsonl');
+  const {page, errors} = await openDashboard(t,'Asia/Shanghai',{file:file('writing-before'),project:null});
+  await page.click('[data-view="diagnosis"]');
+  const check = async (selector, name, expected) => {
+    const response = page.waitForResponse(r => r.url().endsWith('/api/retest'));
+    await page.locator(selector+' .retest-file').setInputFiles(file(name));
+    const result = await (await response).json();
+    assert.equal(result.strict_reduction,expected);
+    await page.waitForSelector('.pair-window .compare-acceptance');
+    const text = await page.innerText('.pair-window .comparison');
+    assert.doesNotMatch(text,/Required checks|No matching test targets|Coverage missing/);
+    await page.keyboard.press('Escape');
+    return text;
+  };
+  assert.match(await check('.scope-retest','writing-after',2),/Acceptance Passed → Passed/);
+  assert.match(await check('.scope-retest','writing-omitted',null),/explicitly skipped/);
+  const contents = require('node:fs').readFileSync(file('experiment-before'),'utf8');
+  await openRows(page,contents.trim().split('\n').map(row => JSON.parse(row)));
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await page.innerText('.scope-retest summary'),/Active time/);
+  await page.click('.scope-retest .save-baseline');
+  await page.reload();
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await page.innerText('.stored-pair'),/Active time .*1,200/);
+  assert.match(await check('.stored-pair','experiment-after',300),/Down 300 ms/);
+  assert.match(await check('.stored-pair','experiment-drift',null),/outside the declared tolerance/);
+  assert.deepEqual(errors, []);
+});
+
 test('scope retests work without issue cards and restore a saved turn independently', {timeout:45000}, async t => {
   const file = name => path.resolve(__dirname, '../examples/retest-' + name + '.jsonl');
   const {page,errors} = await openDashboard(t,'Asia/Shanghai',{file:file('before'),project:null});

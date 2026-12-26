@@ -25,6 +25,16 @@ def usage(*rows):
 
 
 class VerifiedReview(unittest.TestCase):
+    def test_legacy_snapshot_requires_reanalysis(self):
+        from agent_lens.verification import verify
+        older = report(sample('before'))['baseline']
+        older['definition'] = 'agent-lens/attributed-6'
+        older.pop('task', None)
+        result = verify(older, report(sample('after'))['baseline'])
+        self.assertEqual('reanalysis', result['mode'])
+        self.assertIsNone(result['strict_reduction'])
+        self.assertFalse(result['verified'])
+
     def test_issue_turn_session_and_legacy_unknown(self):
         info = report(sample('before'))
         card = info['cards'][0]

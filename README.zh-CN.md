@@ -4,7 +4,7 @@
 
 **Agent Lens 旨在成为面向通用 AI Agent 的行为分析、规则评估与工作流优化工具。**
 
-目前，你可以在本机回放日志，查看工具调用、文件读写和助手在失败后的处理过程。对比 `AGENTS.md` 修改前后的两次运行时，严格复测仍需核对测试结果、原有用例是否保留及测试覆盖率。查看[产品方向](#产品方向)。
+在本机回放日志，追踪文件读取、工具耗时与失败恢复。当前源码可按任务比较两次独立运行。论文修订核对终稿和评审记录，计算实验核对预定协议和实测值，软件开发核对测试用例与覆盖率。[试用跨场景复测](#产品方向)
 
 [![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -69,7 +69,7 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 2. 点击 **复制改进建议** 预览草案。本轮先复用刚读过的完整片段。文件有修改、输出被截断、上下文丢失或明确要求复核时，仍需重新读取。
 3. 点击 **选择复测会话**，打开 [retest-after.jsonl](examples/retest-after.jsonl)。想稍后继续，可点 **设为基线**。在本浏览器的同一主机和端口下只保存一份，随时可以 **清除基线**。
 
-没有问题卡时，也能直接选择 **复测完整会话** 或 **复测任务**。这两个入口核对候选调用次数。验证通过只说明目标指标下降，成果质量是否保持还需独立证据。费用差额还要求有完整、同口径的[计费记录](docs/verification.md#如何解读结果)。
+没有问题卡时，也能直接选择 **复测完整会话** 或 **复测任务**。默认核对候选调用次数，也可在日志中预先指定工具活动时长。验证通过只说明目标指标下降，成果质量是否保持还需独立证据。费用差额还要求有完整、同口径的[计费记录](docs/verification.md#如何解读结果)。
 
 | [查看重复读取](docs/context-review.zh-CN.png) | [核对复测结果](docs/retest.zh-CN.png) |
 | --- | --- |
@@ -309,7 +309,14 @@ python -m agent_lens eval
 
 ## 产品方向
 
-我们计划按任务场景设置验收标准，首批覆盖编程、论文修订和计算实验，后续扩展到数据分析、文献调研和日常办公。
+从源码目录运行以下合成样例。论文复测保留了终稿引文核查，候选调用从 3 次降到 1 次。实验两次重复测量均符合预定容差，工具活动时长从 1200 毫秒降到 900 毫秒。
+
+```bash
+python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified --lang zh
+python -m agent_lens compare examples/experiment-before.jsonl examples/experiment-after.jsonl --require-verified --lang zh
+```
+
+把复测文件换成 [writing-omitted.jsonl](examples/writing-omitted.jsonl) 或 [experiment-drift.jsonl](examples/experiment-drift.jsonl)，命令会返回 1 并指出跳过的检查或超差的测量。混合任务保留每个场景的要求，未声明场景的旧日志沿用代码检查。数据分析、文献调研和日常办公可用[自定义验收](docs/verification.md#按场景验收)，专属方法仍在规划中。
 
 [产品设计](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [指标字典](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [实施计划](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md)
 

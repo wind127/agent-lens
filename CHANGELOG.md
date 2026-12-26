@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compare manuscript revisions and computational experiments against declared requirements. Mixed tasks keep every applicable check. Code and undeclared logs retain test and coverage requirements. Recompute older baselines from the original logs. See [task-specific acceptance](docs/verification.md#task-specific-acceptance).
+- 支持按声明的标准复测论文与计算实验。混合任务逐场景验收，代码任务与未声明场景的旧日志仍要求测试和覆盖率。旧基线需从原日志重算。详见[按场景验收](docs/verification.md#按场景验收)。
+
 - Fix nested tool timing. Retest sessions or tasks without a finding. Use a [pair plan](docs/verification.md#pair-plans) for missing or reordered retests. Report differences by condition and check billing coverage and rates before comparing costs.
 - 修复嵌套调用的活动时长计算。没有问题卡时也能复测会话或任务。[配对清单](docs/verification.md#配对清单)支持缺交和乱序复测。按运行条件分组，核对账单覆盖情况及费率后再计算费用差额。
 

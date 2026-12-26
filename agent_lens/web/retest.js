@@ -69,19 +69,22 @@ const Retest = (() => {
     if (target) box.append(el('p','compare-focus',nameOf(target.label)+' · '+
       number(target.before)+' → '+number(target.after)+' '+(units()[target.unit] || target.unit)));
     box.append(el('p','',mode+' · '+scope(data.before_turn)+' → '+scope(data.after_turn)));
+    const codeRequired = data.quality?.code_required !== false;
+    if (data.quality?.label) box.append(el('p','compare-acceptance',nameOf(data.quality.label)));
     if ('before_completed' in data) {
       const completion = x => x===true ? dual('Completed','已完成') :
         x===false ? dual('Incomplete','未完成') : NA();
       const coverage = x => Number.isFinite(x) ? number(x)+'%' : NA();
-      box.append(el('p','',dual('Task ','任务 ')+completion(data.before_completed)+' → '+completion(data.after_completed)+
-        dual(' · Coverage ',' · 测试覆盖率 ')+coverage(data.before_coverage)+' → '+coverage(data.after_coverage)));
+      const testInfo = codeRequired ? dual(' · Coverage ',' · 测试覆盖率 ')+
+        coverage(data.before_coverage)+' → '+coverage(data.after_coverage) : '';
+      box.append(el('p','',dual('Task ','任务 ')+completion(data.before_completed)+' → '+completion(data.after_completed)+testInfo));
     }
     if (data.quality_preserved === null) box.append(el('p','muted',
       dual('Quality preservation is unknown. Verification applies to the selected metric only.',
         '成果质量是否保持仍未知。验证结论只适用于所选指标。')));
     for (const reason of data.reasons) box.append(el('p','caution',nameOf(reason)));
-    box.append(el('h4','',dual('Required checks','必要测试')));
-    if (!data.checks.length) box.append(el('p','',dual('No matching test targets recorded.','没有可逐项比较的测试目标。')));
+    if (codeRequired) box.append(el('h4','',dual('Required checks','必要测试')));
+    if (codeRequired && !data.checks.length) box.append(el('p','',dual('No matching test targets recorded.','没有可逐项比较的测试目标。')));
     for (const c of data.checks) {
       const state = (name,n) => (name && name !== 'missing' ? reasonText(name) : dual('Missing','缺失')) +
         (Number.isInteger(n) ? ' ('+count(n)+')' : '');
@@ -200,8 +203,8 @@ const Retest = (() => {
     actions.append(save,picker(pair,state),last);
     wrap.append(actions);
     if (!card) wrap.append(el('p','',dual(
-      'This checks whether candidate calls decreased. It cannot confirm unchanged quality or lower costs.',
-      '这里只核对候选调用次数是否减少，无法据此确认质量保持不变或费用下降。')));
+      'This checks for a decrease in the selected metric. Quality and costs require separate evidence.',
+      '这里只核对所选指标是否下降，质量保持与费用下降需要独立证据。')));
     wrap.append(el('small','',dual(
       'Compare directly here. Saving replaces one baseline in this browser only, with fingerprints, scope, evidence IDs and metrics. No log text.',
       '可直接对比。设为基线会替换本浏览器中的一份记录，仅含指纹、范围、证据编号和指标，不保存日志原文。')),status);
@@ -230,9 +233,10 @@ const Retest = (() => {
       wrap.replaceChildren();
     },dual('Clear baseline','清除基线'));
     const target = data.baseline.issues?.[data.issue];
-    const metric = data.issue ? target?.metric : 'candidate_calls';
-    const hint = metric ? (metric === 'candidate_calls' ? dual('Candidate calls','候选调用次数') :
-      dual('Failed calls','失败调用'))+' '+number(data.baseline.metrics?.[metric]) : target?.code || '';
+    const metric = data.issue ? target?.metric : data.baseline.task?.primary_metric || 'candidate_calls';
+    const labels = {candidate_calls:dual('Candidate calls','候选调用次数'), failed_calls:dual('Failed calls','失败调用'),
+      activity_ms:dual('Active time (ms)','活动时长（毫秒）')};
+    const hint = labels[metric] ? labels[metric]+' '+number(data.baseline.metrics?.[metric]) : target?.code || '';
     wrap.append(el('b','',[dual('Saved baseline','已存基线'),data.turn || dual('Full session','完整会话'),hint,
       data.issue,data.baseline.version].filter(Boolean).join(' · ')),
       prompt,picker(data,same ? state : {}),clear);

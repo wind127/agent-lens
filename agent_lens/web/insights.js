@@ -371,9 +371,10 @@ const Insights = (() => {
     if (results.latest) showOutcome(results.latest.issue,results.latest.pair);
     if (scope.baseline) {
       const retest = el('details','metric-group scope-retest');
-      retest.open = !first;
+      retest.open = !first || scope.baseline.task?.mode === 'declared';
       const title = task ? dual('Retest task ','复测任务 ')+task.id : dual('Retest full session','复测完整会话');
-      retest.append(el('summary','',title+' · '+metricLabels().candidate_calls),
+      const metric = scope.baseline.task?.primary_metric || 'candidate_calls';
+      retest.append(el('summary','',title+' · '+metricLabels()[metric]),
         Retest.controls(null,scope,results,pair=>showOutcome(null,pair)));
       section.append(retest);
     }

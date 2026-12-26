@@ -10,22 +10,22 @@
 
 **设计依据**　[产品设计与三项核心问题](../specs/2026-12-26-general-agent-evaluation.md) · [指标字典](../specs/2026-12-26-evaluation-metrics.md) · [当前复测要求](../../verification.md#复测步骤)　|　2026-12-26　|　独立审核修订版
 
-本版将已有实现与后续场景开发分开。当前源码已修复嵌套计时，补齐配对清单、条件分组、账单证据和无问题卡时的会话与轮次复测。严格复测仍要求代码起点、测试目标、必要用例和覆盖率。下文未勾选步骤及其场景样例均为后续验收目标。
+任务 1、2 已在当前源码中实现。纯写作和计算实验可以按各自证据进行严格比较，混合任务保留各部分的验收条件。旧日志未声明场景时沿用代码验收。参见[使用说明](../../verification.md#按场景验收)、[写作样例](../../../examples/writing-before.jsonl)和[实验样例](../../../examples/experiment-before.jsonl)。下文未勾选的步骤仍是后续工作。
 
 ## 审核修订与实施顺序
 
 | 审核意见 | 当前进度 | 后续验收 |
 |---|---|---|
 | 优先修复　嵌套计时 | 已修复。[计时回归](../../../tests/test_verified_review.py)覆盖嵌套、重复、相邻、部分重叠与多会话 | 任务 2 将活动时长设为可选主指标，嵌套操作的严格减量应为 0 |
-| 1　核查与终稿版本 | 已定义产物、范围、版本和内容指纹，待实现 | 任务 2 验证改写后证据失效、复核后恢复，以及无关段落改动 |
-| 2　混合任务漏验 | 已规定逐场景绑定方法和必查项，待实现 | 任务 1、2、7 拒绝只核查写作部分的写作与实验混合任务 |
+| 1　核查与终稿版本 | [核查测试](../../../tests/test_acceptance.py)验证终稿变更、补核及同一受检范围的指纹 | 实际采集需保留受检内容及依赖的指纹 |
+| 2　混合任务漏验 | [场景测试](../../../tests/test_task_spec.py)验证逐场景绑定与混合任务缺项 | 任务 7 追加另三个场景的专属方法 |
 | 3　未交复测 | 已支持[配对清单](../../verification.md#配对清单)。缺交保留为未知，乱序按编号匹配 | 任务 5、8 在全部预定任务中保留失败和未知 |
 | 4　运行条件混合 | 已按条件分组。[配对回归](../../../tests/test_planned_retests.py)覆盖不同模型和冷、热缓存占比变化 | 任务 5、8 纳入场景、标准、协议和版本，分组展示跨期趋势 |
 | 5　典型费用与总额 | 已分别报告组内总额、配对减量中位数与范围 | 任务 9 按事前指定的总费用或典型单次费用评价，不事后换目标 |
 | 6　费率与覆盖 | [计费回归](../../../tests/test_billing_basis.py)覆盖费率变更、缺账单、重放冲突和旧快照 | 任务 9 将证据完整的费用扩展为可选主指标 |
-| 7　独立复测入口 | [网页回归](../../../tests/dashboard.browser.cjs)覆盖无问题卡、会话和轮次的保存恢复。当前目标为候选调用次数 | 任务 6 验证实验活动时长从 1200 降到 900 毫秒时各入口均显示减少 300 毫秒 |
+| 7　独立复测入口 | [网页回归](../../../tests/dashboard.browser.cjs)覆盖无问题卡、会话和轮次的保存恢复。已验证实验活动时长从 1200 降到 900 毫秒 | 任务 6 扩展场景报告与多语言展示 |
 | 8　结论边界 | 已限制 `verified` 的含义。[离线报告](../../../tests/test_report.py)和界面分开说明目标变化与质量未知 | 任务 2、6、9 分别报告验收、主指标、质量保持及推广依据 |
-| 9　缺记录与明确失败 | 已补充两种转变的论文案例，待实现 | 任务 2、8 区分未知转通过和流程失败转通过，不能以补录推断成果提升 |
+| 9　缺记录与明确失败 | [跨场景测试](../../../tests/test_quality.py)区分缺证据与明确跳过 | 任务 8 分别汇总未知转通过和流程失败转通过，不能以补录推断成果提升 |
 | 10　恢复率分母 | 已定义固定观察窗口，待实现 | 任务 4 对同一批完整窗口计算分子和分母，观察不足的失败另列 |
 | 11　只改变工作流 | 已设计逐条与批量引文核对的对照，待实现 | 任务 8、9 追溯步骤与调用，缺少关联时只报告观察差异 |
 | 12　文件访问边界 | 已补[服务测试](../../../tests/test_project_scope.py)，核对授权文件可读、未授权文件实际打开次数为零 | 任务 3 对新增的依赖许可列表复用这组测试 |
@@ -60,7 +60,7 @@
 
 ## 全局约束
 
-- 实施前核对当前工作区包含的验收、计时、配对和计费改动。当前比较定义为 `agent-lens/attributed-6`。旧快照应从原始日志重算。
+- 实施前核对当前工作区包含的验收、计时、配对和计费改动。当前比较定义为 `agent-lens/attributed-7`。旧快照应从原始日志重算。
 - 复用 `agent_lens/acceptance.py`、`case_evidence.py`、`evidence.py` 与 `accounting.py`。保持本地优先、无遥测。合成样本不得含真实人名、论文、实验数据、日志、凭据和本机路径。新日志格式附脱敏夹具。
 - 保留原始差值及方向。现有 `strict_reduction` 仅对可比且主指标完整的配对返回基线减复测，持平为 0，增加为负，其余为 `null`。单会话只做诊断。现有 `verified` 只说明在验收达标后，所选指标有可验证的下降。缺少独立质量证据时 `quality_preserved` 为 `null`，不能据此推荐推广。
 - 每项先写测试并观察预期失败，再实现并复跑。每个任务完成后独立复核差异。执行阶段如已授权提交，先核对暂存内容、隐私和提交身份，仅提交本任务相关差异。计划本身不触发提交、推送或发布。
@@ -77,25 +77,25 @@
 
 ## 任务 1　统一预检和严格比较的判断入口
 
-**文件**　新增 `agent_lens/quality.py`、`tests/test_quality.py`。修改 `agent_lens/verification.py`、`preflight.py`、`insights.py`、`server.py` 和 `tests/test_preflight.py`、`tests/test_verified_review.py`。
+**文件**　新增 `agent_lens/quality.py`、`tests/test_quality.py`、`tests/test_task_spec.py`。修改 `agent_lens/verification.py`、`preflight.py`、`insights.py` 和 `tests/test_preflight.py`、`tests/test_verified_review.py`。
 
 **接口**　下文省略目录的模块名相对 `agent_lens/`，测试文件相对 `tests/`，示例日志相对 `examples/`。在 `quality.py` 定义 `task_spec(events) -> dict`、`missing_fields(base: dict) -> list[str]`、`compare_quality(before: dict, after: dict) -> dict`。把场景、条件指纹、必查项定义指纹、证据状态存入基线的 `task` 字段，仅将固定类别、计数和原因代码投影到预检。
 
-- [ ] 在 `tests/test_quality.py` 写 `test_legacy_and_invalid_spec`，断言旧演示日志仍走代码检查，空列表、未知场景及两侧范围不一致均不可比。写 `test_turn_isolation`，断言同一会话中后续轮次的验收结果不能补齐前一轮。
-- [ ] 运行 `python -m unittest discover -s tests -p "test_quality.py" -v`，确认缺少新入口或范围校验导致失败。
-- [ ] 在任务起始事件的 `metadata.evaluation` 内，用非空 `scenarios` 声明场景，`profiles` 改成“场景 → 验收方法列表”的映射，键集合必须与场景完全一致。前三类必须含同名验收方法。数据分析、调研和办公在第二批上线前分别绑定 `custom`，之后使用同名方法。其他场景用 `other` 并绑定 `custom`。自定义要求逐项标明场景、适用产物和范围，只能补充既有约束。每个场景须有至少一项适用检查，代码方法沿用必跑目标及用例。
-- [ ] 对齐任务目标、模型、权限、缓存、规模和起始材料。非代码任务用 `input_revision`，代码任务用 `code_start`，混合任务取并集。移除既有必跑代码要求时报告范围冲突。单凭使用 Python 工具不推断为开发任务。完全没有声明的旧日志沿用旧检查，提示补充场景。
-- [ ] 补测 `test_all_scenarios_have_methods`。前后两侧都声明写作与实验，但只有写作方法时须定位实验缺项。再测试方法齐备但清单只覆盖写作、共用未标适用范围的清单、跳过任一场景、两侧完整通过。仅最后一种有资格进入严格比较。
-- [ ] 让 `baseline()`、`verify()` 和 `inspect_run()` 共享场景、必需字段及质量检查。预检、保存的基线、完整会话、选中轮次和单项复测均检查范围、完整性、独立性、完成状态、未恢复故障与目标匹配。新增场景口径时将 `DEFINITION` 升级至 `agent-lens/attributed-7`。此后如变更已有判断口径则再次升级，旧口径提示重算。
-- [ ] 在 `test_preflight.py` 增加 `test_quality_parity`，同一对样本预检与比较的可比性必须一致。在 `test_verified_review.py` 增加 `test_legacy_snapshot_requires_reanalysis`，旧保存基线不得显示已改进。复跑这三个测试文件，核对所有旧代码正反例保持原判。任务 2 完成前，新场景统一返回验收证据不足。
+- [x] 在 `tests/test_quality.py` 写 `test_legacy_and_invalid_spec`，断言旧演示日志仍走代码检查，空列表、未知场景及两侧范围不一致均不可比。写 `test_turn_isolation`，断言同一会话中后续轮次的验收结果不能补齐前一轮。
+- [x] 运行 `python -m unittest discover -s tests -p "test_quality.py" -v`，确认缺少新入口或范围校验导致失败。
+- [x] 在任务起始事件的 `metadata.evaluation` 内，用非空 `scenarios` 声明场景，`profiles` 改成“场景 → 验收方法列表”的映射，键集合必须与场景完全一致。前三类必须含同名验收方法。数据分析、调研和办公在第二批上线前分别绑定 `custom`，之后使用同名方法。其他场景用 `other` 并绑定 `custom`。自定义要求逐项标明场景、适用产物和范围，只能补充既有约束。每个场景须有至少一项适用检查，代码方法沿用必跑目标及用例。
+- [x] 对齐任务目标、模型、权限、缓存、规模和起始材料。非代码任务用 `input_revision`，代码任务用 `code_start`，混合任务取并集。移除既有必跑代码要求时报告范围冲突。单凭使用 Python 工具不推断为开发任务。完全没有声明的旧日志沿用旧检查，提示补充场景。
+- [x] 补测 `test_missing_method_or_requirements_identifies_affected_scenario`。前后两侧都声明写作与实验，但只有写作方法时须定位实验缺项。再测试方法齐备但清单只覆盖写作、共用未标适用范围的清单、跳过任一场景、两侧完整通过。仅最后一种有资格进入严格比较。
+- [x] 让 `baseline()`、`verify()` 和 `inspect_run()` 共享场景、必需字段及质量检查。预检、保存的基线、完整会话、选中轮次和单项复测均检查范围、完整性、独立性、完成状态、未恢复故障与目标匹配。新增场景口径时将 `DEFINITION` 升级至 `agent-lens/attributed-7`。此后如变更已有判断口径则再次升级，旧口径提示重算。
+- [x] 在 `test_preflight.py` 增加 `test_quality_parity`，同一对样本预检与比较的可比性必须一致。在 `test_verified_review.py` 增加 `test_legacy_snapshot_requires_reanalysis`，旧保存基线不得显示已改进。复跑这三个测试文件，核对所有旧代码正反例保持原判。已按任务 2 接入分场景判断。
 
 ## 任务 2　让论文、实验和自定义任务独立验收
 
-**文件**　修改 `quality.py`、`acceptance.py`、`verification.py`、`preflight.py`、`cli.py`、`tests/test_quality.py`、`tests/test_acceptance.py` 和 `docs/verification.md`。新增 `agent_lens/scenario_metrics.py`、`tests/test_scenario_metrics.py`、`examples/writing-before.jsonl`、`examples/writing-after.jsonl`、`examples/writing-omitted.jsonl`。
+**文件**　修改 `quality.py`、`acceptance.py`、`verification.py`、`preflight.py`、`cli.py`、`tests/test_quality.py`、`tests/test_acceptance.py` 和 `docs/verification.md`。新增 `agent_lens/scenario_metrics.py`、`tests/test_scenario_metrics.py`、`examples/writing-before.jsonl`、`examples/writing-after.jsonl`、`examples/writing-omitted.jsonl`，以及任务 5 复用的三份实验样例。
 
 **接口**　`quality.py` 新增 `assess_profile(profile: str, spec: dict, events) -> dict`，返回 `state`、`required`、`passed`、`missing` 和 `reason_codes`。状态为 `passed`、`failed`、`unknown`、`not_applicable`。比较结果沿用 `comparable`、`verified`，新增 `quality` 供各入口展示。`scenario_metrics.measure(scenario: str, spec: dict, events) -> dict` 按字典返回值、单位、方向、证据索引、分子、分母及缺测原因。展示值与能否确认主指标改善分开计算。
 
-以下 JSONL 片段展示声明、核查和最终交付的关联。`digest` 由采集端对受检范围内的内容和依赖版本共同计算。版本及内容指纹为合成示意，省略会话标识、时间和共同条件。属于后续格式，不能直接用于当前版严格比较。
+以下 JSONL 片段展示声明、核查和最终交付的关联。`digest` 由采集端对受检范围内的内容和依赖版本共同计算。版本及内容指纹为合成示意，省略会话标识、时间和共同条件。完整可运行记录见[写作基线](../../../examples/writing-before.jsonl)。
 
 ```jsonl
 {"id":"start","kind":"prompt","metadata":{"evaluation":{"scenarios":["writing"],"profiles":{"writing":["writing"]},"input_revision":"draft-v1","primary_metric":"candidate_calls","requirements":[{"id":"cite","scenario":"writing","artifact":"draft","scope":"claim-1-and-source","criterion":"核对引文是否支持相应论点"}]}}}
@@ -104,17 +104,17 @@
 {"id":"finish","kind":"assistant","status":"ok","metadata":{"task_completed":true,"deliverables":[{"artifact":"draft","revision":"v2","scope":"claim-1-and-source","digest":"example-d2"}],"acceptance_checks":[{"id":"cite","passed":true,"source":"human","evidence_ref":"review-01"}]}}
 ```
 
-- [ ] 编写 `test_writing_retained_vs_omitted`，固定条件和完整返回，候选调用由 3 降至 1。完整保留人工核对时断言 `(comparable, verified) == (True, True)`，漏项、同 ID 换标准、只有助手自述或缺少凭据时断言两者均假。旧版只有 ID 与布尔值的清单仍可查看保留数。
-- [ ] 编写 `test_experiment_protocol`，预先声明数据版本、参数、环境、随机性策略、指标名、单位、目标值、绝对容差和重复次数。合成目标 10、容差 0.5、重复 2 次，9.5 和 10.5 通过，10.6、缺一次、非有限值或更换单位均阻止严格比较。
-- [ ] 编写 `test_mixed_requires_all` 与 `test_custom_and_flat_metric`。写作加代码时缺少测试覆盖率必须拒判，自定义清单验收完整但主指标持平时可比且未改进。补测 `test_scope_downgrade`，同一对中复测删除 `code` 必须拒判。先运行 `python -m unittest discover -s tests -p "test_quality.py" -v`，确认上述正例尚未通过。
-- [ ] 为前三个场景分别编写指标测试。软件开发案例的三次失败指向同一缺陷，计一个缺陷。论文核查 8/10 项、7 项有支持，报告准确率 7/8 和核查覆盖率 8/10。实验运行成功但复现超出容差时分开显示两项结果，缺少设备计时不估算资源用量。先运行 `test_scenario_metrics.py` 确认新增断言失败。
-- [ ] 在 `acceptance.py` 中分开保存稳定 ID 与标准指纹。每个 `evidence_ref` 须唯一指向本次任务内此前的核查记录。核对 `human` 或 `tool` 来源、对应要求、结果及工具配对。来源不能仅由完成消息自证。人工核查仅表示记录了评审结论。代码场景复用用例身份和覆盖率判断，必查项状态决定能否严格比较。
-- [ ] 核查产物标识、受检范围和最终版本。核查后若版本发生变化，须凭采集方记录的范围和依赖指纹证明相关内容未变。版本或指纹缺失、受检内容改变且未复核时标为未知。新增 `test_stale_review`，用 v2 核查、v3 改写论点、v3 补核三步验证。改写后严格减量为空，补核通过后才允许重新比较。再测仅改无关段落，范围与依赖指纹一致时允许沿用，缺少指纹时仍为未知。
-- [ ] 补测 `test_target_only_verdict`。必查项通过且候选调用 3 → 1，断言 `verified=true`、`strict_reduction=2`。未预定质量标准时 `quality_preserved=null`，不得显示保质降本或建议推广。
-- [ ] 在 `scenario_metrics.py` 实现首批三个场景的专属计量。对实验增加 `evaluation.protocol`，字段为 `dataset_revision`、`parameters`、`environment`、`randomness`、`metric`、`unit`、`target`、`abs_tol`、`repetitions`。用关联工具结果的 `metadata.measurements` 逐次核对数值、单位和独立运行编号。两侧协议必须一致。允许的偏差由任务预先声明。
-- [ ] 会话主指标首批支持 `candidate_calls` 和 `activity_ms`，两侧须相同且越低越好。前者保留完整返回和目标一致性检查，后者要求两侧计时范围完整。保留已有单项问题的目标指标。预检在使用时长时同时给出单位，避免将毫秒显示成调用数。新增 `test_signed_reduction`，断言 3 → 1 为 2，1 → 3 为 −2，持平为 0，跳过必查引文或缺少核查证据均为 `None`，分别报告失败和未知。
-- [ ] 复用现有时间并集回归。用 0–1000、100–200、300–400 ms 三个区间验证活动时长为 1000 ms。与只有外层调用的独立运行比较，活动时长严格减量为 0。增加短调用不得产生虚假提速。
-- [ ] 实现三份写作样例，加入可关联的合成评审记录。复跑质量、清单及专属指标测试。运行 `python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified --lang zh` 应退出 0。将第二份改为 `examples/writing-omitted.jsonl` 应退出 1，指出漏项，不提示缺少代码覆盖率。
+- [x] 编写 `test_writing_retained_vs_omitted`，固定条件和完整返回，候选调用由 3 降至 1。完整保留人工核对时断言 `(comparable, verified) == (True, True)`，漏项、同 ID 换标准、只有助手自述或缺少凭据时断言两者均假。旧版只有 ID 与布尔值的清单仍可查看保留数。
+- [x] 编写 `test_experiment_protocol`，预先声明数据版本、参数、环境、随机性策略、指标名、单位、目标值、绝对容差和重复次数。合成目标 10、容差 0.5、重复 2 次，9.5 和 10.5 通过，10.6、缺一次、非有限值或更换单位均阻止严格比较。
+- [x] 编写 `test_mixed_requires_all_and_cannot_downgrade` 与 `test_custom_and_flat_metric`。写作加代码时缺少测试覆盖率必须拒判，自定义清单验收完整但主指标持平时可比且未改进。补测 `test_relabelling_both_sides_must_preserve_known_code_obligations`，同一对中复测删除 `code` 必须拒判。先运行 `python -m unittest discover -s tests -p "test_quality.py" -v`，确认上述正例尚未通过。
+- [x] 为前三个场景分别编写指标测试。软件开发案例的三次失败指向同一缺陷，计一个缺陷。论文核查 8/10 项、7 项有支持，报告准确率 7/8 和核查覆盖率 8/10。实验运行成功但复现超出容差时分开显示两项结果，缺少设备计时不估算资源用量。先运行 `test_scenario_metrics.py` 确认新增断言失败。
+- [x] 在 `acceptance.py` 中分开保存稳定 ID 与标准指纹。每个 `evidence_ref` 须唯一指向本次任务内此前的核查记录。核对 `human` 或 `tool` 来源、对应要求、结果及工具配对。来源不能仅由完成消息自证。人工核查仅表示记录了评审结论。代码场景复用用例身份和覆盖率判断，必查项状态决定能否严格比较。
+- [x] 核查产物标识、受检范围和最终版本。核查后若版本发生变化，须凭采集方记录的范围和依赖指纹证明相关内容未变。版本或指纹缺失、受检内容改变且未复核时标为未知。新增 [核查证据回归](../../../tests/test_acceptance.py)，用 v2 核查、v3 改写论点、v3 补核三步验证。改写后严格减量为空，补核通过后才允许重新比较。再测仅改无关段落，范围与依赖指纹一致时允许沿用，缺少指纹时仍为未知。
+- [x] 补测 `test_writing_retained_vs_omitted`。必查项通过且候选调用 3 → 1，断言 `verified=true`、`strict_reduction=2`。未预定质量标准时 `quality_preserved=null`，不得显示保质降本或建议推广。
+- [x] 在 `scenario_metrics.py` 实现首批三个场景的专属计量。对实验增加 `evaluation.protocol`，字段为 `dataset_revision`、`parameters`、`environment`、`randomness`、`metric`、`unit`、`target`、`abs_tol`、`repetitions`。用关联工具结果的 `metadata.measurements` 逐次核对数值、单位和独立运行编号。两侧协议必须一致。允许的偏差由任务预先声明。
+- [x] 会话主指标首批支持 `candidate_calls` 和 `activity_ms`，两侧须相同且越低越好。前者保留完整返回和目标一致性检查，后者要求两侧计时范围完整。保留已有单项问题的目标指标。预检在使用时长时同时给出单位，避免将毫秒显示成调用数。新增 `test_signed_reduction_and_separate_groups`，断言 3 → 1 为 2，1 → 3 为 −2，持平为 0，跳过必查引文或缺少核查证据均为 `None`，分别报告失败和未知。
+- [x] 复用现有时间并集回归。用 0–1000、100–200、300–400 ms 三个区间验证活动时长为 1000 ms。与只有外层调用的独立运行比较，活动时长严格减量为 0。增加短调用不得产生虚假提速。
+- [x] 实现三份写作样例，加入可关联的合成评审记录。复跑质量、清单及专属指标测试。运行 `python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified --lang zh` 应退出 0。将第二份改为 `examples/writing-omitted.jsonl` 应退出 1，指出漏项，不提示缺少代码覆盖率。
 
 ## 任务 3　从规则定位直接引用和间接依赖
 
@@ -144,7 +144,7 @@
 
 ## 任务 5　用跨场景样例检验判断与批量汇总
 
-**文件**　新增 `examples/experiment-before.jsonl`、`examples/experiment-after.jsonl`、`examples/experiment-drift.jsonl`、`examples/mixed-before.jsonl`、`examples/mixed-omitted.jsonl`。修改 `evals/cases.json`、`evals/README.md`、`agent_lens/evals.py`、`verification.py`、`series.py`、`preflight.py` 和 `tests/test_series.py`、`tests/test_preflight.py`。
+**文件**　复用任务 2 的 `examples/experiment-before.jsonl`、`examples/experiment-after.jsonl`、`examples/experiment-drift.jsonl`。新增 `examples/mixed-before.jsonl`、`examples/mixed-omitted.jsonl`。修改 `evals/cases.json`、`evals/README.md`、`agent_lens/evals.py`、`verification.py`、`series.py`、`preflight.py` 和 `tests/test_series.py`、`tests/test_preflight.py`。
 
 **接口**　沿用 `verify()`、`cohort()` 和 `pairing.align()`。保留已有任务、起点、模型、权限、缓存、规模、测试和清单指纹分组，再加入场景与验收映射、材料与标准版本、主指标及单位。费用另核对币种、费率和缓存计费口径。每组列原始序号、分母、排除原因和同口径严格减量的中位数与范围，保留负值。禁止跨条件合并。
 

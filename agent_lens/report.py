@@ -86,8 +86,17 @@ def export_report(
                         '验证结论只适用于所选指标。成果质量是否保持仍未知。</p>')
         def coverage(value):
             return f'{value}%' if value is not None else 'Unknown'
-        verdict += (f"<p>Coverage / 覆盖率　{coverage(pair['before_coverage'])} → {coverage(pair['after_coverage'])}"
-                    "　·　One pair cannot establish the effect of a rule edit. 单次对比无法证明规则修改是变化原因。</p>")
+        if quality := pair.get('quality'):
+            verdict += '<p>' + html.escape(' · '.join(quality['label'].values())) + '</p>'
+        focus = next((r for r in pair['metrics'] if r['id'] == pair['focus']), None)
+        if focus:
+            change = pair.get('strict_reduction')
+            value = 'Unknown / 未知' if change is None else f"{change} {focus['unit']}"
+            verdict += '<p>' + html.escape(f"{focus['label']['en']} · {focus['label']['zh']} · "
+                                         f"Verified difference / 严格减量　{value}") + '</p>'
+        if not quality or quality['code_required']:
+            verdict += f"<p>Coverage / 覆盖率　{coverage(pair['before_coverage'])} → {coverage(pair['after_coverage'])}</p>"
+        verdict += '<p>One pair cannot establish the effect of a rule edit. 单次对比无法证明规则修改是变化原因。</p>'
         for reason in pair['reasons']:
             verdict += '<p class="reason">' + html.escape(reason['en'] + ' ' + reason['zh']) + '</p>'
 
@@ -114,6 +123,8 @@ def export_report(
     if info:
         metrics.update(measures=info['metrics'], failures=info['failures'], reads=info['reads'],
                        issues=info['cards'], checks=(comparison or {}).get('verification', {}).get('checks'))
+        if info.get('scenario_metrics'):
+            metrics['scenario_metrics'] = info['scenario_metrics']
     evidence = '<section><h2>Full run · 全会话统计</h2><p>Input + output + unsplit. Cache reads and writes are separate. Unknown fields are null. Checkpoint settlement is unverified. Source steps are zero-based.</p>'
     for key, value in metrics.items():
         evidence += f'<details><summary>{key}</summary><pre>{html.escape(json.dumps(value, ensure_ascii=False, indent=2))}</pre></details>'

@@ -4,7 +4,7 @@
 
 **Agent Lens aims to help you analyze how general-purpose AI agents behave, evaluate the rules they follow and improve your workflows.**
 
-Today you can replay logs locally to inspect tool calls, file reads and writes, and how an agent responded to a failure. When comparing runs before and after an `AGENTS.md` change, a strict retest still requires test results, evidence that the original cases were retained and coverage data. [Product direction](#product-direction)
+Replay logs locally to inspect file reads, tool time and recovery from failures. Compare independent runs using evidence suited to the task. The current source checks reviews against final drafts, experiment results against a protocol, and code changes against executed tests and coverage. [Try task-specific retests](#product-direction)
 
 [![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -69,7 +69,7 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 2. Preview **Copy suggestion**. Reuse the complete excerpt while it is current. Read again after edits, missing output or context loss, and always keep required checks.
 3. Click **Select retest session** and open [retest-after.jsonl](examples/retest-after.jsonl). Use **Set baseline** if you want to return later. This saves one baseline in this browser at the same host and port. **Clear baseline** removes it.
 
-With no findings, choose **Retest full session** or **Retest task** to compare candidate calls. Verification confirms a decrease in the selected metric. Preserving quality requires independent evidence. Cost differences require complete, comparable [billing records](docs/verification.md#reading-the-result).
+With no findings, choose **Retest full session** or **Retest task** to compare candidate calls or the active time selected in the log. Verification confirms a decrease in the selected metric. Preserving quality requires independent evidence. Cost differences require complete, comparable [billing records](docs/verification.md#reading-the-result).
 
 | [Inspect the repeated reads](docs/context-review.png) | [Check the rerun](docs/retest.png) |
 | --- | --- |
@@ -309,7 +309,14 @@ The server listens on `127.0.0.1`. Agent Lens sends no telemetry. Raw logs stay 
 
 ## Product direction
 
-We plan to tailor acceptance criteria to each task, starting with software development, manuscript revision and computational experiments. Data analysis, literature reviews and everyday office work would follow.
+Run these synthetic examples from the source checkout. The manuscript retains its final citation check with two fewer candidate calls. Both experiment trials stay within tolerance as active tool time falls from 1200 to 900 ms.
+
+```bash
+python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified
+python -m agent_lens compare examples/experiment-before.jsonl examples/experiment-after.jsonl --require-verified
+```
+
+Replace the follow-up with [writing-omitted.jsonl](examples/writing-omitted.jsonl) or [experiment-drift.jsonl](examples/experiment-drift.jsonl) to see exit code 1 for a skipped check or an out-of-tolerance result. Mixed tasks retain every scenario’s checks. Undeclared logs keep the original code checks. Data analysis, literature review and office tasks can use [custom checks](docs/verification.md#task-specific-acceptance) while dedicated profiles are in development.
 
 [Design proposal](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [Metric definitions](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [Implementation plan](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md) (in Chinese)
 
