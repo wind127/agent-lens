@@ -46,6 +46,14 @@ def export_report(
     ) or '<li>No recommendations</li>'
     comparison_html = ""
     if comparison:
+        snapshots = agents.get('snapshots', {})
+        rule_cards = ""
+        if snapshots.get('state') in ('same', 'changed'):
+            rule_cards = (
+                card('AGENTS lines', f"{agents['delta']['lines']:+d}", 'after minus before')
+                + card('AGENTS bytes', f"{agents['delta']['bytes']:+d}", 'after minus before')
+                + card('Focus delta', f"{agents['delta']['focus_score']:+.2f}", 'after minus before')
+            )
         comparison_html = f"""
         <section>
           <h2>AGENTS.md and run comparison</h2>
@@ -53,11 +61,14 @@ def export_report(
             {card('Score delta', f"{delta.get('score_delta', 0):+d}", f"{comparison.get('before', {}).get('rationality_score', 0)} → {comparison.get('after', {}).get('rationality_score', 0)}")}
             {card('Failure delta', f"{delta.get('failures', 0):+d}", 'after minus before')}
             {card('Events delta', f"{delta.get('events', 0):+d}", 'after minus before')}
-            {card('AGENTS lines', f"{agents.get('delta', {}).get('lines', 0):+d}", 'after minus before')}
-            {card('AGENTS bytes', f"{agents.get('delta', {}).get('bytes', 0):+d}", 'after minus before')}
-            {card('Focus delta', f"{agents.get('delta', {}).get('focus_score', 0):+.2f}", 'after minus before')}
+            {rule_cards}
           </div>
         </section>"""
+        if rule_cards:
+            comparison_html += (f"<p>AGENTS.md · Modified / 修改 {snapshots['modified']} · "
+                                f"Added / 新增 {snapshots['added']} · Removed / 移除 {snapshots['removed']}</p>")
+        else:
+            comparison_html += '<p>No complete pair of rule snapshots. 未取得两份完整的规则快照。</p>'
     info = summary.get('context', {}).get('insights')
     if info:
         comparison_html += '<section><h2>Local review · 本机诊断</h2>'
@@ -69,9 +80,26 @@ def export_report(
         comparison_html += '</section>'
     if pair := (comparison or {}).get('verification'):
         heading = 'Verified in this pair · 本次复测已验证' if pair['verified'] else 'Improvement unconfirmed · 尚不能确认优化有效'
-        comparison_html += f'<section><h2>{heading}</h2>'
+        verdict = f'<section><h2>{heading}</h2>'
+        def coverage(value):
+            return f'{value}%' if value is not None else 'Unknown'
+        verdict += (f"<p>Coverage / 覆盖率　{coverage(pair['before_coverage'])} → {coverage(pair['after_coverage'])}"
+                    "　·　One pair cannot establish the effect of a rule edit. 单次对比无法证明规则修改是变化原因。</p>")
         for reason in pair['reasons']:
-            comparison_html += '<p>' + html.escape(reason['en'] + ' ' + reason['zh']) + '</p>'
+            verdict += '<p class="reason">' + html.escape(reason['en'] + ' ' + reason['zh']) + '</p>'
+
+        def result(check, side):
+            count = check[side + '_count']
+            steps = ', '.join(f'#{j+1}' for j in dict.fromkeys(check[side + '_indices']))
+            return f"{check[side]} ({count if count is not None else '?'}) {steps}".strip()
+
+        for i, check in enumerate(pair['checks'], 1):
+            label = check.get('cases', {}).get('label', {})
+            verdict += (f"<div class=\"check\"><b>Test {i} / 测试 {i}</b>　"
+                        + html.escape(result(check, 'before') + ' → ' + result(check, 'after'))
+                        + '<br>' + html.escape('　'.join(label.get(lang, '') for lang in ('zh', 'en'))) + '</div>')
+        comparison_html = verdict + '</section>' + comparison_html
+        comparison_html += '<section><h2>Measured differences · 实测差值</h2>'
         comparison_html += '<table><tr><th>Metric</th><th>Before</th><th>After</th><th>Reduction</th><th>%</th><th>Coverage</th></tr>'
         for row in pair['metrics']:
             cells = [row['label']['en'] + ' · ' + row['unit'], row['before'], row['after'],
@@ -91,6 +119,7 @@ def export_report(
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>__TITLE__</title><style>
 :root{color-scheme:dark;--bg:#0c0f14;--panel:#131720;--subtle:#191f2b;--line:#262e3e;--rule:#1d2432;--text:#edf1f7;--soft:#b4bece;--muted:#8490a6;--accent:#6da8ff;--good:#4dd9b0;--warn:#f5be5b;--bad:#ff7c92}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}main{max-width:1180px;margin:0 auto;padding:36px 22px 64px}h1{font-size:28px;letter-spacing:-.028em;margin:8px 0 6px}h2{font-size:18px;letter-spacing:-.015em;margin:30px 0 12px}p,.muted{color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:10px}.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 14px;min-height:92px;box-shadow:inset 0 1px 0 rgba(255,255,255,.03)}.card span,.card small{display:block;color:var(--muted);font-size:12.5px}.card strong{display:block;font-size:22px;letter-spacing:-.02em;margin:4px 0;color:var(--text)}section{margin-top:24px;overflow:auto}pre{overflow-wrap:anywhere;white-space:pre-wrap;background:var(--subtle);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:800px){.grid{grid-template-columns:1fr}}table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}th,td{padding:9px 12px;border-bottom:1px solid var(--rule);text-align:left}th{color:var(--muted);font-weight:560;background:var(--subtle);font-size:12.5px}.replay{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px}button,select{background:var(--subtle);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 11px;margin-right:6px;cursor:pointer;font:inherit;font-size:13px}button:hover,select:hover{border-color:#3a455a;background:#202736}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}input[type=range]{width:100%;accent-color:var(--accent);margin-top:10px}#replay-log{max-height:330px;overflow:auto;margin-top:12px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;border:1px solid var(--rule);border-radius:8px}.row{padding:6px 9px;border-bottom:1px solid var(--rule);color:var(--soft)}.active{color:var(--accent);background:rgba(109,168,255,.12)}li{margin:7px 0;color:var(--soft)}li.high{color:var(--bad)}li.medium{color:var(--warn)}.badge{display:inline-flex;align-items:center;padding:3px 10px;border:1px solid rgba(109,168,255,.28);background:rgba(109,168,255,.12);border-radius:999px;color:var(--accent);font-size:12px;font-weight:580}
+.reason{color:var(--warn)}.check{padding:10px 12px;background:var(--panel);color:var(--soft);border-bottom:1px solid var(--line);overflow-wrap:anywhere}.check b{color:var(--text)}
 </style></head><body><main>
 <p class="badge">Agent Lens · local review artifact</p><h1>__TITLE__</h1><p>Static HTML report generated locally. Redact prompts, source and tool output before sharing outside your team.</p>
 <div class="cards">__SUMMARY_CARDS__</div>

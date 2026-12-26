@@ -165,10 +165,10 @@ function projectReview(signal) {
     return panel;
   }
   panel.append(el('p','muted',dual('Choose at least two runs of this project. Optional follow-ups pair in listed order. Use matching tasks and checks. ',
-    '选择本项目至少两条会话。可选的优化后会话按列表顺序一一配对，请确保任务与验证条件一致。')+summary.project_option));
+    '选择本项目至少两条基线会话。可选的复测会话按列表顺序一一配对，请确保任务与验证条件一致。')+summary.project_option));
   const inputs = {};
   for (const stage of ['before','after']) {
-    const title=stage==='before'?dual('Baseline','优化前'):dual('Follow-ups','优化后');
+    const title=stage==='before'?dual('Baseline','基线'):dual('Follow-ups','复测');
     const field=el('label','ledger-row series-picker');
     const input=inputs[stage]=el('input','sr-only');
     label(input,title);
@@ -243,10 +243,9 @@ function projectReview(signal) {
       const metrics={sessions:dual('Sessions','会话'),calls:t('calls'),same_text:reasonText('same_text'),
         retries:dual('Failed retries','重试失败'),failures:t('failures'),verified:dual('Passing checks','通过的验证')};
       const heading=el('div','series-heading');
-      heading.append(el('h3','',v.after?dual('Before and after','优化前后对比'):dual('Baseline','优化前')));
-      if(v.after) heading.append(el('span','review-badge '+(v.comparable?'positive':'medium'),
-        dual('Matched check signals','验证信号匹配')+' '+v.matched_checks+'/'+v.pairs.length+
-        (v.comparable?dual(' · descriptive only',' · 仅作描述性对比'):dual(' · not comparable',' · 不具备可比性'))));
+      heading.append(el('h3','',v.after?dual('Baseline and retest','基线与复测'):dual('Baseline','基线')));
+      if(v.after) heading.append(el('span','review-badge info',
+        dual('Matched check signals','测试信号匹配')+' '+v.matched_checks+'/'+v.pairs.length));
       const values=el('dl','series-metrics');
       for (const [k,name] of Object.entries(metrics)) {
         const cell=el('div');
@@ -254,7 +253,12 @@ function projectReview(signal) {
         values.append(cell);
       }
       out.append(heading,values);
-      if (v.verification) out.append(Retest.cohort(v.verification));
+      if (v.after) out.append(el('p','muted',v.comparable ?
+        dual('All pairs are comparable. The totals describe these runs only.',
+          '全部配对均可比较。以上合计只描述本次样本。') :
+        dual('The totals include runs that cannot be compared. Matching checks alone do not establish comparability.',
+          '以上合计含不可比较的会话。仅凭测试信号匹配，无法确定两次运行可比。')));
+      if (v.after && v.verification) out.append(Retest.cohort(v.verification));
       if (!groups.length) out.append(el('p','muted',dual('No recurring signal in this sample.','样本中未发现跨会话重复信号。')));
       for (const g of groups) {
         const line=el('div','series-heading');
@@ -262,7 +266,7 @@ function projectReview(signal) {
           dual('Affected sessions','涉及会话')+' '+g.evidence.length+'/'+v.before.sessions+
             (v.after?' → '+g.after_sessions+'/'+v.after.sessions:'')));
         const rule=el('p','series-rule');
-        rule.append(el('b','','AGENTS.md · '),g.rule[lang]);
+        rule.append(el('b','',dual('Suggested AGENTS.md rule · ','AGENTS.md 建议规则 · ')),g.rule[lang]);
         out.append(line,rule,el('small','muted',g.evidence.map(r=>'S'+r.session+' #'+r.indices.map(i=>i+1).join(', #')).join(' · ')));
         if (g.counterexamples) out.append(el('p','muted',dual('Counterexamples · ','反例 · ')+
           (g.counterexamples.map(n=>'S'+n).join(' · ') || dual('None recorded','未记录'))));

@@ -26,7 +26,7 @@ const Retest = (() => {
     const table = el('table','compare-metrics');
     const names = aggregated ?
       [dual('Metric','指标'), dual('Median reduction','减少量中位数'),dual('Range','减少量范围'),dual('Valid pairs','有效配对')] :
-      [dual('Metric','指标'), dual('Before','优化前'),dual('After','优化后'),dual('Change','差值'),
+      [dual('Metric','指标'), dual('Before','基线'),dual('After','复测'),dual('Change','差值'),
         dual('Change %','变化比例'),dual('Coverage','证据覆盖')];
     const head = table.createTHead().insertRow(), body = table.createTBody();
     for (const title of names) head.append(el('th','',title));
@@ -50,6 +50,11 @@ const Retest = (() => {
     return table;
   }
 
+  function focusRow(data) {
+    if ('focus' in data) return data.metrics.find(row => row.id === data.focus);
+    return data.metrics.find(row => row.id === 'target') || data.metrics.find(row => row.id === 'candidate_calls');
+  }
+
   function comparison(data) {
     const box = el('section','comparison');
     const mode = {same_log:dual('Same log · recognition only','同一日志 · 仅核对识别结果'),
@@ -58,8 +63,11 @@ const Retest = (() => {
     const verified = data.mode === 'rerun' && data.comparable && data.verified;
     const status = verified ? resultText(data) : dual('Improvement unconfirmed','尚不能确认优化有效');
     const scope = id => id || dual('Full session','完整会话');
-    box.append(el('h3',verified ? 'pass' : 'caution',status),
-      el('p','',mode+' · '+scope(data.before_turn)+' → '+scope(data.after_turn)));
+    box.append(el('h3',verified ? 'pass' : 'caution',status));
+    const target = focusRow(data);
+    if (target) box.append(el('p','compare-focus',nameOf(target.label)+' · '+
+      number(target.before)+' → '+number(target.after)+' '+(units()[target.unit] || target.unit)));
+    box.append(el('p','',mode+' · '+scope(data.before_turn)+' → '+scope(data.after_turn)));
     if ('before_completed' in data) {
       const completion = x => x===true ? dual('Completed','已完成') :
         x===false ? dual('Incomplete','未完成') : NA();
@@ -78,17 +86,21 @@ const Retest = (() => {
       const refs = ids => ids?.length ? ' · '+[...new Set(ids)].map(i=>'#'+(i+1)).join(', ') : '';
       row.append(el('code','',title),el('span','',state(c.before,c.before_count)+refs(c.before_indices)+' → '+
         state(c.after,c.after_count)+refs(c.after_indices)));
+      if (c.cases?.label) {
+        const warn = ['changed','missing','invalid'].includes(c.cases.state);
+        row.append(el('small','compare-cases '+(warn ? 'caution' : 'muted'),nameOf(c.cases.label)));
+      }
       box.append(row);
     }
-    box.append(el('p','muted',dual('Difference = before − after. A single pair cannot predict future savings.',
-      '减少量按优化前减优化后计算。单次对比不能预测未来收益。')));
+    box.append(el('p','muted',dual('Reduction = baseline − retest. One pair cannot establish that AGENTS.md caused a change or predict future savings.',
+      '减少量按基线减复测计算。仅凭一组日志无法判断变化是否由 AGENTS.md 引起，也不能预测未来收益。')));
     box.append(metricsTable(data.metrics));
     return box;
   }
 
   function cohort(data) {
     const box = el('section','cohort-qa');
-    box.append(el('h3','',dual('Valid pairs','有效配对')+' '+data.valid_pairs+'/'+data.total_pairs));
+    box.append(el('h3','',dual('Comparable pairs','可比较的配对')+' '+data.valid_pairs+'/'+data.total_pairs));
     if (data.metrics.length) box.append(metricsTable(data.metrics,true));
     if (!data.valid_pairs) box.append(el('p','caution',dual('Improvement unconfirmed','尚不能确认优化有效')));
     data.pairs.forEach((pair,i) => {
@@ -137,7 +149,7 @@ const Retest = (() => {
 
   function resultText(data) {
     if (!data?.verified) return dual('Improvement unconfirmed','尚不能确认优化有效');
-    const target = data.metrics.find(m=>m.id==='target') || data.metrics.find(m=>m.id==='candidate_calls');
+    const target = focusRow(data);
     return dual('Verified by retest','复测已验证') + (target ? ' · '+delta(target.delta,target.unit) : '');
   }
 

@@ -338,6 +338,16 @@ test('insights follow a local fact through the original call, a draft and compar
         await source.locator('.retest-file').setInputFiles(file(name));
         assert.equal((await response).status(),200);
         await page.waitForSelector('.pair-window .comparison');
+        if (name==='after' || name==='swapped') {
+          const focus = await page.innerText('.pair-window .compare-focus');
+          assert.match(focus,zh ? /所选目标/ : /Selected target/);
+          assert.match(focus,/2 → 0/);
+        }
+        if (name==='swapped') {
+          const check = page.locator('.pair-window .compare-check').first();
+          assert.match(await check.locator('span').innerText(),/\(3\).*→.*\(3\)/);
+          assert.match(await check.locator('.compare-cases.caution').innerText(),zh ? /缺少 1/ : /1 missing/);
+        }
         if (shot && name==='after') await captureDemo(page,'.pair-window','comparison');
         await noOverflow();
         const output = await page.innerText('.pair-window');
@@ -349,8 +359,12 @@ test('insights follow a local fact through the original call, a draft and compar
       assert.match(ok,zh ? /减少 2 次/ : /2 fewer calls/);
       assert.match(ok,/2,400/);
       assert.match(ok,/92% → 92%/);
+      assert.match(ok,zh ? /是否由 AGENTS\.md 引起/ : /AGENTS\.md caused a change/);
       assert.match(await page.innerText('#comparison-state'),zh ? /复测已验证/ : /Verified by retest/);
       if (shot) await captureDemo(page,'.audit-overview','verified-overview');
+      const swapped = await retest('swapped');
+      assert.match(swapped,zh ? /尚不能确认优化有效/ : /Improvement unconfirmed/);
+      assert.doesNotMatch(await page.innerText('#comparison-state'),zh ? /复测已验证/ : /Verified by retest/);
       assert.match(await retest('missing',page.locator('.stored-pair')),zh ? /尚不能确认优化有效/ : /Improvement unconfirmed/);
       assert.doesNotMatch(await page.innerText('#comparison-state'),zh ? /复测已验证/ : /Verified by retest/);
       assert.match(await retest('before'),zh ? /同一日志/ : /Same log/);
@@ -567,9 +581,10 @@ test('switch, search, refresh and alias are isolated between tabs and explicit p
   await other.goto(page.url());
   await other.waitForSelector('.event');
   await page.selectOption('#agent-select','antigravity');
-  await page.waitForFunction(()=>document.querySelector('#tool-count').innerText==='6');
+  // Both fixtures have six calls. Wait for the new session before checking its counters.
+  await page.waitForFunction(()=>document.querySelector('#model-name').innerText==='example-model');
+  assert.equal(await page.innerText('#tool-count'),'6');
   assert.match(await page.innerText('#trace-name'),/Untitled/);
-  assert.equal(await page.innerText('#model-name'),'example-model');
   await page.click('[data-view="agents"]');
   assert.match(await page.innerText('#agents'),/Unbound/);
   await page.click('[data-view="evidence"]');
@@ -599,6 +614,9 @@ test('explicit multi-session cohort compares verification and repeat signals', {
   assert.match(text,/2\/2/);
   assert.match(text,/router\.py/);
   assert.match(text,/2 → 0/);
+  assert.match(text,/Comparable pairs 0\/2/);
+  assert.match(text,/Matching checks alone do not establish comparability/);
+  assert.match(text,/Suggested AGENTS\.md rule/);
   assert.equal(await page.locator('.series-metrics dd').count(),6);
   assert.equal(await page.locator('.series-picker span').first().innerText(),'Choose files');
   for (const width of [375,320]) {

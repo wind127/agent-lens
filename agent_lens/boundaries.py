@@ -67,9 +67,42 @@ def correlate(events):
     return pairs, replicas
 
 
+def user_request(event):
+    """Use the same task boundary for grouping and retest fingerprints."""
+    m = event.metadata
+    request = str(event.input).strip() if event.kind == 'prompt' else ''
+    return (event.kind == 'prompt' and not m.get('notification') and not checkpoint(event)
+            and not m.get('continuation') and not _RESUME.match(request)
+            and not request.startswith(('<task-notification>', '<subagent_notification>',
+                                        '<environment_context>', '<turn_aborted>', '# AGENTS.md instructions')))
+
+
+def _codex_turns(events):
+    """Only matched start/end markers establish a boundary for in-turn feedback."""
+    pending, windows = {}, {}
+    for i, event in enumerate(events):
+        m, key = event.metadata, scope(event)
+        if event.source != 'codex':
+            continue
+        marker = m.get('codex_payload_type') if m.get('codex_type') == 'event_msg' else None
+        tid = m.get('turn_id')
+        if marker == 'task_started':
+            pending[key] = (i, tid)
+        elif marker in ('task_complete', 'turn_aborted'):
+            start, original = pending.pop(key, (None, None))
+            if tid and original == tid:
+                for j in range(start, i+1):
+                    if scope(events[j]) == key and events[j].source == 'codex':
+                        windows[j] = tid
+        elif key in pending and tid and pending[key][1] != tid:
+            pending.pop(key)
+    return windows
+
+
 def task_groups(events, pairs, replicas):
     active, groups, at, branch_ids, named_turns = {}, [], {}, {}, {}
     original = {end: i for i, end in pairs.items()}
+    windows = _codex_turns(events)
     for i, event in enumerate(events):
         k, m = scope(event), event.metadata
         turn = active.get(k)
@@ -77,15 +110,14 @@ def task_groups(events, pairs, replicas):
             turn = at.get(original.get(i, replicas.get(i)), turn)
         else:
             request = str(event.input).strip() if event.kind == 'prompt' else ''
-            prompt = (event.kind == 'prompt' and not m.get('notification') and not checkpoint(event)
-                      and not m.get('continuation') and not _RESUME.match(request)
-                      and not request.startswith(('<task-notification>', '<subagent_notification>',
-                                                  '<environment_context>', '<turn_aborted>', '# AGENTS.md instructions')))
-            if turn is None and not prompt and event.kind not in CALLS:
+            prompt = user_request(event)
+            start = i in windows and m.get('codex_payload_type') == 'task_started'
+            if turn is None and not start and not prompt and event.kind not in CALLS:
                 continue
-            explicit = m.get('turn_id') if event.kind in CALLS or prompt else None
+            explicit = windows.get(i, m.get('turn_id')) if start or event.kind in CALLS or prompt else None
             changed = bool(explicit and k in named_turns and explicit != named_turns[k])
-            if not turn or changed or (prompt and (turn['fragment'] or turn['called'])):
+            same_window = i in windows and windows[i] == named_turns.get(k)
+            if start or not turn or changed or (prompt and not same_window and (turn['fragment'] or turn['called'])):
                 named_turns.pop(k, None)
                 branch = branch_ids.setdefault(k, len(branch_ids) + 1)
                 active[k] = turn = dict(id=f'T{len(groups)+1}', indices=[], fragment=not prompt,
@@ -94,6 +126,7 @@ def task_groups(events, pairs, replicas):
             if explicit:
                 named_turns[k] = explicit
             if prompt:
+                turn['fragment'] = False
                 turn['research'] |= bool(_RESEARCH.search(request))
                 turn['recheck'] |= bool(_REVIEW.search(request))
             if event.kind in CALLS:
@@ -106,21 +139,37 @@ def task_groups(events, pairs, replicas):
     return groups, at
 
 
+_UNIT = re.compile(r'\bRan\s+(\d{1,9})\s+tests?\b(?:\s+in\s+[\d.]+s)?\s+(FAILED|OK)\b')
+_RESULT = r'\d{1,9} (?:failed|passed|skipped|errors?|xfailed|xpassed|reruns?|warnings?|deselected)'
+_PYTEST = re.compile(rf'(?im)^[ \t=]*({_RESULT}(?:,[ \t]*{_RESULT})*|no tests ran)'
+                     r'(?:[ \t]+in [\d.]+s(?: \([\d:]+\))?)?[ \t=]*\r?$')
+_NODE = re.compile(r'(?im)^[#ℹ]\s*tests\s+(\d{1,9})\s*$[\s\S]{0,500}?^[#ℹ]\s*fail\s+(\d{1,9})\s*$')
+
+
+def runner_text(output):
+    return re.sub(r'\x1b\[[0-9;]*m', '', str(output)).replace('\\n', '\n').replace('\\r', '\r')
+
+
+def single_summary(text):
+    return sum(1 for pattern in (_UNIT, _PYTEST, _NODE) for _ in pattern.finditer(text)) == 1
+
+
 def _runner_output(output):
     """Require a recognisable runner summary, including when a wrapper escaped newlines."""
-    raw = str(output).replace('\\n', '\n').replace('\\r', '\r')
-    unit = re.search(r'\bRan\s+(\d{1,9})\s+tests?\b(?:\s+in\s+[\d.]+s)?\s+(FAILED|OK)\b', raw)
+    raw = runner_text(output)
+    unit = _UNIT.search(raw)
     if unit:
-        skipped = re.match(r'\s*\([^)]*skipped=[1-9]', raw[unit.end():])
+        skipped = re.match(r'[ \t]*\([^)\n]*=[1-9]', raw[unit.end():])
         state = 'error' if unit[2] == 'FAILED' else 'unknown' if skipped else 'ok'
         return 'unittest', state, int(unit[1])
-    pytest = re.search(r'(?im)^\s*=*\s*((?:\d{1,9} (?:failed|passed|skipped|errors?)(?:,\s*)?)+)'
-                       r'(?:\s+in [\d.]+s)?\s*=*\s*$', raw)
+    pytest = _PYTEST.search(raw)
     if pytest:
-        return ('pytest', 'error' if re.search('failed|error', pytest[1]) else
-                'unknown' if re.search(r'\b[1-9]\d* skipped\b', pytest[1]) else 'ok',
-                sum(map(int, re.findall(r'\d+', pytest[1]))))
-    node = re.search(r'(?im)^[#ℹ]\s*tests\s+(\d{1,9})\s*$[\s\S]{0,500}?^[#ℹ]\s*fail\s+(\d{1,9})\s*$', raw)
+        results = [(int(n), k) for n, k in re.findall(r'(\d+) (\w+)', pytest[1].lower())
+                   if k not in ('warning', 'warnings', 'deselected') and int(n)]
+        failed = any(k in ('failed', 'error', 'errors') for _, k in results)
+        passed = results and all(k == 'passed' for _, k in results)
+        return 'pytest', 'error' if failed else 'ok' if passed else 'unknown', sum(n for n, _ in results)
+    node = _NODE.search(raw)
     if node:
         skipped = re.search(r'(?im)^[#ℹ]\s*(?:skipped|cancelled|todo)\s+[1-9]', raw[node.start():])
         return 'node --test', 'error' if int(node[2]) else 'unknown' if skipped else 'ok', int(node[1])
@@ -137,9 +186,12 @@ def test_runs(event, result, call):
     runner, verdict, count = _runner_output(result.output)
     if any(op.get('echo') for op in ops):
         runner, verdict, count = '', '', None
-    if not tests and pending and runner and (call['index'] != call['end'] or result.output):
-        hints = [op for op in pending if op.get('runner') == runner]
-        target = hints[0].get('target') if len(hints) == 1 else ''
+    # A single summary cannot identify which of two possible commands ran.
+    candidates = [op for op in pending if not op.get('runner') or op['runner'] == runner]
+    if tests and candidates:
+        runner, verdict, count = '', '', None
+    elif not tests and pending and runner and (call['index'] != call['end'] or result.output):
+        target = candidates[0].get('target', '') if len(candidates) == 1 else ''
         tests = [dict(mode='test', order=None, target=target, runner=runner)]
     rows = []
     for op in tests:

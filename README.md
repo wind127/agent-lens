@@ -33,6 +33,8 @@ Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --n
 <details>
 <summary>Install the v0.10.0 wheel without Git</summary>
 
+For `preflight`, `compare --require-verified` and the expanded evaluation suite, run the current source checkout as shown above. These additions came after v0.10.0.
+
 ```bash
 python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.10.0/agent_lens-0.10.0-py3-none-any.whl
 python -m agent_lens serve
@@ -63,9 +65,20 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 | Reads of the same excerpt | 3 | 1 |
 | Combined tool time | 1,660 ms | 1,420 ms |
 | Passing test targets | 2 of 2 | 2 of 2 |
+| Passing cases across both targets | 6 | 6 |
 | Test coverage | 92% | 92% |
 
-**Try to disprove it.** Select [retest-missing.jsonl](examples/retest-missing.jsonl). One required test target is missing, so the app withholds the verdict. Open [retest-unknown.jsonl](examples/retest-unknown.jsonl) as the main trace to see how incomplete output is handled.
+**Check a single log first.** Run `python -m agent_lens preflight --before examples/retest-before.jsonl` to see missing fields and unresolved rereads. Add `--json` for per-turn counts. Preflight reads only the selected files and omits prompts, commands, paths and session IDs. See [local preflight](docs/verification.md#local-preflight).
+
+**Can six passing tests hide a missing case?** Select [retest-swapped.jsonl](examples/retest-swapped.jsonl) from the current source tree. Both commands still report `3 passed` and coverage stays at 92%. The first target replaced `test_fallback` with `test_extra_option`. Agent Lens reports **2 retained, 1 missing, 1 added** and leaves the improvement unconfirmed.
+
+```bash
+python -m agent_lens compare examples/retest-before.jsonl examples/retest-swapped.jsonl
+```
+
+Add `--require-verified` to exit 1 unless the pair verifies a reduction. The example above exits 1 with this flag. Substitute [retest-after.jsonl](examples/retest-after.jsonl) to get 0. Capture verbose pytest or unittest results, or attach `metadata.test_ids` to each normalized result event. A passing count alone cannot identify the cases.
+
+Try [retest-missing.jsonl](examples/retest-missing.jsonl) to drop a whole target. Open [retest-unknown.jsonl](examples/retest-unknown.jsonl) as the main trace to inspect incomplete output.
 
 The 240 ms difference describes these two runs. Neither log attributes tokens or charges to the reads. The baseline stores fingerprints, scope, evidence references and measurements, without log text or keys. Reanalyzing a single log tests recognition only. [See the measurement and comparison rules](docs/verification.md#english).
 
@@ -203,7 +216,7 @@ Open **AI review → Project · compare sessions**. Choose both `series-before-*
 
 <p align="center"><img src="docs/project-review.png" alt="Two matched pairs show tool calls falling from 12 to 6, two passing checks in each group and suggested rules for exec_command and src/router.py" width="100%"></p>
 
-Tool calls fall from **12 to 6**, and both pairs repeat the same passing checks. The dashboard shows **2/2 matched checks** and **0/2 valid pairs**. These older examples lack the starting revision, cache state and other conditions needed to confirm improvement. Expand a pair for the reasons. With comparable runs, the report shows the median and range of the paired differences.
+Tool calls fall from **12 to 6**. The dashboard shows **Matched check signals 2/2** and **Comparable pairs 0/2**. The passing test targets match, but these older examples lack case IDs, the starting revision and cache state. Expand a pair for the reasons. With comparable runs, the report shows the median and range of the paired differences.
 
 <details>
 <summary>Run the project comparison in a terminal</summary>
@@ -229,7 +242,7 @@ python -m agent_lens compare examples/revisions/before.jsonl examples/revisions/
 | Review score | 80 | 100 | +20 |
 | Failure signals | 1 | 0 | −1 |
 
-The revised `AGENTS.md` is **7 lines and 242 bytes shorter**. The comparison also tracks headings, bullets, focus score and token counts. A single pair of runs can highlight a difference. Repeat the task before attributing the change to your instructions.
+The snapshots show **1 modified file**, 7 lines and 242 bytes shorter. Agent Lens compares relative paths and content fingerprints, so it also detects edits that keep the same byte count. A partial scan leaves the change unknown. These traces lack the case evidence needed to verify an improvement. A single comparison cannot establish that the rules caused the score change.
 
 ### Export a shareable HTML report
 
@@ -258,7 +271,7 @@ The session picker uses local file metadata and indexes, including Codex’s ses
 python -m agent_lens eval
 ```
 
-The 16 deterministic cases cover session replay, useful rereads, failed retries and rule changes. They run without a model.
+The [19 deterministic cases](evals/README.md) cover session replay, useful rereads, failed retries, rule changes and retests with preserved, replaced or missing tests. They run without a model.
 
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>

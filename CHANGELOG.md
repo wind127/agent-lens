@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Check selected logs with `preflight` without displaying their text. Keep mid-turn replies within matching Codex turn markers.
+- 新增 `preflight` 本地预检，按轮次输出统计并隐藏日志原文。Codex 轮次标记配对时，中途答复归入原轮次。
+
+- Check the executed cases for each test target in a retest. Matching counts alone leave the result unconfirmed. Recompute saved baselines from the original logs.
+- Compare selected AGENTS.md snapshots by content and use `compare --require-verified` to check the verdict in scripts. See the [verification guide](docs/verification.md).
+- 复测会逐项核对实际执行的用例。仅有通过数量时保留指标差值，无法确认改进。旧基线需要用原日志重算。
+- 可按文件内容比较两份 AGENTS.md 快照。脚本可用 `compare --require-verified` 检查复测结论，详见[验证指南](docs/verification.md#简体中文)。
+
 ## 0.10.0 · 2026-12-22
 
 - Review task boundaries, test failures and recoveries alongside reread reasons, measured time, usage and missing evidence. Follow a finding back to its call and result.

@@ -33,6 +33,8 @@ python -m agent_lens serve
 <details>
 <summary>不用 Git，直接安装 v0.10.0 的 wheel 包</summary>
 
+`preflight`、`compare --require-verified` 和扩展后的评测集是在 v0.10.0 之后加入的。使用这些功能时，请按上方步骤运行当前源码。
+
 ```bash
 python -m pip install --upgrade https://github.com/wind127/agent-lens/releases/download/v0.10.0/agent_lens-0.10.0-py3-none-any.whl
 python -m agent_lens serve
@@ -63,9 +65,20 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 | 同一片段读取次数 | 3 | 1 |
 | 工具用时之和 | 1,660 毫秒 | 1,420 毫秒 |
 | 通过的测试目标 | 2/2 | 2/2 |
+| 两组通过的用例总数 | 6 | 6 |
 | 测试覆盖率 | 92% | 92% |
 
-**再试一个反例。** 换成 [retest-missing.jsonl](examples/retest-missing.jsonl)，虽然读取次数也减少了，但漏跑了一组必要测试，页面会提示「尚不能确认优化有效」。用「打开日志」加载 [retest-unknown.jsonl](examples/retest-unknown.jsonl)，还可以查看输出缺失时的判断依据。
+**先用一份日志检查证据。** 运行 `python -m agent_lens preflight --before examples/retest-before.jsonl --lang zh`，查看缺失字段和无法核对的重读数量。加 `--json` 可查看逐轮统计。预检只读指定文件，不输出任务原文、命令、文件路径或会话标识。详见[预检说明](docs/verification.md#本地预检)。
+
+**六个用例都通过了，怎么还会漏测？** 换成当前源码里的 [retest-swapped.jsonl](examples/retest-swapped.jsonl)。两条命令仍各自显示 `3 passed`，覆盖率也保持在 92%。但第一组把 `test_fallback` 换成了 `test_extra_option`。页面会提示**保留 2 个用例，缺少 1 个，新增 1 个**，尚不能确认优化有效。
+
+```bash
+python -m agent_lens compare examples/retest-before.jsonl examples/retest-swapped.jsonl --lang zh
+```
+
+加上 `--require-verified` 后，只有确认目标指标下降才返回 0。上面的反例加此参数会返回 1，把复测文件换成 [retest-after.jsonl](examples/retest-after.jsonl) 则返回 0。请保留 pytest 或 unittest 的逐条测试结果，或在每次标准化结果事件中提供 `metadata.test_ids`。仅凭通过数量无法核对用例。
+
+换成 [retest-missing.jsonl](examples/retest-missing.jsonl) 可查看漏跑整组测试的情况。用「打开日志」加载 [retest-unknown.jsonl](examples/retest-unknown.jsonl)，可查看输出缺失时的判断依据。
 
 少用 240 毫秒只是这一组运行的实测差值。两份日志都没有记录这几次读取对应的 Token 和费用。基线在浏览器中保存指纹、范围、步骤引用和指标，不保存日志原文或密钥。相同日志重算只能核对识别变化。详见[指标、证据与复测条件](docs/verification.md#简体中文)。
 
@@ -203,7 +216,7 @@ python -m agent_lens serve --file examples/series-before-1.jsonl --project examp
 
 <p align="center"><img src="docs/project-review.zh-CN.png" alt="两对会话的工具调用从 12 次降至 6 次，前后各通过两项检查，并给出针对 exec_command 和 src/router.py 的规则建议" width="100%"></p>
 
-这四份合成样例中，工具调用从 **12 次降至 6 次**，两对会话也都复跑并通过了相同的检查。页面会同时显示 **验证信号匹配 2/2** 和 **有效配对 0/2**。因为这些旧样例没有记录代码起点、缓存状态等复测条件，尚不能确认优化有效。展开各组可查看原因。存在可比样本时，还会显示配对差值的中位数和范围。
+这四份合成样例中，工具调用从 **12 次降至 6 次**。页面会同时显示 **测试信号匹配 2/2** 和 **可比较的配对 0/2**。两对会话通过的测试目标相同，但旧样例缺少用例标识、代码起点和缓存状态。展开各组可查看原因。存在可比样本时，还会显示配对差值的中位数和范围。
 
 <details>
 <summary>用命令行对比多次会话</summary>
@@ -229,7 +242,7 @@ python -m agent_lens compare examples/revisions/before.jsonl examples/revisions/
 | 运行评分 | 80 | 100 | +20 |
 | 失败信号 | 1 | 0 | −1 |
 
-修改后的 `AGENTS.md` **少了 7 行、242 字节**。对比结果还包括标题数、列表项数、聚焦评分和 Token 用量。一次对比只能说明两次运行存在差异。要判断改动是否真的有效，建议重复执行同一任务。
+两份快照显示**修改了 1 个规则文件**，少了 7 行、242 字节。Agent Lens 会按相对路径核对内容指纹，文件大小没变也能识别改动。扫描不完整时，变更情况标为未知。这组日志缺少用例证据，尚不能确认优化有效。单次对比也无法证明评分变化由规则改动引起。
 
 ### 导出可分享的 HTML 报告
 
@@ -258,7 +271,7 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 python -m agent_lens eval
 ```
 
-16 个可重复运行的评测用例覆盖会话回放、有价值的回读、失败重试和规则变更，无需模型即可运行。
+[19 个可重复运行的评测用例](evals/README.md)覆盖会话回放、有价值的回读、失败重试、规则变更，以及复测时保留原用例、替换用例和漏跑整组测试的情况。无需模型即可运行。
 
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>
