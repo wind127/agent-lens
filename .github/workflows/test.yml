@@ -45,6 +45,6 @@ jobs:
           python -m pip wheel . --no-deps --wheel-dir "$RUNNER_TEMP/dist"
           cd "$RUNNER_TEMP"
           python -m venv wheel-check
-          wheel-check/bin/python -m pip install --no-index --no-deps dist/agent_lens-*.whl
+          wheel-check/bin/python -m pip install --no-index --no-deps dist/*.whl
           wheel-check/bin/agent-lens analyze "$(wheel-check/bin/agent-lens sample)" --json
           wheel-check/bin/agent-lens eval

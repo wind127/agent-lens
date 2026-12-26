@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/agent-lens
+      url: https://pypi.org/p/agent-lens-replay
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -56,7 +56,7 @@ jobs:
       - name: Smoke-test built wheel in clean venv
         run: |
           python -m venv "$RUNNER_TEMP/wheel-test"
-          "$RUNNER_TEMP/wheel-test/bin/python" -m pip install dist/agent_lens-*.whl
+          "$RUNNER_TEMP/wheel-test/bin/python" -m pip install dist/*.whl
           "$RUNNER_TEMP/wheel-test/bin/agent-lens" --help
           "$RUNNER_TEMP/wheel-test/bin/agent-lens" eval
       - name: Publish to PyPI (Trusted Publisher)
