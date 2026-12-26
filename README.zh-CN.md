@@ -1,6 +1,6 @@
 # Agent Lens
 
-[English](README.md) · **简体中文** · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.1 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.10.1) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
+[English](README.md) · **简体中文** · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.11.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.11.0) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
 
 **Agent Lens 是面向通用 AI Agent 的行为分析、规则评估与工作流优化工具。**
 
@@ -86,16 +86,16 @@ python -m agent_lens serve
 ```
 
 <details>
-<summary>不用 Git，直接安装 v0.10.1 的 wheel 包</summary>
+<summary>不用 Git，直接安装 v0.11.0 的 wheel 包</summary>
 
-稳定版可从 PyPI 安装。下文的验收表单、按登记编号配对和规则效果评估需要本版源码或对应候选包。
+0.11.0 已包含验收表单、按登记编号配对和规则效果评估。可用以下命令从 PyPI 安装指定版本。
 
 ```bash
-python -m pip install "agent-lens-replay==0.10.1"
+python -m pip install "agent-lens-replay==0.11.0"
 python -m agent_lens serve
 ```
 
-[PyPI 文件页](https://pypi.org/project/agent-lens-replay/0.10.1/#files)提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
+[PyPI 文件页](https://pypi.org/project/agent-lens-replay/0.11.0/#files)提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
 
 </details>
 

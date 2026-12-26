@@ -1,6 +1,6 @@
 # Agent Lens
 
-**English** · [简体中文](README.zh-CN.md) · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.1 release](https://github.com/wind127/agent-lens/releases/tag/v0.10.1) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
+**English** · [简体中文](README.zh-CN.md) · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.11.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.11.0) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
 
 **Agent Lens helps you analyze AI agent behavior, evaluate rules and improve workflows.**
 
@@ -86,16 +86,16 @@ Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --n
 ```
 
 <details>
-<summary>Install the v0.10.1 wheel without Git</summary>
+<summary>Install the v0.11.0 wheel without Git</summary>
 
-Install the stable version from PyPI. The acceptance form, registered log import and rule studies require this checkout or its corresponding candidate build.
+Version 0.11.0 includes the acceptance form, registered log import and rule studies. To install this exact version from PyPI, run the following commands.
 
 ```bash
-python -m pip install "agent-lens-replay==0.10.1"
+python -m pip install "agent-lens-replay==0.11.0"
 python -m agent_lens serve
 ```
 
-[PyPI](https://pypi.org/project/agent-lens-replay/0.10.1/#files) lists file hashes. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
+[PyPI](https://pypi.org/project/agent-lens-replay/0.11.0/#files) lists file hashes. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
 
 </details>
 

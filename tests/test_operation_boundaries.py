@@ -224,7 +224,7 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(data['replicas'], {2: 0, 3: 1})
 
     def test_codex_patch_receipt_and_background_replay_are_not_new_calls(self):
-        patch = step('file_write', '*** Begin Patch\n*** Update File: F:/Workspace/agent-lens-review/app.py\n*** End Patch',
+        patch = step('file_write', '*** Begin Patch\n*** Update File: D:/Fixtures/sample-project/app.py\n*** End Patch',
                      key='p', tool='apply_patch', record_role='custom_tool_call')
         receipt = step('file_write', {'app.py': {}}, key='p', tool='apply_patch',
                        record_role='patch_apply_end', status='ok')
