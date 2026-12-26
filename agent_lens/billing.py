@@ -2,8 +2,9 @@
 import re
 from decimal import Decimal, localcontext
 from math import isfinite
+from statistics import median
 
-from .accounting import MONEY, _charge, _charge_total, bi
+from .accounting import MONEY, _charge, _charge_total, bi, valid_counters
 
 
 def _bill(event):
@@ -34,7 +35,7 @@ def snapshot(events, selected, metrics, fingerprint, replicas=None):
         if i in replicas:
             continue
         meta = events[i].metadata
-        uncertain |= bool(meta.get('billing_conflict'))
+        uncertain |= bool(meta.get('billing_conflict')) or not valid_counters(events[i])
         if 'billing_expected_records' in meta:
             declarations.append(meta['billing_expected_records'])
         basis = meta.get('usage_basis', 'record')
@@ -89,7 +90,7 @@ def _validated(base):
     measured = base.get('measured')
     if (not isinstance(usage, list) or not usage or usage != evidence.get('cost') or evidence.get('usage_updates')
             or not isinstance(measured, dict) or measured.get('scope') != base.get('scope')
-            or measured.get('usage') != len(usage)
+            or type(measured.get('usage')) is not int or measured['usage'] != len(usage)
             or not all(type(i) is int and i >= 0 for i in usage) or len(set(usage)) != len(usage)):
         return None
     for key in ('expected_records', 'usage_records', 'billed_records'):
@@ -109,6 +110,29 @@ def _coverage(base):
         return '?'
     counts = (bill.get(k) for k in ('billed_records', 'usage_records', 'expected_records'))
     return '/'.join(str(n) if type(n) is int and 0 <= n <= 1e18 else '?' for n in counts)
+
+
+def distribution(charges, expected):
+    """Never infer a total for an unobserved or incomparable part of a cohort."""
+    with localcontext(MONEY):
+        deltas = [a-b for a, b in charges]
+        complete = bool(charges) and len(charges) == expected
+        return dict(n=len(charges), subset=not complete,
+                    median=float(median(deltas)) if deltas else None,
+                    min=float(min(deltas)) if deltas else None, max=float(max(deltas)) if deltas else None,
+                    total_before=float(sum(a for a,b in charges)) if complete else None,
+                    total_after=float(sum(b for a,b in charges)) if complete else None,
+                    total_reduction=float(sum(deltas)) if complete else None)
+
+
+def effect_distribution(rows, expected):
+    """Use decimal subtotals for group, time window and recommendation alike."""
+    charges = []
+    for row in rows:
+        cost = row['resources']['cost']
+        if row['reduction'] is not None and cost['delta'] is not None:
+            charges.append((Decimal(cost['before_decimal']), Decimal(cost['after_decimal'])))
+    return distribution(charges, expected)
 
 
 def compare(before, after, mode):

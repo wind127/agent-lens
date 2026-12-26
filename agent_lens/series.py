@@ -84,7 +84,8 @@ def review_series(before, after, project, after_project=None, *, pair_plan=None,
         raise ValueError('Select at least two distinct baseline sessions.')
     after = align(before, after, pair_plan)
     study = study_for(pair_plan, effect_plan)
-    complete = bool(after) and all(trace is not None for trace in after)
+    complete = (bool(after) and all(trace is not None for trace in after)
+                and (study is None or len(effect_plan['pairs']) == len(before)))
     initial = read_instructions(project)
     scans = [initial, read_instructions(after_project) if after_project else initial]
     if not all(scan.root for scan in scans):
@@ -142,7 +143,7 @@ def review_series(before, after, project, after_project=None, *, pair_plan=None,
                       delta={k:stats[1][k]-v for k,v in stats[0].items()} if complete else None,
                       pairs=paired, verification=verification, matched_checks=matched,
                       matched_acceptance=verification['matched_acceptance'],
-                      comparable=verification['valid_pairs']==len(before),
+                      comparable=complete and verification['valid_pairs']==len(before),
                       rules=[dict(files=len(scan.documents),lines=sum(d['stats']['lines'] for d in scan.documents))
                              for scan in scans] if after_project else None)
     review = dict(metrics={**stats[0], 'rule_files':len(scans[0].documents)}, project_status='selected',

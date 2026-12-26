@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from decimal import Context, Decimal, localcontext
 from math import isfinite
+import re
 
 from .acceptance import recorded
 from .activity import inline_start
@@ -65,6 +66,8 @@ def read_stats(rows):
 def _charge(event):
     m = event.metadata
     bill = m.get('billing')
+    # A replay fragment can carry a cache increment without another input
+    # increment. Validate complete counters in the ledgers, not per fragment.
     if not isinstance(bill, dict):
         return None
     amount = bill.get('amount')
@@ -79,7 +82,70 @@ def _charge(event):
             and bill.get('model') == m.get('model') and bill.get('cache_relation') in ('included', 'separate', 'none')
             and type(amount) in (float, int) and 0 <= amount <= 1e12 and isfinite(amount)):
         return Decimal(str(amount))
-    return None
+
+
+def valid_counters(event):
+    m = event.metadata
+    cache = [m.get(k, 0) for k in ('cache_read_tokens', 'cached_input_tokens', 'cache_write_tokens')]
+    if any(type(n) is not int or n < 0 for n in (event.tokens_in, event.tokens_out,
+                                                m.get('unsplit_tokens', 0), *cache)):
+        return False
+    if ('cache_read_tokens' in m and 'cached_input_tokens' in m and cache[0] != cache[1]):
+        return False
+    return m.get('cache_relation') != 'included' or max(cache[:2]) <= event.tokens_in
+
+
+def usage_snapshot(events, selected, metrics, fingerprint, replicas):
+    """Usage coverage is independent of whether a model request has an invoice."""
+    refs = set(metrics['evidence']['tokens'])
+    bases, counts = set(), []
+    uncertain = bool(metrics['evidence'].get('usage_updates'))
+    for i in selected:
+        event = events[i]
+        meta = event.metadata
+        if i in replicas:
+            continue
+        if 'usage_expected_records' in meta:
+            counts.append(meta['usage_expected_records'])
+        basis = meta.get('usage_basis', 'record')
+        if basis == 'superseded' and i not in refs:
+            continue
+        uncertain |= (not valid_counters(event) or bool(meta.get('usage_missing'))
+                      or meta.get('usage_role') == 'CHECKPOINT' or basis in ('older_or_reset', 'reset', 'snapshot'))
+        cached = any(meta.get(k) for k in ('cached_input_tokens', 'cache_read_tokens', 'cache_write_tokens'))
+        if i not in refs:
+            uncertain |= cached
+            continue
+        relation = meta.get('cache_relation', {'codex': 'included', 'claude_code': 'separate'}.get(event.source))
+        if relation is None and not cached:
+            relation = 'none'
+        if (basis not in ('record', 'response') or relation not in ('none', 'separate', 'included')
+                or (cached and relation == 'none') or not recorded(meta.get('model'))):
+            uncertain = True
+        else:
+            bases.add(fingerprint((meta['model'], relation)))
+    expected = None
+    if counts and all(type(n) is int and n > 0 and n == counts[0] for n in counts):
+        expected = counts[0]
+    complete = not uncertain and len(bases) == 1 and expected == len(refs)
+    return dict(expected_records=expected, usage_records=len(refs), total=metrics['tokens'],
+                basis=bases.pop() if complete else None)
+
+
+def complete_usage(run):
+    data = run.get('usage')
+    measured = run.get('measured')
+    indices = run.get('evidence', {}).get('tokens')
+    if (not isinstance(data, dict) or not isinstance(data.get('basis'), str)
+            or not re.fullmatch('[0-9a-f]{64}', data['basis'])
+            or not isinstance(indices, list) or not indices or run['evidence'].get('usage_updates')
+            or not all(type(i) is int and i >= 0 for i in indices) or len(set(indices)) != len(indices)
+            or not isinstance(measured, dict) or measured.get('scope') != run.get('scope')):
+        return False
+    counts = (data.get('expected_records'), data.get('usage_records'), measured.get('usage'))
+    return (all(type(n) is int and n == len(indices) for n in counts)
+            and type(data.get('total')) is int and data['total'] > 0
+            and data['total'] == run['metrics'].get('tokens'))
 
 
 # The numeric API accepts up to 19 integer digits and floats down to 5e-324.

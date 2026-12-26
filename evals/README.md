@@ -2,7 +2,7 @@
 
 ## Deterministic suite
 
-Run `python -m agent_lens eval` at the repository root. The [30 deterministic cases](cases.json) use fixed canonical, Codex, Antigravity, Cursor, Cline, OpenCode and AGENTS.md revision fixtures. Three cases compare the same [baseline](../examples/retest-before.jsonl) with different retests.
+Run `python -m agent_lens eval` at the repository root. The [33 deterministic cases](cases.json) use fixed canonical, Codex, Antigravity, Cursor, Cline, OpenCode and AGENTS.md revision fixtures. Three cases compare the same [baseline](../examples/retest-before.jsonl) with different retests.
 
 | Retest | First target | Second target | Comparable | Verified |
 | --- | --- | --- | --- | --- |
@@ -49,6 +49,16 @@ In a comparison case, `verification` requires `verified`, `comparable` and the o
 2. Change one factor per pair. Capture independent runs. Run the baseline first in one pair and the retest first in the next. Replaying a single export cannot supply a second observation.
 3. Check comparability with `preflight --require-comparable`. Use `compare --require-verified` to require a decrease. Keep missing and excluded pairs in the count with their reasons. Report signed reductions within matching conditions and units.
 4. Report real observations separately from the synthetic suite. Without authorized samples, report only the logic checks.
+
+### Registered changes
+
+The final three cases use the same [paired study procedure](../docs/verification.md#study-a-rule-or-workflow) as local preflight. The answers below apply only to the synthetic groups.
+
+| Study | Evidence | Expected decision |
+| --- | --- | --- |
+| [Batch lookups](../examples/effects/plan.json) | Two pairs, opposite orders, 400 ms less per pair, both checks retained | `keep` |
+| [Total spending](../examples/effects/rule-plan.json) | $2 + $2 + $2 becomes $1 + $1 + $5. The median saving is $1 and the total saving is −$1 | `unproven` |
+| [Quality regression](../examples/effects/rule-regression-3.jsonl) | The new total is $3. Accuracy in pair 3 drops by three percentage points, one more than permitted | `restore` |
 
 ## Review rubric
 

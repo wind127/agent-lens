@@ -26,10 +26,32 @@ def _verification_check(pair, expected):
     return dict(key='verification', expected=expected, actual=actual, ok=ok)
 
 
+def _study_check(root, case):
+    from .pairing import load_plan
+    from .preflight import preflight
+    spec = case['study']
+    result = preflight([root / f for f in spec['before']], [root / f for f in spec['after']],
+                       pair_plan=load_plan(root / spec['selection']),
+                       effect_plan=load_plan(root / spec['plan'], effects=True))['effects']
+    actual = dict(planned=result['planned'], comparable=result['resource_pairs'])
+    if len(result['groups']) == 1:
+        group = result['groups'][0]
+        decision = result['recommendations'][0]
+        actual.update(linked=group['linked'], preserved=group['preserved'], metric=decision['metric'],
+                      statistic=decision['statistic'], difference=decision['difference'], decision=decision['decision'])
+    expected = case['expect']
+    return dict(key='study', expected=expected, actual=actual,
+                ok=json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True))
+
+
 def run_evaluation(cases_path: Path) -> dict:
     cases = json.loads(cases_path.read_text(encoding='utf-8'))
     results = []
     for case in cases:
+        if 'study' in case:
+            check = _study_check(cases_path.parent.parent, case)
+            results.append(dict(name=case['name'], passed=check['ok'], checks=[check]))
+            continue
         if case.get('compare'):
             spec = case['compare']
             root = cases_path.parent.parent

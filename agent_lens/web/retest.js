@@ -18,8 +18,10 @@ const Retest = (() => {
   }
   const primary = metric => ({
     activity_ms:dual('Active time','活动时长'), candidate_calls:dual('Candidate calls','候选调用次数'),
+    cost:dual('Billed cost','账单费用'), tokens:dual('Token usage','Token 用量'),
     failed_calls:dual('Failed calls','失败调用')
   })[metric] || NA();
+  const primaryUnit = metric => ({activity_ms:'ms',cost:'USD',tokens:'Token'})[metric] || dual('calls','次');
   const units = () => ({
     call: dual('calls', '次'), count: dual('items', '项'), byte: dual('bytes', '字节'),
     ms:'ms', token: 'Token', path: dual('paths', '条路径'), USD:'USD',
@@ -300,7 +302,7 @@ const Retest = (() => {
     const target = data.baseline.issues?.[data.issue];
     const metric = data.issue ? target?.metric : data.baseline.task?.primary_metric;
     const observed = data.issue ? data.baseline.targets?.[target?.target]?.count : data.baseline.metrics?.[metric];
-    const hint = metric ? primary(metric)+(metric==='activity_ms'?' (ms)':'')+' '+number(observed) : target?.code || '';
+    const hint = metric ? primary(metric)+' ('+primaryUnit(metric)+') '+number(observed) : target?.code || '';
     wrap.append(el('b','',[dual('Saved baseline','已存基线'),data.turn || dual('Full session','完整会话'),
       stale ? older() : scenarios(data.baseline.task.scenarios),stale ? '' : hint,
       data.issue,data.baseline.version].filter(Boolean).join(' · ')),
@@ -308,5 +310,5 @@ const Retest = (() => {
     return wrap;
   }
 
-  return {controls, cohort, stored, resultText, scenarios, older, noCoverage, primary};
+  return {controls, cohort, stored, resultText, scenarios, older, noCoverage, primary, primaryUnit, number};
 })();

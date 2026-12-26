@@ -53,6 +53,8 @@ def scenarios(names, lang):
 
 
 def unit_name(unit, lang):
+    if unit == 'token':
+        return 'Token'
     if unit == 'batch':
         return '批' if lang == 'zh' else 'batches'
     return ('次' if lang == 'zh' else 'calls') if unit == 'call' else unit

@@ -48,6 +48,23 @@ class ProjectTests(unittest.TestCase):
         self.assertNotIn('private-', json.dumps(verification))
         self.assertNotIn('effects', json.dumps(result['review']))
 
+    def test_missing_planned_baseline_never_looks_like_a_complete_total(self):
+        from agent_lens.pairing import load_plan
+        folder = self.root/'effects'
+        supplied = {side: [load_events(folder/f'rule-{side}-{i}.jsonl') for i in (1, 2)]
+                    for side in ('before', 'after')}
+        labels = ['run-1', 'run-2']
+        design = load_plan(folder/'rule-plan.json', effects=True)
+        result = review_series(**supplied, project=self.root, pair_plan=dict(before=labels, after=labels),
+                               effect_plan=design)['evaluation']
+        self.assertFalse(result['comparable'])
+        self.assertIsNone(result['delta'])
+        group = result['verification']['groups'][0]
+        charge = next(row for row in group['metrics'] if row['id']=='cost')
+        self.assertEqual(1, charge['median'])
+        self.assertIsNone(charge['total_reduction'])
+        self.assertEqual(3, result['verification']['effects']['planned'])
+
     def test_missing_checks_and_mirror(self):
         with self.assertRaises(ValueError):
             review_series([self.before[0],self.before[0]],[],self.root)

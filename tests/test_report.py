@@ -14,6 +14,37 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReportTests(unittest.TestCase):
+    def test_effect_decisions_link_to_checks_without_private_content_or_edits(self):
+        from agent_lens.preflight import preflight
+        from agent_lens.pairing import load_plan
+        from agent_lens.report import write_effect_report
+        folder = ROOT/'examples/effects'
+        policy = ROOT/'examples/rule-project'
+        files = [p for p in policy.rglob('*') if p.is_file()]
+        originals = {p: p.read_bytes() for p in files}
+        def paths(stage):
+            return [folder/f'rule-{stage}-{i}.jsonl' for i in (1,2,3)]
+        after = paths('after')
+        def report():
+            return preflight(paths('before'), after, pair_plan=load_plan(folder/'rule-pairs.json'),
+                             effect_plan=load_plan(folder/'rule-plan.json', effects=True))['effects']
+        with tempfile.TemporaryDirectory() as tmp:
+            for suffix, decision, detail in (('after', '收益未证实', '总费用上升'),
+                                              ('regression', '恢复原方案', '质量退化超出容差')):
+                after[2] = folder/f'rule-{suffix}-3.jsonl'
+                page = Path(tmp)/(suffix+'.html')
+                data = report()
+                write_effect_report(data, page, 'zh')
+                source = page.read_text(encoding='utf8')
+                for term in (decision, detail, '规则行 1', '保留全部必查项', '配对 #3', 'href="#pair-3"', 'USD'):
+                    self.assertIn(term, source)
+                for secret in ('sample-v1','sources.md','example-model','source-policy','AGENTS.md'):
+                    self.assertNotIn(secret, source)
+                with self.assertRaises(ValueError):
+                    write_effect_report(data, page)
+                self.assertEqual(source, page.read_text(encoding='utf8'))
+        self.assertEqual(originals,{p:p.read_bytes() for p in files})
+
     def test_three_new_profiles_share_their_verdict_and_units(self):
         for name, reduction, detail, reason in (
             ('analysis', 400, '分析完整性 1/2', '漏掉指定分析问题或子组'),

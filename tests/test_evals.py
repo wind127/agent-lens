@@ -19,6 +19,20 @@ SCENARIOS = ('analysis', 'literature', 'office')
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_packaged_studies_replay_the_registered_decisions(self):
+        suite = run_evaluation(CASES)
+        results = [check for case in suite['cases'] for check in case['checks'] if check['key']=='study']
+        self.assertEqual(3, len(results))
+        self.assertTrue(all(row['ok'] for row in results), results)
+        self.assertEqual(['keep', 'unproven', 'restore'], [row['actual']['decision'] for row in results])
+        self.assertEqual([400, -1, 3], [row['actual']['difference'] for row in results])
+        case = next(c for c in json.loads(CASES.read_text(encoding='utf8')) if 'study' in c)
+        case['expect']['decision'] = 'restore'
+        data = Mock()
+        data.parent = CASES.parent
+        data.read_text.return_value = json.dumps([case])
+        self.assertFalse(run_evaluation(data)['passed'])
+
     def test_mixed_omission_fails_despite_passing_review(self):
         before, after = [load_events(ROOT / 'examples' / f'mixed-{side}.jsonl')
                          for side in ('before', 'omitted')]

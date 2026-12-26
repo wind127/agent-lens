@@ -1,0 +1,85 @@
+{
+  "windows": [
+    {
+      "id": "A",
+      "start": "2026-01-01T00:00:00Z",
+      "end": "2026-02-01T00:00:00Z"
+    }
+  ],
+  "changes": [
+    {
+      "id": "source-policy",
+      "target": "AGENTS.md",
+      "change_kind": "rule",
+      "task_id": "revision",
+      "scenarios": [
+        "writing"
+      ],
+      "requirements": [
+        "cite"
+      ],
+      "before": {
+        "rule_revision": "r1",
+        "workflow_revision": "w1",
+        "dependencies_revision": "d1",
+        "triggered": true,
+        "rule_line": 1
+      },
+      "after": {
+        "rule_revision": "r2",
+        "workflow_revision": "w1",
+        "dependencies_revision": "d1",
+        "triggered": false
+      },
+      "min_pairs": 2,
+      "resource": {
+        "metric": "cost",
+        "statistic": "total"
+      },
+      "quality_metric": {
+        "id": "review_rate",
+        "scenario": "writing",
+        "direction": "higher",
+        "requirement_id": "cite",
+        "population": "sample-v1",
+        "required": 100,
+        "tolerance": 0.02
+      }
+    }
+  ],
+  "pairs": [
+    {
+      "id": "run-1",
+      "change": "source-policy",
+      "window": "A",
+      "conditions": {
+        "model": "example-model",
+        "permissions": "read-edit",
+        "cache_state": "cold",
+        "task_scale": "one document"
+      }
+    },
+    {
+      "id": "run-2",
+      "change": "source-policy",
+      "window": "A",
+      "conditions": {
+        "model": "example-model",
+        "permissions": "read-edit",
+        "cache_state": "cold",
+        "task_scale": "one document"
+      }
+    },
+    {
+      "id": "run-3",
+      "change": "source-policy",
+      "window": "A",
+      "conditions": {
+        "model": "example-model",
+        "permissions": "read-edit",
+        "cache_state": "cold",
+        "task_scale": "one document"
+      }
+    }
+  ]
+}

@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from agent_lens.analyze import analyze
-from agent_lens.schema import load_events
+from agent_lens.schema import load_events, normalize
 from agent_lens.verification import cohort, verify
 
 
@@ -32,6 +32,94 @@ class BillingBasisTests(unittest.TestCase):
     def setUp(self):
         self.before = saved(trace('before', 0.1, 0.2))
         self.after = trace('after', 0.45)
+
+    def metered(self, side, metric, tokens, amount=None):
+        events = load_events(Path(__file__).resolve().parents[1] / 'examples' / f'writing-{side}.jsonl')
+        events[0].metadata['evaluation']['primary_metric'] = metric
+        events[0].metadata['usage_expected_records'] = 1
+        events[1].tokens_in = tokens
+        events[1].metadata.update(model='example-model', cache_relation='included', cached_input_tokens=5)
+        if amount is not None:
+            events[0].metadata.update(billing_expected_records=1)
+            events[1].metadata.update(billing=dict(amount=amount, model='example-model', rate_version='v1',
+                                                   currency='USD', cache_relation='included'))
+        return events
+
+    def test_invalid_raw_counters_are_not_evidence_of_usage_or_charges(self):
+        for metric in ('tokens', 'cost'):
+            for value in (True, 1.5, 'bad', -1):
+                with self.subTest(metric=metric, counter=value):
+                    a = self.metered('before', metric, 20, 0.25)
+                    b = self.metered('after', metric, 10, 0.15)
+                    b[1] = normalize(dict(vars(b[1]), tokens_out=value), 1)[0]
+                    check = verify(saved(a), saved(b))
+                    self.assertIsNone(check['strict_reduction'])
+                    self.assertFalse(check['verified'])
+
+    def test_preselected_cost_remains_primary_when_coverage_is_unknown(self):
+        from agent_lens.quality import missing_fields
+        left = saved(self.metered('before', 'cost', 100, .4))
+        right = saved(self.metered('after', 'cost', 50, .55))
+        valid = verify(left, right)
+        self.assertEqual(('cost', -.15, False), (valid['focus'], valid['strict_reduction'], valid['verified']))
+        self.assertEqual(50, next(r['delta'] for r in valid['metrics'] if r['id']=='tokens'))
+        self.assertEqual('USD', cohort([left], [right])['groups'][0]['unit'])
+        for key in ('basis','expected_records','usage_records','billed_records','subtotal','state'):
+            damaged = deepcopy(right)
+            del damaged['billing'][key]
+            result = verify(left, damaged)
+            self.assertEqual('cost', result['focus'])
+            self.assertIsNone(result['strict_reduction'])
+            self.assertEqual('passed', result['quality']['after_state'])
+            self.assertIn('cost', missing_fields(damaged))
+        for mutate in (lambda r:r[0].metadata.pop('billing_expected_records'),
+                       lambda r:r[1].metadata['billing'].update(rate_version='changed'),
+                       lambda r:r[1].metadata['billing'].update(cache_relation='none'),
+                       lambda r:r[1].metadata.update(usage_missing=['output_tokens']),
+                       lambda r:setattr(r[1],'tokens_out',-1)):
+            events = self.metered('after', 'cost', 50, .1)
+            mutate(events)
+            result = verify(left,saved(events))
+            self.assertIsNone(result['strict_reduction'])
+            self.assertFalse(result['verified'])
+            self.assertTrue(any('bill' in why['en'].lower() or 'rate' in why['en'].lower()
+                                for why in result['reasons']))
+
+    def test_preselected_token_coverage_and_cache_accounting_are_independent(self):
+        from agent_lens.quality import missing_fields
+        left = saved(self.metered('before','tokens',100))
+        events = self.metered('after','tokens',80)
+        events[1].tokens_out = 5
+        right = saved(events)
+        valid = verify(left, right)
+        self.assertEqual(('tokens', 15, True), (valid['focus'], valid['strict_reduction'], valid['verified']))
+        self.assertIsNone(cost_row(valid)['delta'])
+        self.assertEqual('token', cohort([left], [right])['groups'][0]['unit'])
+        for mutate in (lambda r:r[0].metadata.pop('usage_expected_records'),
+                       lambda r:r[-1].metadata.update(usage_expected_records=2),
+                       lambda r:r[1].metadata.update(usage_missing=['output_tokens']),
+                       lambda r:r[1].metadata.update(usage_basis='snapshot'),
+                       lambda r:r[1].metadata.update(cached_input_tokens=200),
+                       lambda r:setattr(r[1],'tokens_out',-1),
+                       lambda r:r[1].metadata.pop('cache_relation')):
+            changed = deepcopy(events)
+            mutate(changed)
+            run = saved(changed)
+            result = verify(left,run)
+            self.assertEqual('tokens', result['focus'])
+            self.assertIsNone(result['strict_reduction'])
+            self.assertIn('tokens', missing_fields(run))
+        other = deepcopy(events)
+        other[1].metadata.update(cache_relation='separate')
+        self.assertIsNone(verify(left,saved(other))['strict_reduction'])
+        other[0].metadata['evaluation']['primary_metric'] = 'activity_ms'
+        self.assertIsNone(verify(left,saved(other))['strict_reduction'])
+        for key in ('expected_records','usage_records','basis','total'):
+            stale = deepcopy(right)
+            stale['usage'].pop(key)
+            self.assertIsNone(verify(left,stale)['strict_reduction'])
+        old = dict(left, definition='agent-lens/attributed-9')
+        self.assertEqual('reanalysis', verify(old, right)['mode'])
 
     def assert_no_cost_delta(self, before, after, *, verified=True):
         pair = verify(before, after)
