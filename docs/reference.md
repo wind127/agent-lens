@@ -60,7 +60,7 @@ A minimal trace can put this object in a call's `metadata`. The [sample](../exam
 
 `attribution.calls` links each eligible call to zero-based event indices. Rule references use one-based node positions in `rule_dependencies.nodes` and one-based source lines. `by_reason` counts each eligible call once. `by_rule` reports shared call counts and keeps their resources out of individual rule subtotals. Read `totals` for observed resources and `coverage` for the confirmed fraction. Disk size, returned bytes, context injection, recorded tokens, charges and active time are independent. A missing measurement stays unknown. A trigger alone says nothing about the effect on quality.
 
-`recovery_window` uses a ten-minute observation period per confirmed failure. Only complete windows in the same session contribute to the rate. A successful retry needs the same target and a result within that window. Incomplete windows are reported separately. A zero denominator gives `null`. Preflight and batch summaries pool counts across observed runs.
+`recovery_window` uses a ten-minute observation period per confirmed failure. Only complete windows in the same session contribute to the rate. A successful retry needs the same target and a result within that window. When the failed test run identifies cases, the successful rerun must include them. An equal count alone is insufficient. Incomplete windows are reported separately. A zero denominator gives `null`. Preflight and batch summaries pool counts across observed runs.
 
 ## 规则依赖与行为归因
 
@@ -76,7 +76,7 @@ A minimal trace can put this object in a call's `metadata`. The [sample](../exam
 
 **读懂统计。** 事件下标从 0 开始，规则节点序号和行号从 1 开始。归因覆盖率为已确认主因的调用数除以扣除执行前明确取消后的调用数。共享调用在主因与总计中只记一次，各规则行另列共享次数。文件体积、工具返回、明确注入的字节数、用量、费用和活动时长分开核对。必要复核可标 `metadata.required_review=true`。只有确实记录上下文注入时才填 `metadata.injected_bytes`。
 
-恢复率使用完整的 10 分钟观察窗口。两次失败都在 1 分钟后成功重试，但第二次只保留了 2 分钟的日志，结果为 1/1，另列 1 次观察不足。没有完整窗口时显示未知。预检和批量分析只汇总已观测的计数，未提交的复测仍然保留为缺失。
+恢复率使用完整的 10 分钟观察窗口。失败测试有用例标识时，成功重试应覆盖原用例，只有相同数量不够。两次失败都在 1 分钟后成功重试，但第二次只保留了 2 分钟的日志，结果为 1/1，另列 1 次观察不足。没有完整窗口时显示未知。预检和批量分析只汇总已观测的计数，未提交的复测仍然保留为缺失。
 
 ### Antigravity transcript adapter
 

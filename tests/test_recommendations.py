@@ -90,6 +90,23 @@ class RecommendationTests(unittest.TestCase):
                     self.assertIsNone(decision['target']['total_reduction'])
                     self.assertNotEqual('keep', decision['decision'])
 
+    def test_a_completed_batch_is_not_a_supported_individual_citation(self):
+        plan = study(metric='cost')
+        def grade(count):
+            return lambda rows: rows[-2].metadata['review'].update(rate=dict(
+                count=count, total=100, population='fixed-citations'))
+        for metric in ('citation_accuracy', 'citation_coverage'):
+            plan['changes'][0]['quality_metric'].update(id=metric, tolerance=.02)
+            pairs = [paid(plan, i, before=grade(98), after=grade(95)) for i in range(2)]
+            advice, data = assess(plan, pairs)
+            self.assertEqual('collect_evidence', advice['decision'])
+            self.assertIsNone(advice['quality_preserved'])
+            self.assertIsNone(data['pairs'][0]['after']['quality'])
+            for observation in pairs:
+                value = observation['after'].metrics['writing'][metric]
+                self.assertIsNone(value['value'])
+                self.assertEqual('aggregate_review', value['missing_reason'])
+
     def test_guardrails_override_savings(self):
         plan = study(metric='cost')
         plan['changes'][0]['quality_metric'] = dict(scenario='writing', id='review_rate', direction='higher',
@@ -116,6 +133,40 @@ class RecommendationTests(unittest.TestCase):
         plan['changes'][0]['quality_metric']['direction'] = 'lower'
         lower, _ = assess(plan, [paid(plan, i, before=grade(2), after=grade(5)) for i in range(2)])
         self.assertEqual('restore', lower['decision'])
+
+    def test_conflicting_citation_details_do_not_support_a_recommendation(self):
+        plan = study()
+        for field, value in [('kind','format'), ('supported', False), ('supported', 1)]:
+            with self.subTest(field=field, value=value):
+                def conflict(rows):
+                    rows[-2].metadata['review'][field] = value
+                advice, data = assess(plan, [pair(plan, i, change_after=conflict) for i in range(2)])
+                self.assertEqual('unknown', data['pairs'][0]['after']['state'])
+                self.assertIsNone(data['pairs'][0]['after']['quality'])
+                self.assertEqual('collect_evidence', advice['decision'])
+                self.assertIsNone(advice['quality_preserved'])
+        def corroborated(rows):
+            rows[-2].metadata['review'].update(kind='citation', supported=True)
+        self.assertEqual('keep', assess(plan, [pair(plan, i, change_after=corroborated) for i in range(2)])[0]['decision'])
+
+    def test_unlinked_rejection_is_observed_but_cannot_justify_rollback(self):
+        plan = study()
+        def unrelated(rows):
+            skipped(rows)
+            rows[0].metadata['effect']['workflow_revision'] = 'another-workflow'
+        advice, data = assess(plan, [pair(plan, 0, change_after=unrelated), pair(plan, 1)])
+        self.assertEqual(1, data['quality_transitions']['passed_to_failed'])
+        self.assertFalse(data['pairs'][0]['linked'])
+        self.assertEqual('collect_evidence', advice['decision'])
+        self.assertIn('change_record', advice['reasons'])
+        self.assertIsNone(advice['quality_preserved'])
+        # A correct recorded version alone cannot establish the trigger.
+        def after_without_trace(rows):
+            skipped(rows)
+            rows[-1].metadata.pop('effect_trace')
+        advice, _ = assess(plan, [pair(plan, 0, change_after=after_without_trace), pair(plan, 1)])
+        self.assertEqual('collect_evidence', advice['decision'])
+        self.assertIn('step', advice['reasons'])
 
     def test_failed_acceptance_overrides_a_smaller_bill_and_missing_evidence(self):
         plan = study(metric='cost')

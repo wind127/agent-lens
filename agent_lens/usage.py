@@ -35,6 +35,8 @@ def usage_record(raw, head, seen, index):
         prior = seen.setdefault((head.session_id, source, 'response', uid), {})
         head.metadata['usage_basis'] = 'replay' if prior else 'response'
         original = prior.setdefault('event', head)
+        if head.metadata.get('usage_missing'):
+            original.metadata['usage_missing'] = head.metadata['usage_missing']
         if original is not head and 'billing' in head.metadata:
             # A conflicting replay can arrive in a later turn. Invalidate the
             # original there too, without exposing the response identifier.

@@ -57,7 +57,7 @@ def activity(events, ledger):
             a,b = c['index'],c['end']
             r = events[b]
             call = events[a]
-            if call.session_id != sid or a == b:
+            if call.session_id != sid or a == b or c.get('cancelled_before_dispatch'):
                 continue
             start, end = ms(call.ts), ms(r.ts)
             if start is None or end is None or end < start:
@@ -162,6 +162,7 @@ def _record_retry(record, retry, times, basis, confirmed):
 def recovery(events, ledger):
     if not any(c['status'] == 'error' for c in ledger['calls']):
         return []
+    from .case_evidence import case_fingerprints
     history = []
     scopes = _command_scopes(events)
     times = {c['end']: result_time(events[c['index']], events[c['end']]) for c in ledger['calls']}
@@ -204,6 +205,7 @@ def recovery(events, ledger):
                 continue
             record['reason'] = 'test'
             target = failed[0]['target']
+            required, issue = case_fingerprints(events[failed[0]['end']], failed[0])
             for follow in ledger['tests']:
                 if (follow['index'] <= j or overlaps(j, follow['index'])
                         or follow['turn'] != c['turn'] or follow['target'] != target
@@ -213,6 +215,11 @@ def recovery(events, ledger):
                 if follow['status'] == 'ok' and (follow['index'] not in successes or
                         (follow['count'] or 0) < (failed[0]['count'] or 0)):
                     continue
+                if follow['status'] == 'ok':
+                    executed, problem = case_fingerprints(events[follow['end']], follow)
+                    if (issue == 'invalid' or problem == 'invalid'
+                            or required and not set(required).issubset(executed or ())):
+                        continue
                 record['target'] = target
                 _record_retry(record, follow, times, 'same_test', follow['status'] == 'ok')
             continue

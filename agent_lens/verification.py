@@ -13,7 +13,7 @@ from .accounting import METRICS, bi, complete_usage, usage_snapshot
 from .boundaries import CALLS, user_request
 from .case_evidence import case_fingerprints, check_cases
 
-DEFINITION = 'agent-lens/attributed-10'
+DEFINITION = 'agent-lens/attributed-11'
 CONDITIONS = {
     'goal': bi('Task goal', '任务目标'),
     'code_start': bi('Starting revision', '代码起点'),
@@ -119,6 +119,7 @@ def baseline(events, summary, indices, metrics, cards, turn=''):
     return dict(version=__version__, definition=DEFINITION, scope='turn' if turn else 'session', turn=turn,
                 identity=fingerprint(sorted({e.session_id for e in rows})), log=fingerprint(content),
                 single=len({e.session_id for e in rows}) == 1, conditions=conditions,
+                code_start_recorded='code_start' in by_condition,
                 acceptance=snapshot(rows), task=quality.task_spec(rows),
                 billing=billing.snapshot(events, selected, metrics, fingerprint, summary.get('replicas')),
                 usage=usage_snapshot(events, selected, metrics, fingerprint, summary.get('replicas', {})),

@@ -132,6 +132,9 @@ def _writing(spec, events):
     items = [(r, v) for r, v in zip(requirements, evidence) if r['scenario'] == 'writing']
     citations = [v for r, v in items if r.get('kind') == 'citation']
     checked = [v for v in citations if v['state'] != 'unknown' and not v.get('skipped')]
+    # A review of a batch proves that the review took place. It says nothing
+    # about the support for a particular citation without item-level evidence.
+    batches = [v['index'] for v in checked if 'rate' in events[v['index']].metadata['review']]
     supported = sum(v['state'] == 'passed' for v in checked)
     indices = [v['index'] for v in checked]
     skipped = [v['index'] for v in citations if v.get('skipped')]
@@ -153,8 +156,13 @@ def _writing(spec, events):
     coverage = _rate(n, total, indices + skipped, n, total)
     if skipped and len(skipped) == total:
         coverage.update(value=0, missing_reason=None)
-    return dict(citation_accuracy=_rate(supported, n, indices, n, total,
-                                        unknown=total - n - len(skipped), skipped=len(skipped)),
+    accuracy = _rate(supported, n, indices, n, total,
+                     unknown=total - n - len(skipped), skipped=len(skipped))
+    if batches:
+        for metric in (accuracy, coverage):
+            metric.update(value=None, numerator=None, denominator=None, missing_reason='aggregate_review',
+                          observed=n-len(batches), required=None)
+    return dict(citation_accuracy=accuracy,
                 citation_coverage=coverage,
                 omitted_requirements=_metric(omitted if known and (omitted or not unknown) else None,
                                              'requirement', 'lower',

@@ -137,6 +137,83 @@ class EffectsTests(unittest.TestCase):
         self.assertFalse(old_row['linked'])
         self.assertIsNone(old_row['reduction'])
 
+    def test_rule_line_must_direct_the_actual_call_and_meet_its_condition(self):
+        plan = study(kind='rule')
+        for line, met, expected in [('Never read sources.md.', True, False),
+                                    ('不得读取 sources.md。', True, False),
+                                    ('Read another.md.', True, False),
+                                    ('If requested, read sources.md.', None, False),
+                                    ('按需读取 sources.md。', False, False),
+                                    ('If requested, read sources.md.', True, True),
+                                    ('Read sources.md for each claim.', None, True)]:
+            with self.subTest(line=line, met=met):
+                def edit(rows):
+                    rows[1].output = line
+                    if met is not None:
+                        for call in rows[2:-3]:
+                            call.metadata['condition_met'] = met
+                data = effects.summarize(plan, [pair(plan, i, change_before=edit) for i in range(2)])
+                self.assertEqual(expected, data['pairs'][0]['linked'])
+                self.assertEqual('keep' if expected else 'collect_evidence',
+                                 data['recommendations'][0]['decision'])
+
+    def test_cancellation_cannot_create_a_speedup_or_a_timing_gap(self):
+        plan = study()
+        def add_attempt(rows):
+            for event in rows[1:-3]:
+                event.duration_ms = 50
+            cancelled = deepcopy(rows[1])
+            cancelled.id, cancelled.status, cancelled.output = 'cancelled', 'cancelled', ''
+            cancelled.metadata = {'cancelled_before_dispatch': True}
+            cancelled.duration_ms = 777
+            rows.insert(1, cancelled)
+        pairs = [pair(plan, i, change_before=add_attempt) for i in range(2)]
+        result = effects.summarize(plan, pairs)
+        old = pairs[0]['before']
+        self.assertEqual(1200, old.summary['attribution']['totals']['activity_ms'])
+        self.assertEqual(1200, old.base['metrics']['activity_ms'])
+        self.assertEqual(1200, old.base['metrics']['tool_ms'])
+        self.assertEqual(5, old.base['metrics']['calls'])
+        self.assertEqual(6, old.summary['attribution']['coverage']['attempts'])
+        self.assertEqual(0, result['pairs'][0]['reduction'])
+        self.assertEqual('unproven', result['recommendations'][0]['decision'])
+
+    def test_late_workflow_steps_cannot_support_an_earlier_review(self):
+        plan = study()
+        def late(rows):
+            moved = rows.pop(1)
+            moved.ts = rows[-2].ts
+            rows.insert(-1, moved)
+        observations = [pair(plan, i, change_after=late) for i in range(2)]
+        data = effects.summarize(plan, observations)
+        self.assertFalse(data['pairs'][0]['linked'])
+        self.assertIn('step', data['pairs'][0]['reasons'])
+        self.assertIsNone(data['pairs'][0]['quality_preserved'])
+        self.assertEqual('collect_evidence', data['recommendations'][0]['decision'])
+
+        def review_is_step(rows):
+            fields = ('step_id', 'workflow_revision', 'requirement_ids')
+            for event in rows[1:-3]:
+                for key in fields:
+                    rows[-3].metadata[key] = event.metadata.pop(key)
+            rows[-1].metadata['effect_trace']['call_refs'] = [rows[-3].id]
+        same = pair(plan, change_after=review_is_step)
+        self.assertTrue(effects.summarize(plan, [same])['pairs'][0]['linked'])
+
+        def overlaps_review(rows):
+            rows[2].duration_ms = 1500
+        overlap = pair(plan, change_after=overlaps_review)
+        self.assertFalse(effects.summarize(plan, [overlap])['pairs'][0]['linked'])
+
+        # An instruction can be real but invoked after its claimed review.
+        rules = study(kind='rule')
+        def late_rule(rows):
+            call = rows.pop(2)
+            call.ts = rows[-2].ts
+            rows.insert(-1, call)
+        observation = pair(rules, change_before=late_rule)
+        self.assertFalse(effects.summarize(rules, [observation])['pairs'][0]['linked'])
+
     def test_workflow_only(self):
         plan = study(1)
         row = effects.summarize(plan, [pair(plan)])['pairs'][0]

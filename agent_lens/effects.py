@@ -121,8 +121,7 @@ def _pair(number, selected, plan_id, item, change, window):
     guard = change.get('quality_metric')
     old, new = left['quality'], right['quality']
     delta = preserved = None
-    if (not conditions and guard and old and new and old['denominator'] == new['denominator']
-            and 'review_scope' not in evidence_issues and 'change_record' not in evidence_issues):
+    if linked and guard and old and new and old['denominator'] == new['denominator']:
         diff = _rate(new) - _rate(old)
         delta = float(diff)
         if transition == 'passed_to_passed':

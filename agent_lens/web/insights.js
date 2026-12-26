@@ -164,6 +164,8 @@ const Insights = (() => {
       missing_resource:dual('Resource data missing','资源记录不全'), missing_bill:dual('Billing evidence missing','缺少计费证据'),
       missing_defect_review:dual('No defect review','缺少缺陷检查'), missing_rework:dual('No rework log','缺少返工记录'),
       missing_review:dual('Review evidence missing','缺少核查证据'), missing_delivery:dual('No delivery record','缺少交付记录'),
+      aggregate_review:dual('Batch result only. Register review_rate for the fixed sample.',
+        '只有批量核查结果。请为固定样本预先登记 review_rate。'),
       missing_activity:dual('Activity log missing','缺少活动记录'), partial_evidence:dual('Partial evidence','证据不完整')
     };
     const notes = [];

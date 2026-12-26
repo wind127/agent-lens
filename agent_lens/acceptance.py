@@ -173,12 +173,21 @@ def _matches_decision(review, passed, skipped):
     return review.get('passed') is passed
 
 
+def _matches_requirement(item, review):
+    if any(k in review and review[k] != item.get(k) for k in ('scenario', 'criterion', 'kind')):
+        return False
+    if (item['scenario'] == 'writing' and item.get('kind') == 'citation'
+            and 'supported' in review and not review.get('skipped')):
+        return type(review['supported']) is bool and review['supported'] is review.get('passed')
+    return True
+
+
 def _review_verdict(item, check, review, deliveries, index, latest, require_latest):
     source = review.get('source')
     passed, skipped = check.get('passed'), review.get('skipped', False)
     if (source not in ('human', 'tool') or check.get('source') != source
             or item.get('source', source) != source or review.get('requirement_id') != item['id']
-            or any(review.get(k, item[k]) != item[k] for k in ('scenario', 'criterion'))
+            or not _matches_requirement(item, review)
             or check.get('skipped', skipped) is not skipped
             or not _matches_decision(review, passed, skipped)):
         return _unknown('review_conflict')
@@ -193,7 +202,8 @@ def _review_verdict(item, check, review, deliveries, index, latest, require_late
         return _unknown('review_stale')
     # A completion cannot select an older favorable verdict over a later rejection.
     last, decision = latest[_review_key(review), item.get('source')]
-    if (require_latest and index != last) or not _matches_decision(decision, passed, skipped):
+    if ((require_latest and index != last) or not _matches_requirement(item, decision)
+            or not _matches_decision(decision, passed, skipped)):
         return _unknown('review_conflict')
     if skipped:
         return dict(state='failed', reason='review_skipped', index=index, skipped=True)

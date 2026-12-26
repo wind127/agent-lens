@@ -20,9 +20,9 @@ def _target(rows, expected):
 
 def _decide(change, rows, difference):
     # A counterexample must not disappear behind a favorable median.
-    if any(r['after']['state'] == 'failed' for r in rows):
+    if any(r['linked'] and r['after']['state'] == 'failed' for r in rows):
         return 'restore', ['acceptance_failed']
-    if any(r['quality_preserved'] is False for r in rows):
+    if any(r['linked'] and r['quality_preserved'] is False for r in rows):
         return 'restore', ['quality_regression']
     gaps = list(dict.fromkeys(k for r in rows for k in r['reasons']))
     if change['expected_pairs'] != len(rows):

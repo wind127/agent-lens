@@ -31,7 +31,7 @@ def _group(events, scan, graph, study):
     summary = analyze(events, scan, include_context=True, _rule_graph=graph)
     if study:
         study.capture(events, summary)
-    if not summary['tool_calls']:
+    if not study and not summary['tool_calls']:
         raise ValueError('One selected session contains no tool calls.')
     signals = defaultdict(list)
     checks = {t['target']: t['status'] for t in summary['tests'] if t['target']}

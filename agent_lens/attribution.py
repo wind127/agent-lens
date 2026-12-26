@@ -136,12 +136,15 @@ class _Rules:
             return ''
         return path.casefold() if os.name == 'nt' else path
 
-    def references(self, event, reads, directory):
+    def call_paths(self, event, reads, directory):
         paths = {self.key(r['path']) for r in reads if r['mode']=='read' and 'conditional' not in r['tags']}
         if script := _SCRIPT.fullmatch(_command(event).strip()):
             paths.add(self.key(_path(script[1], directory)))
+        return paths - {''}
+
+    def references(self, event, reads, directory):
         refs = defaultdict(set)
-        for path in paths:
+        for path in self.call_paths(event, reads, directory):
             for ref in self.targets.get(path, ()):
                 folder = posixpath.dirname(ref[0])
                 if ref[0] in self.rules and folder and not path.startswith(folder+'/'):
@@ -177,7 +180,9 @@ class _Rules:
         source, line = ref
         if source in self.documents:
             return True
-        observed = lines[line-1]
+        return self.observed_match(ref, lines[line-1], paths, event)
+
+    def observed_match(self, ref, observed, paths, event):
         if (event.metadata.get('condition_met') is not True
                 and self.observed_targets(ref, observed, conditional=True) & paths):
             return False
@@ -188,6 +193,14 @@ class _Rules:
             ref = self.key(item.get('file')), item['line']
             if ref in self.lines:
                 return ref
+
+
+def recorded_rule_matches(event, reads, source, line, text):
+    """Check the archived instruction and observed targets without consulting the live project."""
+    rules = _Rules({}, None)
+    ref = rules.key(source), line
+    paths = rules.call_paths(event, reads, _directory(event, ''))
+    return bool(ref[0] and paths and rules.observed_match(ref, text, paths, event))
 
 
 def _without_position(event):
