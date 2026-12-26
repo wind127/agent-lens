@@ -6,6 +6,7 @@ from pathlib import Path
 
 from agent_lens.analyze import analyze
 from agent_lens.preflight import inspect_run
+from agent_lens.quality import assess_profile, task_spec
 from agent_lens.schema import load_events, read_events
 from agent_lens.verification import cohort, verify
 
@@ -55,6 +56,111 @@ def mixed(side):
 
 
 class QualityTests(unittest.TestCase):
+    def test_a_partial_completion_cannot_verify_an_improvement(self):
+        for name in ('analysis', 'literature', 'office', 'writing', 'experiment', 'retest'):
+            before = base(load_events(EXAMPLES / f'{name}-before.jsonl'))
+            for flag in ('truncated', 'notification'):
+                with self.subTest(scenario=name, flag=flag):
+                    rows = load_events(EXAMPLES / f'{name}-after.jsonl')
+                    rows[-1].metadata[flag] = True
+                    public, saved = inspect_run(rows)
+                    self.assertEqual('unknown', public['acceptance_state'])
+                    result = verify(before, saved)
+                    self.assertFalse(result['verified'])
+                    self.assertIsNone(result['strict_reduction'])
+
+    def test_a_truncated_declaration_and_old_definition_require_new_evidence(self):
+        for name in ('analysis','literature','office'):
+            before = base(load_events(EXAMPLES / f'{name}-before.jsonl'))
+            rows = load_events(EXAMPLES / f'{name}-after.jsonl')
+            old = dict(before, definition='agent-lens/attributed-8')
+            self.assertEqual('reanalysis', verify(old, base(rows))['mode'])
+            rows[0].metadata['truncated'] = True
+            self.assertEqual('unknown', inspect_run(rows)[0]['acceptance_state'])
+            self.assertFalse(verify(before, base(rows))['verified'])
+
+    def test_native_and_additional_custom_checks_stay_separate(self):
+        rows = load_events(EXAMPLES / 'analysis-after.jsonl')
+        spec = rows[0].metadata['evaluation']
+        spec['profiles']['analysis'].append('custom')
+        self.assertEqual('invalid', task_spec(rows)['mode'])
+        spec['requirements'].append(dict(id='appendix', kind='custom', scenario='analysis',
+                                         artifact='annex', scope='notes', criterion='Check the annex.'))
+        profile = assess_profile('custom', spec, rows)
+        self.assertEqual((1, 1), (profile['required'], profile['missing']))
+        self.assertEqual('unknown', assess_profile('analysis', spec, rows)['state'])
+        self.assertNotEqual('passed', base(rows)['task']['state'])
+
+    def test_scenario_inputs_stay_out_of_preflight_and_baselines(self):
+        for name, marker in [('analysis', 'ledger-v1/count'), ('literature', 'Canopy'),
+                             ('office', 'inventory-v3')]:
+            events = load_events(EXAMPLES / f'{name}-after.jsonl')
+            self.assertIn(marker, json.dumps(events[0].metadata))
+            public, saved = inspect_run(events)
+            self.assertEqual('passed', public['acceptance_state'])
+            self.assertNotIn(marker, json.dumps([public, saved]))
+
+    def check_native_scope(self, name, reason):
+        before, after, omitted = (load_events(EXAMPLES / f'{name}-{side}.jsonl')
+                                  for side in ('before', 'after', 'omitted'))
+        first = base(before)
+        spec = after[0].metadata['evaluation']
+        self.assertEqual('passed', assess_profile(name, spec, after)['state'])
+        success = verify(first, base(after))
+        self.assertTrue(success['verified'], success['reasons'])
+        self.assertGreater(success['strict_reduction'], 0)
+        self.assertTrue(success['quality']['acceptance_matched'])
+        failed = verify(first, base(omitted))
+        self.assertEqual('failed', failed['quality']['after_state'])
+        self.assertIn(reason, failed['quality']['reason_codes'])
+        self.assertIsNone(failed['strict_reduction'])
+        self.assertFalse(failed['quality']['acceptance_matched'])
+        proof = next(e for e in after if 'review' in e.metadata)
+        del proof.metadata['review']
+        public, saved = inspect_run(after)
+        self.assertEqual('unknown', public['acceptance_state'])
+        self.assertIsNone(verify(first, saved)['strict_reduction'])
+
+    def test_analysis_scope(self):
+        self.check_native_scope('analysis', 'question_omitted')
+
+    def test_literature_scope(self):
+        self.check_native_scope('literature', 'source_omitted')
+
+    def test_office_scope(self):
+        self.check_native_scope('office', 'field_failed')
+
+    def test_changing_native_method_or_criteria_requires_a_new_baseline(self):
+        for name, kind, key in [('analysis', 'value', 'abs_tol'), ('literature', 'source', 'cutoff'),
+                                ('office', 'format', 'criterion')]:
+            with self.subTest(name=name):
+                left, right = (load_events(EXAMPLES / f'{name}-{side}.jsonl') for side in ('before','after'))
+                before = base(left)
+                spec = right[0].metadata['evaluation']
+                spec['profiles'][name] = ['custom']
+                # Relabeling a native checklist must not turn off its evidence checks.
+                self.assertEqual('invalid', task_spec(right)['mode'])
+                kinds = [r.pop('kind') for r in spec['requirements']]
+                self.assertIn('scope_changed', verify(before, base(right))['quality']['reason_codes'])
+                for item, label in zip(spec['requirements'], kinds):
+                    item['kind'] = label
+                spec['profiles'][name] = ['writing']
+                self.assertEqual('invalid', task_spec(right)['mode'])
+                spec['profiles'][name] = [name]
+                item = next(r for r in spec['requirements'] if r['kind'] == kind)
+                item[key] = item[key]+1 if key=='abs_tol' else 'changed'
+                pair = verify(before, base(right))
+                self.assertIn('spec_changed', pair['quality']['reason_codes'])
+                self.assertFalse(pair['comparable'])
+
+    def test_native_methods_reject_generic_only_checks(self):
+        for name in ('analysis', 'literature', 'office'):
+            rows = writing('after')
+            spec = rows[0].metadata['evaluation']
+            spec.update(scenarios=[name], profiles={name: [name, 'custom']})
+            spec['requirements'][0].update(scenario=name, kind='custom')
+            self.assertIn('requirement_missing', task_spec(rows)['reason_codes'])
+
     def test_unmatched_issue_does_not_fall_back_to_session_total(self):
         before = base(writing('before'))
         after = base([e for e in writing('after') if e.kind != 'file_read'])

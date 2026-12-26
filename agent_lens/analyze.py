@@ -102,9 +102,12 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
             recommendations.append({'severity': 'high', 'title': '瘦身 AGENTS.md', 'detail': f'{_short(largest["path"])} 有 {largest["lines"]} 行、{largest["bytes"]} bytes。把低频背景移到 docs，并保留可执行规则。'})
         else:
             recommendations.append({'severity': 'low', 'title': '保持规则聚焦', 'detail': '当前 AGENTS.md 体量在建议范围内。继续用可验证的命令和边界表达规则。'})
-    if not write_counts and not kinds['shell']:
+    # Declared tasks have their own verdict and evidence gaps. A shell command
+    # or a file write is neither required nor sufficient to satisfy them.
+    declared = any('evaluation' in event.metadata for event in events)
+    if not declared and not write_counts and not kinds['shell']:
         recommendations.append({'severity': 'low', 'title': '补充效果证据', 'detail': '运行中未观察到 shell 或写入动作。若这是只读任务，可忽略，否则建议加入测试或产物验证。'})
-    if not recommendations:
+    if not declared and not recommendations:
         recommendations.append({'severity': 'low', 'title': '证据完整', 'detail': '暂未发现明显的重复、失败或上下文膨胀信号。'})
     result = {
         'schema_version': 'agent-lens/0.1',

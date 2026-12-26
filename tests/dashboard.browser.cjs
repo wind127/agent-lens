@@ -412,6 +412,8 @@ test('writing and experiment retests respect their own checks and primary metric
   const file = name => path.resolve(__dirname, '../examples/'+name+'.jsonl');
   const {page, errors} = await openDashboard(t,'Asia/Shanghai',{file:file('writing-before'),project:null});
   await page.click('[data-view="diagnosis"]');
+  // A closed dialog can remain in the DOM until its close event is dispatched.
+  const pair = page.locator('.pair-window[open]');
   const check = async (selector, name, expected) => {
     const response = page.waitForResponse(r => r.url().endsWith('/api/retest'));
     await page.locator(selector+' .retest-file').setInputFiles(file(name));
@@ -419,8 +421,8 @@ test('writing and experiment retests respect their own checks and primary metric
     assert.equal('issue' in reply.request().postDataJSON(),false);
     const result = await reply.json();
     assert.equal(result.strict_reduction,expected);
-    await page.waitForSelector('.pair-window .compare-acceptance');
-    const text = await page.innerText('.pair-window .comparison');
+    await pair.locator('.compare-acceptance').waitFor();
+    const text = await pair.locator('.comparison').innerText();
     assert.doesNotMatch(text,/Required checks|No matching test targets|Coverage missing/);
     await page.keyboard.press('Escape');
     return text;
@@ -436,7 +438,7 @@ test('writing and experiment retests respect their own checks and primary metric
   assert.equal(absent.focus,'target');
   assert.equal(absent.comparable,false);
   assert.equal(absent.strict_reduction,null);
-  assert.match(await page.innerText('.pair-window .compare-focus'),/Selected target.*Unknown → Unknown/);
+  assert.match(await pair.locator('.compare-focus').innerText(),/Selected target.*Unknown → Unknown/);
   await page.keyboard.press('Escape');
   const contents = require('node:fs').readFileSync(file('experiment-before'),'utf8');
   await openRows(page,contents.trim().split('\n').map(row => JSON.parse(row)));
@@ -468,8 +470,115 @@ test('writing and experiment retests respect their own checks and primary metric
   const reply=await response;
   assert.ok(reply.request().postDataJSON().issue);
   assert.equal((await reply.json()).focus,'target');
-  assert.match(await page.innerText('.pair-window .compare-focus'),/Selected target.*3 → 1 calls/);
+  assert.match(await pair.locator('.compare-focus').innerText(),/Selected target.*3 → 1 calls/);
   assert.deepEqual(errors, []);
+});
+
+test('scenario checks show analysis, literature and office evidence in both languages', {timeout:90000}, async t => {
+  const file = name => path.resolve(__dirname,'../examples/'+name+'.jsonl');
+  const rows = name => require('node:fs').readFileSync(file(name),'utf8').trim().split('\n').map(s=>JSON.parse(s));
+  const {page,errors} = await openDashboard(t,'Asia/Shanghai',{file:file('analysis-before'),project:null});
+  const scenarios = [
+    ['analysis',400,['data_accuracy','Data accuracy','数据准确性','2/2'],
+      ['duplicate_computations','Duplicate computations','重复计算'],
+      ['analysis_completeness','Analysis completeness','分析完整性','2/2','1/2']],
+    ['literature',200,['evidence_quality','Evidence quality','证据质量'],
+      ['duplicate_searches','Duplicate searches','重复检索'],
+      ['source_coverage','Source coverage','来源覆盖','2/2','1/2']],
+    ['office',400,['task_completion','Task completion','任务完成度','1/1'],
+      ['rework_batches','Rework batches','返工批次'],
+      ['format_compliance','Format compliance','格式合规','3/3','2/3']],
+  ];
+  const metric = key => page.locator('.task-quality [data-metric="'+key+'"]');
+  for (const [name,delta,quality,activity,coverage] of scenarios) {
+    if (name !== 'analysis') await openRows(page,rows(name+'-before'));
+    await page.click('[data-view="diagnosis"]');
+    for (const zh of [false,true]) {
+      await page.setViewportSize({width:zh?320:1440,height:850});
+      if (zh) await page.click('#lang-toggle');
+      if (name==='analysis') {
+        await page.click('#about');
+        assert.match(await page.innerText('#help-body'),zh ? /数据分析、文献调研和日常办公/ : /data analysis, literature reviews and office work/);
+        await page.keyboard.press('Escape');
+      }
+      assert.match(await page.innerText('.profile-summary'),zh ? /专属验收/ : /Scenario checks/);
+      for (const [key,enLabel,zhLabel,ratio] of [quality,activity,coverage]) {
+        const line = await metric(key).innerText();
+        assert.ok(line.includes(zh ? zhLabel : enLabel),line);
+        if (ratio) assert.ok(line.includes(ratio+' · 100%'),line);
+      }
+      assert.equal(await metric(activity[0]).locator('.link').innerText(),'1');
+      if (name==='office') assert.match(await metric('rework_batches').innerText(),
+        zh ? /新要求 0 · 新模板 0/ : /New requests 0 · New templates 0/);
+      if (name==='literature') {
+        assert.match(await metric('evidence_quality').innerText(),zh ? /通过 1\s*· 失败 0 · 待核实 0/ : /Passed 1\s*· Failed 0 · Pending 0/);
+        assert.match(await metric('duplicate_searches').innerText(),zh ? /翻页 1 · 更新 1/ : /Pagination 1 · Updates 1/);
+      }
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth),false);
+      for (const stage of ['after','omitted']) {
+        const accepted = stage==='after';
+        const reply = page.waitForResponse(r=>r.url().endsWith('/api/retest'));
+        await page.locator('.scope-retest .retest-file').setInputFiles(file(name+'-'+stage));
+        assert.equal((await (await reply).json()).strict_reduction,accepted ? delta : null);
+        assert.equal(await page.innerText('.pair-window[open] .compare-acceptance'),zh ?
+          (accepted ? '验收 通过 → 通过' : '验收 通过 → 失败') :
+          (accepted ? 'Acceptance Passed → Passed' : 'Acceptance Passed → Failed'));
+        await page.keyboard.press('Escape');
+      }
+    }
+    await openRows(page,rows(name+'-omitted'));
+    await page.click('[data-view="diagnosis"]');
+    assert.match(await page.innerText('.task-quality .review-badge'),/验收 失败/);
+    assert.ok((await metric(coverage[0]).innerText()).includes(coverage[4]));
+    await metric(coverage[0]).locator('.link').click();
+    await page.locator('.proof-window .proof-step').first().waitFor();
+    await page.keyboard.press('Escape');
+    await page.click('#lang-toggle');
+  }
+  const claims = rows('literature-after');
+  const review = claims.find(row=>row.metadata?.review?.requirement_id==='cooling').metadata.review;
+  review.supported = false;
+  await openRows(page,claims);
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await page.innerText('.task-quality .review-badge'),/Acceptance Failed/);
+  assert.match(await metric('evidence_quality').innerText(),/Passed 0 · Failed 1 · Pending 0/);
+  assert.equal(await metric('duplicate_searches').locator('.link').innerText(),'0');
+  delete review.supported;
+  await openRows(page,claims);
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await page.innerText('.task-quality .review-badge'),/Acceptance Unknown/);
+  assert.match(await metric('evidence_quality').innerText(),/Passed 0 · Failed 0 · Pending 1/);
+  const missing = rows('analysis-after');
+  delete missing.find(row=>row.metadata?.computation).metadata.computation;
+  await openRows(page,missing);
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await metric('duplicate_computations').innerText(),/Unknown\s+Activity log missing/);
+  assert.deepEqual(errors,[]);
+});
+
+test('custom checklists stay distinct from scenario checks and cannot transfer across scenarios', {timeout:45000}, async t => {
+  const {page,errors} = await openDashboard(t,'Asia/Shanghai',{file:'examples/custom-before.jsonl',project:null});
+  const custom = (scenario,stage) => {
+    const file = path.resolve(__dirname,'../examples/custom-'+stage+'.jsonl');
+    const rows = require('node:fs').readFileSync(file,'utf8').trim().split('\n').map(s=>JSON.parse(s));
+    const spec = rows[0].metadata.evaluation;
+    spec.scenarios = [scenario];
+    spec.profiles = {[scenario]:['custom']};
+    spec.requirements[0].scenario = scenario;
+    return rows;
+  };
+  await openRows(page,custom('analysis','before'));
+  await page.click('[data-view="diagnosis"]');
+  assert.match(await page.innerText('.profile-summary'),/Data analysis · Custom checklist only/);
+  assert.equal(await page.locator('.task-quality [data-metric]').count(),0);
+  await page.click('#lang-toggle');
+  assert.match(await page.innerText('.profile-summary'),/数据分析 · 仅自定义清单/);
+  const response = page.waitForResponse(r=>r.url().endsWith('/api/retest'));
+  await page.locator('.scope-retest .retest-file').setInputFiles({name:'office.jsonl',mimeType:'application/json',
+    buffer:Buffer.from(custom('office','after').map(row=>JSON.stringify(row)).join('\n'))});
+  assert.equal((await (await response).json()).strict_reduction,null);
+  assert.match(await page.innerText('.pair-window .comparison'),/场景或验收方法发生变化/);
+  assert.deepEqual(errors,[]);
 });
 
 test('scope retests work without issue cards and restore a saved turn independently', {timeout:45000}, async t => {

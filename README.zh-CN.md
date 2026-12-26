@@ -14,14 +14,17 @@
 
 支持 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode**。查看证据、对比复测都无需 API Key。需要模型帮忙判断时，可以[切换已保存的配置](#模型设置)，发送前先[核对云端请求内容](#云端分析授权)。
 
-### 用三组样例试跑
+### 用六组样例试跑
 
-从当前源码根目录执行。三组数据均为合成样例，无需 API Key。已发布版本的功能以对应版本说明为准。
+从当前源码根目录执行。六组数据均为合成样例，无需 API Key。已发布版本的功能以对应版本说明为准。
 
 ```bash
 python -m agent_lens compare examples/writing-before.jsonl examples/writing-after.jsonl --require-verified --lang zh
 python -m agent_lens compare examples/experiment-before.jsonl examples/experiment-after.jsonl --require-verified --lang zh
 python -m agent_lens compare examples/retest-before.jsonl examples/retest-after.jsonl --require-verified --lang zh
+python -m agent_lens compare examples/analysis-before.jsonl examples/analysis-after.jsonl --require-verified --lang zh
+python -m agent_lens compare examples/literature-before.jsonl examples/literature-after.jsonl --require-verified --lang zh
+python -m agent_lens compare examples/office-before.jsonl examples/office-after.jsonl --require-verified --lang zh
 ```
 
 | 场景 | 验收依据 | 本次结果 |
@@ -29,6 +32,11 @@ python -m agent_lens compare examples/retest-before.jsonl examples/retest-after.
 | 论文写作 | 终稿与引文核查记录一致 | 候选调用 3 → 1 次 |
 | 科学实验 | 协议不变，两次测量均在容差内 | 工具活动时长 1200 → 900 ms |
 | 软件开发 | 保留测试目标和用例，覆盖率维持 92% | 候选调用 2 → 0 次 |
+| 数据分析 | 两个参照值和两个必答问题全部通过 | 活动时长 1200 → 800 ms，重复计算 1 → 0 次 |
+| 文献调研 | 两个来源均有检索记录，论点通过核查 | 活动时长 1100 → 900 ms，重复检索 1 → 0 次 |
+| 日常办公 | 交付通过，三条模板规则均合规 | 活动时长 1100 → 700 ms，退回返工 1 → 0 批 |
+
+试着将后三组复测文件的 `-after.jsonl` 换为 `-omitted.jsonl`。三次运行都更快，但分别[漏掉子组](examples/analysis-omitted.jsonl)、[漏检来源](examples/literature-omitted.jsonl)、[漏填必填项](examples/office-omitted.jsonl)。命令会指出原因并返回 1。观察结果只适用于这些合成配对。
 
 [自定义清单与漏测示例](#按场景复测) · [追踪规则来源](#追踪规则与调用) · [复测步骤](docs/verification.md#复测步骤)
 
@@ -308,7 +316,7 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 python -m agent_lens eval
 ```
 
-[24 个可重复运行的评测用例](evals/README.md)覆盖会话回放、必要复核、失败重试、规则变更和跨场景验收。包括替换引文核查、放宽容差、漏跑测试等反例。无需模型即可运行。
+[30 个可重复运行的评测用例](evals/README.md)覆盖会话回放、必要复核、失败重试、规则变更和跨场景验收。包括替换引文核查、放宽容差、漏跑测试等反例。无需模型即可运行。
 
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>
@@ -351,7 +359,7 @@ python -m agent_lens compare examples/custom-before.jsonl examples/custom-after.
 python -m agent_lens compare examples/mixed-before.jsonl examples/mixed-omitted.jsonl --require-verified --lang zh
 ```
 
-另可试用[替换引文核查](examples/writing-replaced.jsonl)、[跳过核查](examples/writing-omitted.jsonl)、[放宽容差](examples/experiment-loosened.jsonl)和[测量超差](examples/experiment-drift.jsonl)。未声明场景的旧日志沿用代码验收。数据分析、文献调研和日常办公已支持[自定义验收](docs/verification.md#按场景验收)，专属指标和跨期效果分析仍在规划中。
+另可试用[替换引文核查](examples/writing-replaced.jsonl)、[跳过核查](examples/writing-omitted.jsonl)、[放宽容差](examples/experiment-loosened.jsonl)和[测量超差](examples/experiment-drift.jsonl)。未声明场景的旧日志沿用代码验收。六个场景都提供专属验收。数据分析、文献调研和日常办公仍可使用仅含自定义项的旧清单。切换方法或更改标准时请重建基线，详见[场景证据](docs/verification.md#三种专属验收的证据)。跨期效果分析仍在规划中。
 
 [产品设计](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [指标字典](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [实施计划](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md)
 

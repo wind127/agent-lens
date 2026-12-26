@@ -9,7 +9,7 @@ from fractions import Fraction
 from hashlib import sha256
 from math import isfinite
 
-from . import acceptance, billing, case_evidence
+from . import acceptance, billing, case_evidence, scenario_reviews
 from .analyze import is_failure
 from .boundaries import runner_text, scope, user_request
 from .evidence import collect, outcome
@@ -285,6 +285,70 @@ def _experiment(spec, events):
     return result
 
 
+def _review_metrics(scenario, spec, events):
+    """Measure the exact same scoped reviews used by the acceptance verdict."""
+    from .quality import task_and_reviews
+    from .workflow_activity import activity_metric
+
+    declared = next((e.metadata['evaluation'] for e in events if 'evaluation' in e.metadata), None)
+    if declared != spec:
+        return {}
+    task, reviews = task_and_reviews(events)
+    if task['mode'] != 'declared' or scenario not in task['methods'].get(scenario, ()):
+        return {}
+    items = [r for r in declared['requirements'] if r['scenario'] == scenario]
+
+    groups = {kind: [] for kind in scenario_reviews.KINDS[scenario]}
+    sources = {}
+    for item, record in zip(items, reviews[scenario]):
+        kind = item['kind']
+        if kind == 'custom':
+            continue
+        groups[kind].append(record)
+        if kind == 'source':
+            sources.setdefault(item['database'], []).append(record)
+
+    def counts(records):
+        totals = Counter(r['state'] for r in records)
+        return dict(passed=totals['passed'], failed=totals['failed'], unknown=totals['unknown'])
+
+    def rate(kind, *, checked_only=False):
+        records = groups[kind]
+        ids = [r['index'] for r in records if r['index'] is not None]
+        if kind == 'source':
+            # A database with several mandatory topics earns one covered source.
+            records = []
+            for checks in sources.values():
+                states = {r['state'] for r in checks}
+                state = 'failed' if 'failed' in states else 'unknown' if 'unknown' in states else 'passed'
+                records.append(dict(state=state))
+        detail = counts(records)
+        total = len(records)
+        observed = total - detail['unknown']
+        if checked_only:
+            skipped = sum(r['state'] == 'failed' and bool(r.get('skipped')) for r in records)
+            observed -= skipped
+            detail['failed'] -= skipped
+            detail['skipped'] = skipped
+        return _rate(detail['passed'], observed if checked_only else total, ids, observed, total, **detail)
+
+    activity = activity_metric(scenario, spec, events)
+    if scenario == 'analysis':
+        return dict(data_accuracy=rate('value', checked_only=True),
+                    duplicate_computations=activity, analysis_completeness=rate('question'))
+    if scenario == 'literature':
+        claims = groups['claim']
+        totals = counts(claims)
+        known = len(claims) - totals['unknown']
+        evidence = _metric(totals['passed'] if known else None, 'check', 'higher',
+                           [r['index'] for r in claims if r['index'] is not None], known, len(claims),
+                           'partial_evidence' if totals['unknown'] else None, **totals)
+        return dict(source_coverage=rate('source'), duplicate_searches=activity, evidence_quality=evidence)
+    return dict(task_completion=rate('delivery'), format_compliance=rate('format'), rework_batches=activity)
+
+
 def measure(scenario: str, spec: dict, events) -> dict:
+    if scenario in scenario_reviews.KINDS:
+        return _review_metrics(scenario, spec, list(events))
     handler = {'experiment': _experiment, 'writing': _writing, 'code': _code}.get(scenario)
     return handler(spec, list(events)) if handler else {}

@@ -1,9 +1,12 @@
 """Controlled cross-scenario comparisons and expectations in the deterministic suite."""
+import io
 import json
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock
 
+from agent_lens.cli import main
 from agent_lens.evals import run_evaluation
 from agent_lens.preflight import inspect_run
 from agent_lens.schema import load_events
@@ -12,6 +15,7 @@ from agent_lens.verification import verify
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / 'evals' / 'cases.json'
+SCENARIOS = ('analysis', 'literature', 'office')
 
 
 class EvaluationTests(unittest.TestCase):
@@ -36,7 +40,9 @@ class EvaluationTests(unittest.TestCase):
         suite = run_evaluation(CASES)
         by_trace = {case['compare']['after_trace']: result for case, result in zip(definitions, suite['cases'])
                     if 'compare' in case}
-        for trace in ('writing-after', 'writing-replaced', 'experiment-after', 'experiment-loosened', 'mixed-omitted'):
+        traces = ['writing-after', 'writing-replaced', 'experiment-after', 'experiment-loosened', 'mixed-omitted']
+        traces.extend(f'{name}-{side}' for name in SCENARIOS for side in ('after', 'omitted'))
+        for trace in traces:
             with self.subTest(trace=trace):
                 key = f'examples/{trace}.jsonl'
                 self.assertIn(key, by_trace)
@@ -47,6 +53,28 @@ class EvaluationTests(unittest.TestCase):
                                  'reason_codes'} <= actual['quality'].keys())
                 self.assertIn('strict_reduction', actual)
                 self.assertIn('metric', actual)
+
+    def test_faster_retests_require_all_checks_to_verify(self):
+        for scenario in SCENARIOS:
+            paths = {side: ROOT / 'examples' / f'{scenario}-{side}.jsonl'
+                     for side in ('before', 'after', 'omitted')}
+            starts = [load_events(path)[0] for path in paths.values()]
+            self.assertEqual(3, len({e.session_id for e in starts}))
+            self.assertEqual(3, len({e.ts for e in starts}))
+            for start in starts[1:]:
+                self.assertEqual(starts[0].input, start.input)
+                self.assertEqual(starts[0].metadata, start.metadata)
+            for side, expected_exit in [('after', 0), ('omitted', 1)]:
+                with self.subTest(scenario=scenario, side=side), redirect_stdout(io.StringIO()) as output:
+                    code = main(['compare', str(paths['before']), str(paths[side]), '--json', '--require-verified'])
+                    pair = json.loads(output.getvalue())['verification']
+                    self.assertEqual(expected_exit, code)
+                    self.assertEqual('activity_ms', pair['focus'])
+                    times = next(row for row in pair['metrics'] if row['id'] == pair['focus'])
+                    reduction = times['before'] - times['after']
+                    self.assertGreater(reduction, 0)
+                    self.assertEqual(reduction if side == 'after' else None, pair['strict_reduction'])
+                    self.assertEqual('passed' if side == 'after' else 'failed', pair['quality']['after_state'])
 
     def test_fixed_experiment_only_changes_tolerance_in_negative_control(self):
         positive, negative = [load_events(ROOT / 'examples' / f'experiment-{side}.jsonl')

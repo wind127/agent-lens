@@ -81,6 +81,7 @@ def is_completion(event) -> bool:
     """Require an explicit successful assistant completion, even without a checklist."""
     return (event.kind == 'assistant' and event.status in ('', 'ok', 'completed', 'success')
             and isinstance(event.metadata, dict) and event.metadata.get('task_completed') is True
+            and not any(event.metadata.get(k) for k in ('truncated', 'notification', 'cancelled_before_dispatch'))
             and event.metadata.get('exit_code', 0) in (0, '0'))
 
 
@@ -160,7 +161,7 @@ def _review_index(events, end):
         key = _review_key(review)
         if all(map(_label, key)) and review.get('source') in ('human', 'tool'):
             # Only a predeclared source can exclude other review methods.
-            latest[key, None] = latest[key, review['source']] = review
+            latest[key, None] = latest[key, review['source']] = (index, review)
     return by_id, proofs, latest
 
 
@@ -172,7 +173,7 @@ def _matches_decision(review, passed, skipped):
     return review.get('passed') is passed
 
 
-def _review_verdict(item, check, review, deliveries, index, latest):
+def _review_verdict(item, check, review, deliveries, index, latest, require_latest):
     source = review.get('source')
     passed, skipped = check.get('passed'), review.get('skipped', False)
     if (source not in ('human', 'tool') or check.get('source') != source
@@ -191,7 +192,8 @@ def _review_verdict(item, check, review, deliveries, index, latest):
             or review['digest'] != final['digest']):
         return _unknown('review_stale')
     # A completion cannot select an older favorable verdict over a later rejection.
-    if not _matches_decision(latest[_review_key(review), item.get('source')], passed, skipped):
+    last, decision = latest[_review_key(review), item.get('source')]
+    if (require_latest and index != last) or not _matches_decision(decision, passed, skipped):
         return _unknown('review_conflict')
     if skipped:
         return dict(state='failed', reason='review_skipped', index=index, skipped=True)
@@ -236,7 +238,7 @@ def _delivery_history(events, end):
     return deliveries, changed
 
 
-def review_evidence(events, requirements) -> list[dict]:
+def review_evidence(events, requirements, *, require_latest=()) -> list[dict]:
     """Resolve declared checks in one turn. Human reviews are recorded judgments only."""
     if not isinstance(requirements, list) or not requirements:
         return []
@@ -279,7 +281,8 @@ def review_evidence(events, requirements) -> list[dict]:
         target = item['artifact'], item['scope']
         if target in changed:
             return _unknown('review_stale')
-        return _review_verdict(item, check, proofs[index], deliveries[target], index, latest)
+        return _review_verdict(item, check, proofs[index], deliveries[target], index, latest,
+                               item['id'] in require_latest)
 
     return [resolve(item) for item in requirements]
 

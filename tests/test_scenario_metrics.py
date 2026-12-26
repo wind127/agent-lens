@@ -2,9 +2,22 @@
 import json
 import unittest
 from copy import deepcopy
+from pathlib import Path
 
 from agent_lens.scenario_metrics import experiment_evidence, measure, valid_protocol
-from agent_lens.schema import Event
+from agent_lens.quality import QUALITY_REASONS, assess_profile
+from agent_lens.schema import Event, load_events
+
+
+def example(name, side='after'):
+    rows = load_events(Path(__file__).parents[1] / 'examples' / f'{name}-{side}.jsonl')
+    return rows[0].metadata['evaluation'], rows
+
+
+def reviewed(spec, rows, kind):
+    req = next(item for item in spec['requirements'] if item['kind'] == kind)
+    proof = next(e.metadata for e in rows if e.metadata.get('review', {}).get('requirement_id') == req['id'])
+    return req, proof
 
 
 PROTOCOL = dict(dataset_revision='private-v1', parameters={'size': 2}, environment='private-env',
@@ -48,6 +61,148 @@ def manuscript():
 
 
 class ScenarioMetricsTests(unittest.TestCase):
+    def test_conflicting_skip_is_missing_once(self):
+        spec, rows = example('analysis')
+        req, proof = reviewed(spec, rows, 'value')
+        proof['review'].update(skipped=True, passed=False, unit='other')
+        check = next(c for c in rows[-1].metadata['acceptance_checks'] if c['id']==req['id'])
+        check.update(passed=False, skipped=True)
+        record = measure('analysis', spec, rows)['data_accuracy']
+        self.assertEqual((1, 1, 1, 0, 0), tuple(record[k] for k in
+                         ('numerator', 'denominator', 'unknown', 'skipped', 'failed')))
+
+    def test_newer_structured_review_cannot_be_bypassed_by_an_old_pass(self):
+        for name, kind, field, bad in [('analysis','value','value',555),
+                                       ('literature','claim','supported',False),
+                                       ('office','delivery','delivered',False)]:
+            spec, rows = example(name)
+            req, metadata = reviewed(spec, rows, kind)
+            index = next(i for i, e in enumerate(rows) if e.metadata is metadata)
+            call, result = deepcopy(rows[index-1:index+1])
+            call.id, result.id = 'later-call', 'later-result'
+            call.parent_id = result.parent_id = 'later-pair'
+            call.ts = result.ts = rows[-2].ts
+            result.metadata['review'][field] = bad
+            rows[-1:-1] = [call, result]
+            self.assertEqual('unknown', assess_profile(name, spec, rows)['state'])
+            check = next(c for c in rows[-1].metadata['acceptance_checks'] if c['id'] == req['id'])
+            check['evidence_ref'] = result.id
+            self.assertEqual('failed', assess_profile(name, spec, rows)['state'])
+
+    def test_descriptive_metrics_use_only_the_declared_criteria(self):
+        spec, rows = example('analysis')
+        _, metadata = reviewed(spec, rows, 'value')
+        metadata['review']['value'] = 555
+        alternate = deepcopy(spec)
+        req, _ = reviewed(alternate, rows, 'value')
+        req['reference'] = 555
+        self.assertFalse(measure('analysis', alternate, rows))
+        spec['profiles']['analysis'].append('writing')
+        self.assertFalse(measure('analysis', spec, rows))
+
+    def test_explicit_evidence_must_not_contradict_the_requirement(self):
+        for name, kind, side, key, value in [('analysis','question','omitted','data_scope','wrong-group'),
+                                              ('analysis','value','after','reference',555),
+                                              ('office','delivery','after','kind','format')]:
+            spec, rows = example(name, side)
+            req = next(item for item in spec['requirements'] if item['kind']==kind
+                       and (side != 'omitted' or item['id']=='east'))
+            proof = next(e.metadata['review'] for e in rows
+                         if e.metadata.get('review', {}).get('requirement_id') == req['id'])
+            proof[key] = value
+            self.assertEqual('unknown', assess_profile(name, spec, rows)['state'])
+
+    def test_source_counts_require_all_topics_per_database(self):
+        spec, rows = example('literature')
+        sources = [r for r in spec['requirements'] if r['kind'] == 'source']
+        req = sources[1]
+        search = next(e.metadata['search'] for e in rows
+                      if e.metadata.get('review', {}).get('requirement_id') == req['id'])
+        req.update(database=sources[0]['database'], topic='second topic')
+        search.update(database=req['database'], topic=req['topic'])
+        result = measure('literature', spec, rows)['source_coverage']
+        self.assertEqual((1, 1), (result['numerator'], result['denominator']))
+        search['topic'] = 'another topic'
+        result = measure('literature', spec, rows)['source_coverage']
+        self.assertIsNone(result['value'])
+        self.assertEqual(1, result['unknown'])
+
+    def test_new_metrics_only_apply_to_native_methods(self):
+        for name, fields in (
+            ('analysis', {'data_accuracy','duplicate_computations','analysis_completeness'}),
+            ('literature', {'source_coverage','duplicate_searches','evidence_quality'}),
+            ('office', {'task_completion','format_compliance','rework_batches'}),
+        ):
+            with self.subTest(name=name):
+                spec, rows = example(name)
+                result = measure(name, spec, rows)
+                self.assertEqual(fields, set(result))
+                for field in result.values():
+                    self.assertEqual('task', field['scope'])
+                    self.assertIsNotNone(field['value'])
+                    self.assertIsNone(field['missing_reason'])
+                    if field['unit'] == 'ratio':
+                        self.assertEqual(1, field['value'])
+                        self.assertGreater(field['denominator'], 0)
+                spec['profiles'][name] = ['custom']
+                self.assertEqual({}, measure(name, spec, rows))
+
+    def test_data_accuracy_needs_an_independent_reference_and_matching_units(self):
+        spec, rows = example('analysis')
+        req, proof = reviewed(spec, rows, 'value')
+        req.update(reference=0.1, abs_tol=0.2)
+        proof['review']['value'] = 0.3
+        self.assertEqual('passed', assess_profile('analysis', spec, rows)['state'])
+        proof['review']['value'] = 0.301
+        self.assertEqual('failed', assess_profile('analysis', spec, rows)['state'])
+        for key in ('outside_tolerance', 'invalid_measurement'):
+            self.assertNotIn('实验', QUALITY_REASONS[key]['zh'])
+        record = measure('analysis', spec, rows)['data_accuracy']
+        self.assertEqual(record['numerator'], record['denominator'] - 1)
+        proof['review']['unit'] = 'unrelated'
+        self.assertEqual('unknown', assess_profile('analysis', spec, rows)['state'])
+        record = measure('analysis', spec, rows)['data_accuracy']
+        self.assertEqual(1, record['unknown'])
+        self.assertEqual(record['required'] - 1, record['observed'])
+        self.assertEqual(record['observed'], record['denominator'])
+        req['abs_tol'] = True
+        self.assertEqual('unknown', assess_profile('analysis', spec, rows)['state'])
+
+    def test_changed_subgroup_or_missing_search_cannot_pass(self):
+        for scenario, kind, field in [('analysis','question','data_scope'), ('office','format','template')]:
+            spec, rows = example(scenario)
+            _, proof = reviewed(spec, rows, kind)
+            proof['review'][field] = 'wrong-scope'
+            self.assertEqual('unknown', assess_profile(scenario, spec, rows)['state'])
+        spec, rows = example('literature')
+        _, proof = reviewed(spec, rows, 'source')
+        del proof['search']
+        self.assertEqual('unknown', assess_profile('literature', spec, rows)['state'])
+        self.assertEqual(1, measure('literature', spec, rows)['source_coverage']['unknown'])
+
+    def test_claim_quality_counts_conflicts_and_unchecked_claims(self):
+        spec, rows = example('literature')
+        _, proof = reviewed(spec, rows, 'claim')
+        proof['review']['conflicts'] = False
+        self.assertEqual('failed', assess_profile('literature', spec, rows)['state'])
+        q = measure('literature', spec, rows)['evidence_quality']
+        self.assertEqual((1, 0), (q['failed'], q['unknown']))
+        del proof['review']['conflicts']
+        q = measure('literature', spec, rows)['evidence_quality']
+        self.assertEqual((0, 1), (q['failed'], q['unknown']))
+        self.assertEqual(q['required'], q['passed']+q['failed']+q['unknown'])
+
+    def test_office_delivery_and_format_are_separate(self):
+        spec, rows = example('office', 'omitted')
+        data = measure('office', spec, rows)
+        self.assertEqual(1, data['task_completion']['value'])
+        self.assertLess(data['format_compliance']['value'], 1)
+        spec, rows = example('office')
+        _, proof = reviewed(spec, rows, 'delivery')
+        proof['review']['delivered'] = False
+        self.assertEqual('failed', assess_profile('office', spec, rows)['state'])
+        self.assertLess(measure('office', spec, rows)['task_completion']['value'], 1)
+
     def test_defects_need_review_and_deduplicate_failures(self):
         events = []
         for i in range(3):

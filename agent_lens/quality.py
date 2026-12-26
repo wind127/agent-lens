@@ -6,13 +6,13 @@ import re
 from dataclasses import replace
 from hashlib import sha256
 
-from . import acceptance
+from . import acceptance, scenario_reviews
 from .accounting import bi
 from .boundaries import CALLS, scope, user_request
 
 
-_METHOD = dict(code='code', writing='writing', experiment='experiment', analysis='custom',
-               literature='custom', office='custom', other='custom')
+_METHOD = dict(code='code', writing='writing', experiment='experiment', analysis='analysis',
+               literature='literature', office='office', other='custom')
 _METRICS = ('candidate_calls', 'activity_ms')
 _DECLARATION_ERRORS = {
     'scenario_invalid', 'profile_missing', 'task_boundary', 'input_revision_missing',
@@ -37,6 +37,14 @@ QUALITY_REASONS = {
     'deliverable_missing': bi('The reviewed output or scope is missing.', '缺少受检产物或范围。'),
     'review_skipped': bi('A required check was explicitly skipped.', '明确跳过了必查项，流程验收失败。'),
     'review_failed': bi('A required check failed.', '必查项未通过。'),
+    'review_scope': bi('Evidence does not match the declared scope or standard.',
+                       '核查证据与预定范围或标准不符。'),
+    'question_omitted': bi('A required analysis question or subgroup was skipped.', '漏掉指定分析问题或子组。'),
+    'search_missing': bi('A required source lacks a valid search record.', '指定来源缺少有效检索记录。'),
+    'source_omitted': bi('A required source search was skipped.', '漏检指定来源。'),
+    'claim_failed': bi('A claim failed the evidence checklist.', '论点未通过证据核查。'),
+    'delivery_failed': bi('A required delivery or its content failed inspection.', '必交项的内容或交付状态未通过核查。'),
+    'field_failed': bi('A required template field failed inspection.', '模板必填字段未通过核查。'),
     'code_scope_conflict': bi('A starting revision and test targets require the code scenario.',
                               '已记录代码起点和测试目标，场景声明须包含代码。'),
     'scope_changed': bi('Task scenarios or methods differ.', '场景或验收方法发生变化。'),
@@ -44,11 +52,11 @@ QUALITY_REASONS = {
     'spec_changed': bi('Starting material, requirements or protocol differ.', '起始材料、验收标准或实验协议发生变化。'),
     'invalid_protocol': bi('Experiment protocol missing or invalid.', '缺少有效的实验协议。'),
     'missing_measurement': bi('Required experiment results missing.', '缺少必要的实验结果。'),
-    'invalid_measurement': bi('Invalid measurement or unit.', '实验测量值或单位无效。'),
+    'invalid_measurement': bi('Invalid measurement or unit.', '测量值或单位无效。'),
     'duplicate_run': bi('Repeated experiment identifier.', '实验运行编号重复。'),
     'extra_run': bi('Unexpected experiment runs.', '实验运行次数超出预定范围。'),
     'run_failed': bi('An experiment run failed.', '实验运行失败。'),
-    'outside_tolerance': bi('Result outside the declared tolerance.', '实验结果超出预定容差。'),
+    'outside_tolerance': bi('Result outside the declared tolerance.', '结果超出预定容差。'),
     'task_invalid': bi('Acceptance evidence unavailable. Recompute both logs.', '验收证据不可用，请重算两份日志。'),
 }
 
@@ -83,16 +91,18 @@ def _names(values, allowed):
 
 def _methods_ok(scenario, methods):
     method = _METHOD[scenario]
-    return _names(methods, (method, 'custom')) and method in methods
+    # Older custom-only declarations remain comparable with their own method.
+    return (_names(methods, (method, 'custom'))
+            and (method in methods or scenario in scenario_reviews.KINDS))
 
 
 def _requires_review(scenario, methods):
-    return scenario == 'writing' or 'custom' in methods
+    return scenario not in ('code', 'experiment') or 'custom' in methods
 
 
 def _same_task(events, start):
     # Ignore export headers, but never accept a declaration after work began.
-    if not user_request(events[start]) or any(
+    if events[start].metadata.get('truncated') or not user_request(events[start]) or any(
             e.kind in CALLS or e.kind in ('assistant', 'tool_result', 'error') for e in events[:start]):
         return False
     turns = {str(e.metadata['turn_id']) for e in events if e.metadata.get('turn_id') not in (None, '')}
@@ -158,7 +168,7 @@ def _test_ids(spec, scenarios):
     return sorted(sha256(x.encode('utf8')).hexdigest() for x in names)
 
 
-def _declared(spec, events):
+def _declared(spec, events, reviews):
     if not isinstance(spec, dict) or not _names(spec.get('scenarios'), _METHOD):
         return _invalid('scenario_invalid')
     scenarios = spec['scenarios']
@@ -185,6 +195,18 @@ def _declared(spec, events):
         grouped[req['scenario']][key] = definition
     errors = {s: ['requirement_missing'] for s in scenarios
               if _requires_review(s, methods[s]) and not grouped[s]}
+    native_ids = set()
+    for s in scenarios:
+        if s not in scenario_reviews.KINDS:
+            continue
+        items = [r for r in requirements if r['scenario'] == s]
+        if s not in methods[s]:
+            if any(isinstance(r.get('kind'), str) and r['kind'] in scenario_reviews.KINDS[s] for r in items):
+                errors[s] = ['profile_missing']
+            continue
+        if reason := scenario_reviews.declaration_error(s, methods[s], items):
+            errors[s] = [reason]
+        native_ids.update(r['id'] for r in items if r.get('kind') != 'custom')
     protocol = spec.get('protocol')
     if 'experiment' in scenarios:
         from .scenario_metrics import valid_protocol
@@ -199,10 +221,14 @@ def _declared(spec, events):
     checklist = acceptance.snapshot(events)
     if checklist['state'] == 'invalid' or (checklist['checks'] or {}).keys() - definitions.keys():
         return _invalid('requirement_invalid', scenarios, metric)
-    reviews = {s: [] for s in scenarios}
+    reviews.update({s: [] for s in scenarios})
     if requirements:
-        for req, result in zip(requirements, acceptance.review_evidence(events, requirements)):
-            reviews[req['scenario']].append(result)
+        resolved = acceptance.review_evidence(events, requirements, require_latest=native_ids)
+        for req, result in zip(requirements, resolved):
+            s = req['scenario']
+            if req['id'] in native_ids:
+                result = scenario_reviews.check(req, result, events)
+            reviews[s].append(result)
     profiles = {s: _profile(s, reviews[s], events, protocol) for s in scenarios}
     definition = dict(methods={s: sorted(methods[s]) for s in scenarios}, requirements=grouped, test_ids=test_ids,
                       input_revision=_digest(revision) if set(scenarios) - {'code'} else None,
@@ -212,15 +238,22 @@ def _declared(spec, events):
                 reason_codes=_reasons(profiles), fingerprint=_digest(definition), **definition)
 
 
-def task_spec(events) -> dict:
-    """Only an entirely undeclared log qualifies for the legacy code path."""
+def task_and_reviews(events):
+    """Resolve the full declaration before deriving any individual metric."""
     events = list(events)
     starts = [i for i, e in enumerate(events) if 'evaluation' in e.metadata]
     if not starts:
-        return _legacy()
+        return _legacy(), {}
     if len(starts) != 1 or not _same_task(events, starts[0]):
-        return _invalid('task_boundary')
-    return _declared(events[starts[0]].metadata['evaluation'], events)
+        return _invalid('task_boundary'), {}
+    reviews = {}
+    task = _declared(events[starts[0]].metadata['evaluation'], events, reviews)
+    return task, reviews
+
+
+def task_spec(events) -> dict:
+    """Only an entirely undeclared log qualifies for the legacy code path."""
+    return task_and_reviews(events)[0]
 
 
 def _code_profile(events, reviews):
@@ -252,7 +285,13 @@ def assess_profile(profile: str, spec: dict, events) -> dict:
     if profile == 'code' and 'code' in task['profiles']:
         return _code_profile(events, task['profiles']['code'])
     if profile == 'custom' and task['mode'] == 'declared':
-        requirements = [r for r in original.get('requirements', []) if 'custom' in task['methods'][r['scenario']]]
+        requirements = []
+        for r in original.get('requirements', []):
+            s = r['scenario']
+            methods = task['methods'][s]
+            if 'custom' in methods and (s not in scenario_reviews.KINDS or s not in methods
+                                        or r.get('kind') == 'custom'):
+                requirements.append(r)
         if requirements:
             return _profile(profile, acceptance.review_evidence(events, requirements), events, None)
     return task['profiles'].get(profile, _summary('not_applicable'))

@@ -39,11 +39,31 @@ Declare `metadata.evaluation` on the initial user prompt. Use one independent se
 - **Code** uses `code_start`, identified test targets, complete case IDs and coverage. Optional `evaluation.test_ids` fixes required cases even if both runs omit the same one. Code checks also apply to mixed tasks. A known code revision and identified test target conflict with declaring only a non-code task.
 - **Writing** uses `input_revision` and at least one requirement with `id`, `scenario`, `criterion`, `artifact` and `scope`. See [before](../examples/writing-before.jsonl), [after](../examples/writing-after.jsonl) and [skipped](../examples/writing-omitted.jsonl). Use `kind: "citation"` for a check of source identity and support for the claim. A linked reviewer decision records evidence supplied by the collector. The analyzer cannot assess the manuscript itself.
 - **Experiments** require `input_revision` and a fixed `protocol` covering dataset revision, parameters, environment, randomness, metric, unit, target, absolute tolerance and repetitions. Each trial needs a distinct `run_id` within the task, one paired tool result and a finite measurement. [The baseline](../examples/experiment-before.jsonl) and [retest](../examples/experiment-after.jsonl) both meet the inclusive 9.5–10.5 interval. [A 10.6 result](../examples/experiment-drift.jsonl) blocks verification even though tool time drops by 300 ms.
-- **Custom checks** use `analysis`, `literature`, `office` or `other` with the `custom` method and explicit requirements for that scenario. For a task with writing and code, retain both native methods, the starting material and the starting code revision.
+- **Data analysis, literature review and office work** use [their own methods](#evidence-for-three-scenario-methods). Use `other` with `custom` for a general checklist. For a task with writing and code, retain both native methods, the starting material and the starting code revision.
 
-For writing and custom checks, record the review request and result with a unique shared `parent_id`. The final `acceptance_checks` item must match the requirement and link to the earlier result via `evidence_ref`. The result's `metadata.review` gives the source (`human` or `tool`), requirement, decision and reviewed artifact, revision, scope and digest. Match these to the final `metadata.deliverables`. A different revision can reuse a check only when the collector's digest proves the reviewed content and its dependencies are unchanged. The examples use illustrative fingerprints. Missing or stale evidence is unknown. An explicit skip or negative decision fails the check.
+For each review-based requirement, record the review request and result with a unique shared `parent_id`. The final `acceptance_checks` item must match the requirement and link to the earlier result via `evidence_ref`. The result's `metadata.review` gives the source (`human` or `tool`), requirement, decision and reviewed artifact, revision, scope and digest. Match these to the final `metadata.deliverables`. A different revision can reuse a check only when the collector's digest proves the reviewed content and its dependencies are unchanged. The examples use illustrative fingerprints. Missing or stale evidence is unknown. An explicit skip or negative decision fails the check.
 
 Inspect `context.insights.scenario_metrics` in the local analysis for ratios, units, missing evidence and zero-based event references. Preflight carries only category names, counts and fixed reasons. Its summary cannot substitute for a new paired log.
+
+#### Evidence for three scenario methods
+
+A truncated task declaration or completion cannot establish acceptance. A notification cannot close the task. Recreate older baselines from the original logs.
+
+Give each scenario its own method, for example `"profiles":{"analysis":["analysis"]}`. Supply `input_revision` and at least one requirement of each kind below for the selected scenario. Each requirement uses the same `id`, `scenario`, `artifact`, `scope` and `criterion` fields as writing. The completion must cite the latest valid review of that requirement and artifact scope with the same digest. A bare pass flag cannot override a missing or contradictory measurement.
+
+| Scenario | Required evidence | How to read an omission |
+|---|---|---|
+| [Data analysis](../examples/analysis-before.jsonl) | Each `question` fixes `data_scope`, `method` and `output_kind`. Repeat these on the review. Each `value` fixes an independent `reference_id`, numeric `reference`, `unit` and nonnegative `abs_tol`. Record the measured `value`, unit and reference ID on the review. | The [missing subgroup](../examples/analysis-omitted.jsonl) leaves 2/2 checked numbers within tolerance and just 1/2 questions answered. Accuracy uses checked values as its denominator. Check recorded coverage too. |
+| [Literature review](../examples/literature-before.jsonl) | Each `source` fixes `database`, `topic`, `filters`, `window` and `cutoff`. The reviewed result must also include matching `metadata.search`. For each `claim`, record boolean decisions on `traceable`, `supported`, `limitations` and `conflicts`. True means the respective check passed. | The [omitted source](../examples/literature-omitted.jsonl) leaves coverage at 1/2 despite more hits. Count one database only when all its required topics pass. Report claims passed, failed and pending separately. These logs cannot establish paper recall. |
+| [Office work](../examples/office-before.jsonl) | Each `delivery` and `format` names an artifact and versioned `template`. Repeat the template on the review. For delivery, record separate `content_ok` and `delivered` booleans. For format, both records specify `rule_type` as `required_field`, `table`, `layout` or `export`. | The [missing field](../examples/office-omitted.jsonl) leaves delivery at 1/1 and compliance at 2/3. A required rule failure blocks verification. |
+
+For an additional check, include `custom` alongside the native method and add a `kind: "custom"` requirement. Existing custom-only lists remain separate and have no native metrics. A native requirement cannot become a custom check by changing only the method. Changing a method, input version or criterion requires a new baseline.
+
+**Activity evidence** comes from successful paired tool results. Inspect the [analysis](../examples/analysis-after.jsonl), [search](../examples/literature-after.jsonl) and [office](../examples/office-after.jsonl) retests for complete records.
+
+- `metadata.computation` identifies the input revision, logic, parameters and environment. `metadata.search` adds the query, page number and result count to the declared search scope. Mark `valid` explicitly. Set `invalidated` when a cached result expired before dispatch. Only a normal request with a previously returned, valid matching result can count as a repeat. Review, reproduction and sampling are excluded. Pagination, updates and expansions are shown separately.
+- `metadata.redelivery` records `batch_id`, template, reason and kind. Only `return` counts as rework. Autosaves are excluded. New requests and template changes have separate batch counts. Confirm a complete return log with `redelivery_log_complete: true` on the final event.
+- A missing task boundary, unmatched request or incomplete recorded activity can leave the count unknown. Entirely unmarked operations cannot be identified from tool names. A zero count covers the recorded scope only.
 
 ### Local preflight
 
@@ -81,7 +101,7 @@ Group by baseline conditions, scenario and method mapping, material and criteria
 #### Reading the result
 
 - `strict_reduction` is baseline minus retest for the selected metric when comparable. A negative value means an increase. Missing evidence gives `null`. `verified` records a confirmed decrease on that metric. `quality_preserved` remains unknown. A reduction alone cannot establish that a rule improved the work.
-- Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-8`. Required reviews and concurrent reads still contribute to observed reads. They cannot count as reusable calls. See [call attribution](reference.md#rule-dependencies-and-call-attribution).
+- Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-9`. Required reviews and concurrent reads still contribute to observed reads. They cannot count as reusable calls. See [call attribution](reference.md#rule-dependencies-and-call-attribution).
 - A cost difference requires complete evidence. The exporter must supply a positive integer `metadata.billing_expected_records` for the selected session or turn, independently of the observed charges. Multiple declarations in that scope must agree. Do not infer this count from tool calls. The baseline stores expected, usage and billed counts, a decimal subtotal and a fingerprint of model, rate version, currency and cache accounting. Missing records, inconsistent terms or unknown cache conditions block the difference. A reported subtotal may still be available.
 - Project review shows the median and range of per-pair charge differences. An incomplete group can report a subset median and range only. If three bills change from $2 each to $1, $1 and $5, the median saving is $1 but total spend rises from $6 to $7. Do not extrapolate a subset to the whole batch.
 
@@ -163,11 +183,31 @@ Project review rejects duplicate sessions and mirrors. Each recurrence counts in
 - **软件开发。** 声明 `code`，保留 `code_start`、必要测试目标、完整用例和覆盖率。可用 `evaluation.test_ids` 预定必要用例，防止两次都漏跑同一用例。代码与写作混合时须保留两类要求，同时提供代码起点与材料版本。日志同时有代码起点和已识别的测试目标时，仅声明非代码任务会触发范围冲突。
 - **论文写作。** 声明 `writing`、`input_revision` 与非空的 `requirements`。每个要求包含 `id`、`scenario`、`criterion`、`artifact`、`scope`。核查来源身份及论点支持关系时加 `kind: "citation"`。对照[初次运行](../examples/writing-before.jsonl)、[完整复测](../examples/writing-after.jsonl)和[明确跳过核查](../examples/writing-omitted.jsonl)。工具只能核对采集端记录的评审结论，无法自行判断引文正确性。
 - **计算实验。** 声明 `experiment`、`input_revision` 和固定的 `protocol`。后者包括数据版本、参数、环境、随机性策略、指标、单位、目标值、绝对容差和重复次数。每次试验须有任务内唯一的 `run_id`，用配对工具结果记录一次有限数值测量。[基线](../examples/experiment-before.jsonl)和[复测](../examples/experiment-after.jsonl)都符合 9.5–10.5 的闭区间。[结果为 10.6](../examples/experiment-drift.jsonl) 时，即便耗时少了 300 毫秒也不能确认改进。
-- **自定义验收。** 数据分析、文献调研、日常办公和其他任务分别声明 `analysis`、`literature`、`office`、`other`，为每个场景绑定 `custom` 并单独列出必查项。自定义要求不能代替其他场景的必要检查。
+- **其他场景。** 数据分析、文献调研和日常办公使用[各自的验收方法](#三种专属验收的证据)。通用清单可声明 `other` 并绑定 `custom`。自定义要求不能代替其他场景的必要检查。
 
-写作和自定义检查使用唯一的 `parent_id` 配对请求与核查结果。完成消息的 `acceptance_checks` 逐项通过 `evidence_ref` 指向此前的核查结果。结果的 `metadata.review` 指明来源（`human` 或 `tool`）、对应要求、决定、产物、版本、受检范围及指纹。与最终 `metadata.deliverables` 核对。若版本变化，只有采集方记录的综合指纹能证明受检内容及其依赖未变时，才可沿用旧证据。示例指纹仅用于演示。缺记录或证据过期为未知，明确跳过或核查不合格为失败。
+每个依赖核查记录的要求都使用唯一的 `parent_id` 配对请求与核查结果。完成消息的 `acceptance_checks` 逐项通过 `evidence_ref` 指向此前的核查结果。结果的 `metadata.review` 指明来源（`human` 或 `tool`）、对应要求、决定、产物、版本、受检范围及指纹。与最终 `metadata.deliverables` 核对。若版本变化，只有采集方记录的综合指纹能证明受检内容及其依赖未变时，才可沿用旧证据。示例指纹仅用于演示。缺记录或证据过期为未知，明确跳过或核查不合格为失败。
 
 在本地分析结果的 `context.insights.scenario_metrics` 查看比例、单位、缺测原因及从零开始的事件索引。预检仅保留类别、计数和固定提示。单份预检摘要无法替代独立复测日志。
+
+#### 三种专属验收的证据
+
+截断的任务声明或完成消息都不能证明验收通过，通知也不能代替完成消息。请用原日志重新生成旧基线。
+
+场景绑定同名方法，例如 `"profiles":{"analysis":["analysis"]}`。固定 `input_revision`，每种必需的 `kind` 至少声明一项。各项沿用写作要求的 `id`、`scenario`、`artifact`、`scope` 和 `criterion`。相同要求、产物、范围及内容指纹下，完成清单须引用最新有效核查。只写“通过”无法弥补缺测或矛盾。
+
+| 场景 | 必查项与记录 | 如何判断遗漏 |
+|---|---|---|
+| [数据分析](../examples/analysis-before.jsonl) | `question` 指定数据范围 `data_scope`、方法 `method` 和产物类型 `output_kind`，核查记录须对应。`value` 指定独立参照标识 `reference_id`、参照值 `reference`、单位 `unit` 和非负绝对容差 `abs_tol`。核查记录给出实测 `value`、单位和参照标识。 | [遗漏子组](../examples/analysis-omitted.jsonl)时，已核对数值仍有 2/2 一致，问题覆盖只有 1/2。准确性以实际核对值为分母，同时查看已核对数与应核对数。 |
+| [文献调研](../examples/literature-before.jsonl) | `source` 预定 `database`、`topic`、`filters`、`window` 和 `cutoff`，核查结果应附匹配的 `metadata.search`。每条 `claim` 用布尔值核实来源可追溯性 `traceable`、原文支持 `supported`、局限 `limitations` 与冲突证据 `conflicts`。真值表示该项核查达标。 | [漏检来源](../examples/literature-omitted.jsonl)时，命中更多，来源覆盖仍只有 1/2。同一数据库的必查主题全部通过才计一次覆盖。论点分别列出通过、失败和待核实数，无法据此推断文献召回率。 |
+| [日常办公](../examples/office-before.jsonl) | `delivery` 与 `format` 均指定产物及带版本的 `template`，核查记录需匹配。交付分别核实内容 `content_ok` 和送达状态 `delivered`。格式要求和核查均注明 `rule_type`，取 `required_field`、`table`、`layout` 或 `export`。 | [漏填必填项](../examples/office-omitted.jsonl)时，交付 1/1，格式合规 2/3。任何必过规则失败都会阻止严格比较。 |
+
+要追加自定义要求，在同名方法旁添加 `custom`，并声明 `kind: "custom"` 的必查项。原有纯自定义清单单独比较，不产生专属指标。只改方法名不能让专属要求降级为自定义项。方法、输入版本或标准变化后需重建基线。
+
+**行为统计**读取已配对且成功的工具结果。可对照完整的[分析复测](../examples/analysis-after.jsonl)、[检索复测](../examples/literature-after.jsonl)和[办公复测](../examples/office-after.jsonl)。
+
+- `metadata.computation` 区分输入版本、处理逻辑、参数与环境。`metadata.search` 在来源范围外分别记录检索式、页码与结果数。显式标示结果是否有效 `valid`，已知调用前缓存失效时标记 `invalidated`。只有发起普通请求时已有匹配且仍有效的结果，才可能计为重复。必要复核、独立复现和抽样另行排除，翻页、更新和扩大检索范围单列。
+- `metadata.redelivery` 记录 `batch_id`、模板、退回原因和类型。按批次去重，只有 `return` 计为返工。自动保存不计，新要求与新模板另列。最终事件用 `redelivery_log_complete: true` 确认退回记录完整。
+- 任务边界缺失、调用未配对或活动记录不完整时，次数可能为未知。整段活动标记漏记时，不能仅凭工具名识别。零次仅说明已记录范围内未观察到重复。
 
 ### 本地预检
 
@@ -210,7 +250,7 @@ Codex 在执行前取消的调用仍保留在调用总数和配对记录里。�
 #### 如何解读结果
 
 - `strict_reduction` 只在可比时给出所选指标的基线值减复测值。负数表示增加，证据不足时为 `null`。`verified` 表示确认该指标下降。成果质量是否保持（`quality_preserved`）仍为未知。不能仅凭指标下降断言规则改善了成果。
-- 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-8` 口径重算。必要复核和并发读取仍保留在读取记录中，不列为可复用候选。详见[规则依赖与行为归因](reference.md#规则依赖与行为归因)。
+- 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-9` 口径重算。必要复核和并发读取仍保留在读取记录中，不列为可复用候选。详见[规则依赖与行为归因](reference.md#规则依赖与行为归因)。
 - 费用差额要求完整账单。采集端应在所选会话或轮次内用正整数 `metadata.billing_expected_records` 独立声明应计记录数。重复声明须一致，不能用工具调用数或现有账单条数反推。基线保存应计、用量和实计记录数、十进制小计及模型、费率版本、币种和缓存计费方式的组合指纹。缺记录、口径冲突或缓存条件未知时保留可核实的小计，差额留空。
 - 项目分析分别显示每对费用减量的中位数和范围。只有组内全部预定配对都可比且计费证据完整时，才计算该组总额。三笔账单从每笔 2 美元变为 1、1、5 美元，典型单次少花 1 美元，总费用却从 6 增至 7 美元。子集结果不能外推到全部计划任务。
 
