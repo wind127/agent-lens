@@ -9,7 +9,7 @@ from . import quality
 from .acceptance import compare_snapshots
 from .accounting import METRICS
 from .analyze import analyze
-from .pairing import align
+from .pairing import align, study_for
 from .presentation import scenarios, unit_name
 from .schema import execution_failed, load_events
 from .series import _identity
@@ -91,8 +91,10 @@ def _native(events):
                 compactions=sum(e.metadata.get('codex_type') == 'compacted' for e in events))
 
 
-def inspect_run(events):
+def inspect_run(events, *, study=None):
     summary = analyze(events, include_context=True)
+    if study:
+        study.capture(events, summary)
     info = summary['context']['insights']
     base = info['baseline']
     checks = list(base['checks'].values())
@@ -130,17 +132,18 @@ def inspect_run(events):
     return public, base
 
 
-def preflight(before, after=(), *, pair_plan=None):
+def preflight(before, after=(), *, pair_plan=None, effect_plan=None):
     if not before:
         raise ValueError('Select at least one baseline.')
     after = align(before, after, pair_plan)
+    study = study_for(pair_plan, effect_plan)
     seen_sessions, seen_logs = set(), set()
 
     def load(path, label):
         try:
             events = load_events(path)
             identity, digest = _identity(events)
-            public, base = inspect_run(events)
+            public, base = inspect_run(events, study=study)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError, OverflowError):
             raise ValueError(f'{label} · Select one readable, nonempty single-session log.') from None
         if identity in seen_sessions or digest in seen_logs:
@@ -165,7 +168,7 @@ def preflight(before, after=(), *, pair_plan=None):
             row.update(after=followup, differences=[k for k in CONDITIONS if k in a['conditions']
                        and k in b['conditions'] and a['conditions'][k] != b['conditions'][k]])
         samples.append(row)
-    result = cohort(baselines, retests)
+    result = cohort(baselines, retests, study=study)
     for row, pair in zip(samples, result['pairs']):
         row.update(comparable=pair['comparable'], verified=pair['verified'], quality=pair['quality'],
                    reduction=pair['strict_reduction'], reasons=pair['reasons'],
@@ -174,7 +177,7 @@ def preflight(before, after=(), *, pair_plan=None):
     fields = ('all_pairs', 'pairs', 'total_pairs', 'valid_pairs', 'excluded', 'scenarios',
               'primary_metric', 'unit', 'median_reduction', 'min_reduction', 'max_reduction')
     groups = [{k: g[k] for k in fields} for g in result['groups']]
-    return dict(samples=samples, pairs=len(after), comparable=result['valid_pairs'],
+    return dict(samples=samples, pairs=len(after), comparable=result['valid_pairs'], effects=result['effects'],
                 code_pairs=result['code_pairs'], matched_checks=result['matched_checks'],
                 matched_acceptance=result['matched_acceptance'],
                 missing_retests=result['missing_retests'], groups=groups,
@@ -278,3 +281,8 @@ def render(data, lang):
                       f'    {label} · Median reduction {change} {unit} · Range {bounds}')
     else:
         print('未提供复测，无法判断变化。' if zh else 'No retest supplied. No change can be inferred.')
+    from .effect_view import sections
+    for section in sections(data['effects'], lang):
+        print(section['title'])
+        for line in section['lines']:
+            print('  ' + line)

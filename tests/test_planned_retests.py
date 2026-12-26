@@ -120,3 +120,52 @@ class PlannedRetests(unittest.TestCase):
         self.assertEqual(3, result['pairs'])
         self.assertEqual(0, result['verified'])
         self.assertIsNone(result['median_reduction'])
+
+    def test_preflight_joins_a_separate_effect_plan_and_writes_a_safe_report(self):
+        from test_effects import study, trace
+        from agent_lens.verification import fingerprint
+        design = study(4)
+        registered = self.folder/'design.json'
+        registered.write_text(json.dumps(design), encoding='utf8')
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(0, main(['plan-id', str(registered)]))
+        self.assertEqual(fingerprint(design), out.getvalue().strip())
+
+        def write(side, i):
+            name = self.folder / (side + str(i) + '.jsonl')
+            name.write_text('\n'.join(json.dumps(e.to_dict()) for e in trace(design, i, side)), encoding='utf8')
+            return str(name)
+        files = dict(before=['private-2', 'private-1', 'private-0'], after=['private-0', 'private-2'])
+        self.plan.write_text(json.dumps(files), encoding='utf8')
+        page = self.folder/'effect.html'
+        args = ['preflight', '--before', *(write('before', i) for i in (2, 1, 0)),
+                '--after', *(write('after', i) for i in (0, 2)), '--pair-plan', str(self.plan),
+                '--effect-plan', str(registered), '--lang', 'zh']
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(1, main([*args, '--effect-report', str(page), '--require-comparable', '--json']))
+        result = json.loads(out.getvalue())['effects']
+        self.assertEqual((4, 2, 2), tuple(result[k] for k in ('planned', 'observed', 'resource_pairs')))
+        self.assertEqual([3, 2, 1, None], [p['selection'] for p in result['pairs']])
+        html = page.read_text(encoding='utf8')
+        for word in ('private-', 'example-model', 'Source A', 'sources.md', 'draft-v1', fingerprint(design)):
+            self.assertNotIn(word, html + out.getvalue())
+        self.assertNotIn('<script', html)
+        for i in range(1, 5):
+            self.assertIn(f'href="#pair-{i}"', html)
+            self.assertIn(f'id="pair-{i}"', html)
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(0, main(args))
+        for term in ('预定 4', '步骤 1', '200 ms', '缺少基线', '缺少复测', '核查 #5'):
+            self.assertIn(term, html)
+            self.assertIn(term, out.getvalue())
+        with self.assertRaisesRegex(ValueError, 'pair plan'):
+            preflight(self.before, self.after, effect_plan=design)
+
+    def test_extra_or_mislabeled_input_cannot_support_a_registered_result(self):
+        from test_effects import study, trace
+        design = study(2)
+        labels = dict(before=['private-0', 'private-1'], after=['private-0', 'private-1'])
+        selected = [[trace(design, i, side) for i in seq]
+                    for side,seq in (('before', [0,1]), ('after', [1,0]))]
+        with self.assertRaisesRegex(ValueError, 'label'):
+            review_series(*selected, EXAMPLES/'project', pair_plan=labels, effect_plan=design)

@@ -105,6 +105,9 @@ const Retest = (() => {
     if (data.quality_preserved === null) box.append(el('p','muted',
       dual('Quality preservation is unknown. Verification applies to the selected metric only.',
         '成果质量是否保持仍未知。验证结论只适用于所选指标。')));
+    if (typeof data.quality_preserved === 'boolean') box.append(el('p',data.quality_preserved?'pass':'caution',
+      data.quality_preserved ? dual('Quality within tolerance','质量在容差内') :
+        dual('Quality loss exceeds tolerance','质量退化超出容差')));
     for (const reason of data.reasons) box.append(el('p','caution',nameOf(reason)));
     if (codeRequired) box.append(el('h4','',dual('Required checks','必要测试')));
     if (codeRequired && !data.checks.length) box.append(el('p','',dual('No matching test targets recorded.','没有可逐项比较的测试目标。')));
@@ -128,8 +131,32 @@ const Retest = (() => {
     return box;
   }
 
+  function showEffects(box, sections) {
+    function jump(id) {
+      const target = box.querySelector('#'+id);
+      if (!target) return;
+      target.open = true;
+      target.firstElementChild.focus({preventScroll:true});
+      target.scrollIntoView({block:'nearest'});
+    }
+    for (const section of sections || []) {
+      const pair = section.kind==='pair';
+      const row = el(pair?'details':'section','study-'+section.kind);
+      if (pair) row.id='effect-pair-'+section.pair;
+      row.append(el(pair?'summary':'h4','',section.title));
+      for (const text of section.lines) row.append(el('p','',text));
+      for (const n of section.pairs || []) {
+        row.append(button('link',()=>jump('effect-pair-'+n),dual('Pair #','配对 #')+n));
+      }
+      if (section.selection) row.append(button('link',()=>jump('observed-pair-'+section.selection),
+        dual('Inspect selected files #','查看所选文件 #')+section.selection));
+      box.append(row);
+    }
+  }
+
   function cohort(data) {
     const box = el('section','cohort-qa');
+    showEffects(box,data.effect_view);
     box.append(el('h3','',dual('Comparable pairs','可比较的配对')+' '+data.valid_pairs+'/'+data.total_pairs));
     if (data.missing_retests) box.append(el('p','caution',
       dual('Missing retests · ','缺少复测 · ')+data.missing_retests));
@@ -158,6 +185,7 @@ const Retest = (() => {
     if (!data.valid_pairs) box.append(el('p','caution',dual('Improvement unconfirmed','尚不能确认优化有效')));
     data.pairs.forEach((pair,i) => {
       const line = el('details');
+      line.id='observed-pair-'+(i+1);
       line.append(el('summary','',dual('Pair ','配对 ')+(i+1)+' · '+
         (pair.verified && pair.quality?.before_scenarios ? dual('Verified','已验证') : pair.reasons.map(nameOf).join(' · ') || dual('Unverified','尚未验证'))));
       if (pair.mode!=='missing_retest') line.append(comparison(pair));

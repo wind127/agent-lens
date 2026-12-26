@@ -178,17 +178,38 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     return int('ai_error' in review)
 
 
+def cmd_plan_id(args):
+    from .effect_plan import validate
+    from .pairing import load_plan
+    print(validate(load_plan(args.plan, effects=True)))
+    return 0
+
+
+def _effect_options(p):
+    p.add_argument('--effect-plan', help='registered study design, separate from file labels')
+    p.add_argument('--effect-report', help='save an offline outcome report as a new HTML file')
+
+
+def _effect_report(args, data):
+    if args.effect_report:
+        from .report import write_effect_report
+        write_effect_report(data, args.effect_report, args.lang)
+
+
 def cmd_preflight(args: argparse.Namespace) -> int:
     from .pairing import load_plan
     from .preflight import preflight, render
     if args.require_comparable and not args.after and not args.pair_plan:
         raise ValueError('--require-comparable needs a matched --after list.')
-    data = preflight(args.before, args.after, pair_plan=load_plan(args.pair_plan))
+    data = preflight(args.before, args.after, pair_plan=load_plan(args.pair_plan),
+                     effect_plan=load_plan(args.effect_plan, effects=True))
+    _effect_report(args, data['effects'])
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
         render(data, args.lang)
-    return int(args.require_comparable and data['comparable'] != data['pairs'])
+    return int(args.require_comparable and (data['comparable'] != data['pairs']
+               or data['effects']['planned'] not in (None, data['pairs'])))
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
@@ -292,7 +313,9 @@ def cmd_series(args):
     from .pairing import load_plan
     from .series import review_series
     result = review_series([load_events(p) for p in args.before], [load_events(p) for p in args.after],
-                           args.project, args.after_project, pair_plan=load_plan(args.pair_plan))
+                           args.project, args.after_project, pair_plan=load_plan(args.pair_plan),
+                           effect_plan=load_plan(args.effect_plan, effects=True))
+    _effect_report(args, result['evaluation']['verification']['effects'])
     if args.ai_model:
         try:
             result['ai'] = LocalModel(args.ai_base_url, args.ai_model).review(evidence(result['review']),args.lang)
@@ -326,7 +349,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--media-dir', help='explicit trusted session .tempmediaStorage for local image comparison')
     p.add_argument('--session-root',help='recorded working directory for path comparison only, never opened')
     p.add_argument('file'); p.add_argument('--project', help='project root containing AGENTS.md'); p.add_argument('--source', default='auto'); p.add_argument('--normalized'); p.add_argument('--json', action='store_true'); p.set_defaults(func=cmd_analyze)
+    p = sub.add_parser('plan-id', help='validate a study design and print the identifier to record before each run')
+    p.add_argument('plan')
+    p.set_defaults(func=cmd_plan_id)
     p = sub.add_parser('project-review',help='compare explicitly paired sessions from one project')
+    _effect_options(p)
     p.add_argument('--project',required=True)
     p.add_argument('--after-project')
     p.add_argument('--before',nargs='+',required=True)
@@ -358,6 +385,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser('eval', help='run the built-in quality checks')
     p.add_argument('--cases', default=str(DATA_ROOT / 'evals' / 'cases.json')); p.set_defaults(func=cmd_eval)
     p = sub.add_parser('preflight', help='inspect selected logs without printing content, paths or identities')
+    _effect_options(p)
     p.add_argument('--before', nargs='+', required=True, help='one or more baseline logs')
     p.add_argument('--after', nargs='+', default=[], help='optional retests in baseline order unless using --pair-plan')
     p.add_argument('--pair-plan', help='JSON label lists matching the selected before and after files')

@@ -236,8 +236,12 @@ class Handler(BaseHTTPRequestHandler):
                 return traces
             from .pairing import parse_plan
             plan = parse_plan(data['pair_plan']) if 'pair_plan' in data else None
+            design = parse_plan(data['effect_plan'], effects=True) if 'effect_plan' in data else None
             result = review_series(parse(data['before']), parse(data['after']), self.project,
-                                   pair_plan=plan, dependency_files=self.dependency_files)
+                                   pair_plan=plan, effect_plan=design, dependency_files=self.dependency_files)
+            from .effect_view import sections
+            verification = result['evaluation']['verification']
+            verification['effect_view'] = sections(verification['effects'], 'zh' if data.get('lang') == 'zh' else 'en')
             result['ai'] = self.reviews.register(result.pop('review'))
             self._send(body=json.dumps(result).encode())
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError, RecursionError):

@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from .analyze import analyze
 from .context import _command
 from .instructions import read_instructions
-from .pairing import align
+from .pairing import align, study_for
 from .verification import cohort
 
 
@@ -27,8 +27,10 @@ def _identity(events):
     return (events[0].source, sid),digest
 
 
-def _group(events, scan, graph):
+def _group(events, scan, graph, study):
     summary = analyze(events, scan, include_context=True, _rule_graph=graph)
+    if study:
+        study.capture(events, summary)
     if not summary['tool_calls']:
         raise ValueError('One selected session contains no tool calls.')
     signals = defaultdict(list)
@@ -77,10 +79,11 @@ def _rule(code, name):
             'zh':f'同一轮内复用 {name} 已返回的片段，只补读缺失范围。编辑、压缩上下文或版本不确定时重新核对。'}
 
 
-def review_series(before, after, project, after_project=None, *, pair_plan=None, dependency_files=()):
-    if len(before) < 2:
+def review_series(before, after, project, after_project=None, *, pair_plan=None, effect_plan=None, dependency_files=()):
+    if not before or (len(before) < 2 and effect_plan is None):
         raise ValueError('Select at least two distinct baseline sessions.')
     after = align(before, after, pair_plan)
+    study = study_for(pair_plan, effect_plan)
     complete = bool(after) and all(trace is not None for trace in after)
     initial = read_instructions(project)
     scans = [initial, read_instructions(after_project) if after_project else initial]
@@ -107,7 +110,7 @@ def review_series(before, after, project, after_project=None, *, pair_plan=None,
                 raise ValueError('Duplicate session or export. Select distinct runs, not mirrors.')
             ids.add(sid)
             hashes.add(fingerprint)
-            metrics, signals, snapshot, observed = _group(events, scan, graph)
+            metrics, signals, snapshot, observed = _group(events, scan, graph, study)
             observations.append(observed)
             baselines[-1].append(snapshot)
             total.update(metrics)
@@ -129,7 +132,7 @@ def review_series(before, after, project, after_project=None, *, pair_plan=None,
                                    'zh':'在独立会话中复做同一任务，按相同标准验收。'},
                            after_sessions=sum(key in signals for signals in datasets[1]) if complete else None))
         findings.append(dict(id=uid,code=code,count=n,indices=[],rule_ids=[],sessions=[r['session'] for r in refs]))
-    verification = cohort(*baselines)
+    verification = cohort(*baselines, study=study)
     paired = [dict(pair=idx, checks=p['check_count'], matched=p['matched_checks'],
                    acceptance_matched=p['quality']['acceptance_matched'], verified=p['verified'])
               for idx,p in enumerate(verification['pairs'], 1)]
