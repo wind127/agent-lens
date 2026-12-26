@@ -110,6 +110,26 @@ class QualityTests(unittest.TestCase):
         self.assertIsNone(verify(a,b)['strict_reduction'])
         self.assertFalse(verify(a,b)['verified'])
 
+    def test_unknown_additional_rereads_must_not_look_like_saved_calls(self):
+        before = base(writing('before'))
+        source = EXAMPLES / 'writing-after.jsonl'
+        raw = [json.loads(line) for line in source.read_text(encoding='utf8').splitlines()]
+        def run(truncated):
+            extras = [dict(raw[2], id=f'new-{i}', path='new.md', metadata=dict(truncated=truncated),
+                           ts=f'2026-01-02T09:00:02.{i+3}00Z') for i in range(4)]
+            data = raw[:3] + extras + raw[3:]
+            return read_events(io.StringIO('\n'.join(map(json.dumps, data))), source)
+        self.assertEqual(-1, verify(before, base(run(False)))['strict_reduction'])
+        public, saved = inspect_run(run(True))
+        for left, right in ((before, saved), (saved, before)):
+            pair = verify(left, right)
+            self.assertFalse(pair['comparable'])
+            self.assertIsNone(pair['strict_reduction'])
+        self.assertIn('candidate_calls', public['missing'])
+        self.assertEqual('passed', public['acceptance_state'])
+        selected = next(k for k, v in before['issues'].items() if v['metric'] == 'candidate_calls')
+        self.assertEqual(2, verify(before, saved, selected)['strict_reduction'])
+
     def test_changed_standard_does_not_count_as_retained(self):
         events = writing('after')
         events[0].metadata['evaluation']['requirements'][0]['criterion'] = 'Only verify citation format.'
@@ -207,6 +227,23 @@ class QualityTests(unittest.TestCase):
         self.assertFalse(verify(before,base(after))['comparable'])
         self.assertFalse(verify(before,base(writing('after')))['comparable'])
         self.assertFalse(verify(before,base(load_events(EXAMPLES / 'retest-after.jsonl')))['comparable'])
+
+    def test_mixed_code_failure_takes_precedence_over_missing_review(self):
+        for failure in ('failed', 'omitted', 'unknown'):
+            with self.subTest(failure=failure):
+                rows = mixed('after')
+                del rows[-2].metadata['review']
+                if failure == 'failed':
+                    rows[1].status = 'error'
+                    rows[1].output = '1 failed, 2 passed in 0.65s'
+                elif failure == 'omitted':
+                    rows[0].metadata['evaluation']['test_ids'] = ['required::missing']
+                expected = 'unknown' if failure == 'unknown' else 'failed'
+                public, saved = inspect_run(rows)
+                pair = verify(base(mixed('before')), saved)
+                self.assertEqual(expected, public['acceptance_state'])
+                self.assertEqual(expected, pair['quality']['after_state'])
+                self.assertIsNone(pair['strict_reduction'])
 
     def test_same_omission_on_both_sides_does_not_satisfy_declared_tests(self):
         runs = [mixed(side) for side in ('before','after')]

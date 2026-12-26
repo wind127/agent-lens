@@ -353,6 +353,17 @@ def compare_quality(before: dict, after: dict) -> dict:
                 reason_codes=list(dict.fromkeys(reasons)))
 
 
+def missing_required_cases(base):
+    """An omission is conclusive only when all recorded suites have complete case lists."""
+    task = base.get('task')
+    required = task.get('test_ids') if isinstance(task, dict) else None
+    if not isinstance(required, list) or not required or not all(map(_digest_ok, required)):
+        return False
+    checks = list(base['checks'].values())
+    return bool(checks and all(c.get('case_ids') for c in checks) and
+                not set(required).issubset(case for check in checks for case in check['case_ids']))
+
+
 def missing_fields(base):
     """Only fixed categories leave a single-run inspection."""
     task = base['task']
@@ -375,8 +386,7 @@ def missing_fields(base):
                 fields.append('test_results')
             if any(not c['case_ids'] for c in checks):
                 fields.append('test_ids')
-            elif not set(task.get('test_ids', ())).issubset(
-                    case for check in checks for case in check['case_ids']):
+            elif missing_required_cases(base):
                 fields.append('required_cases')
     if base['unparsed']:
         fields.append('unparsed')
@@ -386,6 +396,8 @@ def missing_fields(base):
         fields.extend(task['reason_codes'] or ['task_invalid'])
     if base['outstanding']:
         fields.append('unconfirmed_recovery')
+    if task['primary_metric'] == 'candidate_calls' and base.get('candidate_evidence_complete') is not True:
+        fields.append('candidate_calls')
     if task['primary_metric'] == 'activity_ms':
         calls = base['metrics']['calls']
         if not calls or len(base['evidence']['activity_ms']) != calls or base['metrics']['activity_ms'] is None:
@@ -405,14 +417,15 @@ def acceptance_state(base, *, validated_state=None):
     state = task.get('state') if validated_state is None else validated_state
     if state == 'failed':
         return 'failed'
+    scenarios = task.get('scenarios')
+    if isinstance(scenarios, list) and 'code' in scenarios and (
+            any(c.get('status') == 'error' for c in base['checks'].values()) or missing_required_cases(base)):
+        return 'failed'
     if state != 'passed':
         return 'unknown'
-    if acceptance.compare_snapshots(base.get('acceptance'))['state'] == 'failed' or (
-            'code' in task['scenarios'] and any(c.get('status') == 'error' for c in base['checks'].values())):
+    if acceptance.compare_snapshots(base.get('acceptance'))['state'] == 'failed':
         return 'failed'
     missing = set(missing_fields(base))
-    if 'required_cases' in missing:
-        return 'failed'
     if missing.intersection({'task_completed', 'coverage', 'test_targets', 'test_results',
                              'test_ids', 'unparsed', 'acceptance_checks', 'unconfirmed_recovery'}):
         return 'unknown'
