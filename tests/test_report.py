@@ -10,6 +10,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReportTests(unittest.TestCase):
+    def test_reduction_does_not_establish_quality_preservation(self):
+        events = [load_events(ROOT / 'examples' / f'retest-{side}.jsonl') for side in ('before', 'after')]
+        comparison = compare(*(analyze(trace, include_context=True) for trace in events))
+        self.assertTrue(comparison['verification']['verified'])
+        with tempfile.TemporaryDirectory() as tmp:
+            page = export_report(Path(tmp) / 'review.html', events[1], comparison['after'], comparison, 'Review')
+            body = page.read_text(encoding='utf-8')
+        self.assertIn('Quality preservation is unknown', body)
+        self.assertIn('成果质量是否保持仍未知', body)
+
     def test_report_is_self_contained_and_contains_replay_and_compare(self):
         before_events = load_events(ROOT / 'examples/revisions/before.jsonl')
         after_events = load_events(ROOT / 'examples/revisions/after.jsonl')

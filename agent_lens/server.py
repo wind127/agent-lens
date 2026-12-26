@@ -227,7 +227,9 @@ class Handler(BaseHTTPRequestHandler):
                     adapter = 'cursor' if name.lower().endswith('.txt') else 'auto'
                     traces.append(read_events(io.StringIO(entry['body'].lstrip('\ufeff')), Path(name), adapter))
                 return traces
-            result = review_series(parse(data['before']), parse(data['after']), self.project)
+            from .pairing import parse_plan
+            plan = parse_plan(data['pair_plan']) if 'pair_plan' in data else None
+            result = review_series(parse(data['before']), parse(data['after']), self.project, pair_plan=plan)
             result['ai'] = self.reviews.register(result.pop('review'))
             self._send(body=json.dumps(result).encode())
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError, RecursionError):

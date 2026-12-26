@@ -59,6 +59,32 @@ class VerifiedReview(unittest.TestCase):
                          ('calls', 'candidate_calls', 'duplicate_bytes', 'tool_ms', 'activity_ms', 'untimed')))
         self.assertIsNone(m['savable_ms'])
 
+    def test_nested_operations_never_shorten_activity_or_create_a_reduction(self):
+        from agent_lens.verification import verify
+        old = sample('before')
+        new = sample('after')
+        for events in (old, new):
+            for offset, event in enumerate(events[1:-1]):
+                event.ts = f'2026-01-01T09:00:01.{offset:01d}00Z'
+                event.duration_ms = 100 if offset else 1000
+        before, after = (report(events) for events in (old, new))
+        self.assertEqual((1000, 1000), (before['metrics']['activity_ms'], after['metrics']['activity_ms']))
+        self.assertEqual((1400, 1200), (before['metrics']['tool_ms'], after['metrics']['tool_ms']))
+        pair = verify(before['baseline'], after['baseline'])
+        self.assertTrue(pair['comparable'])
+        self.assertEqual(0, next(r['delta'] for r in pair['metrics'] if r['id'] == 'activity_ms'))
+
+    def test_interval_union_is_monotone_and_separates_sessions(self):
+        from agent_lens.accounting import _union
+        intervals = {'a': [], 'b': [(0, 1000)]}
+        spans = [(0, 1000), (100, 200), (300, 400), (0, 1000), (1000, 1100),
+                 (1050, 1200), (1500, 1600), (500, 500), (0, 100)]
+        covered = set()
+        for start, end in spans:
+            intervals['a'].append((start, end))
+            covered.update(range(start, end))
+            self.assertEqual(1000 + len(covered), _union(intervals))
+
     def test_snapshot_increments_replay_cache_and_explicit_reset(self):
         def row(n, **extra):
             return dict(type='token_usage_record', payload=dict(thread_token_usage=dict(total_tokens=n), **extra))
@@ -89,6 +115,8 @@ class VerifiedReview(unittest.TestCase):
         new = analyze(sample('after'), include_context=True)
         out = compare(old, new)['verification']
         self.assertTrue(out['verified'], out)
+        self.assertEqual(2, out['strict_reduction'])
+        self.assertIsNone(out['quality_preserved'])
         self.assertEqual(2, len(out['checks']))
         self.assertEqual(2, next(r for r in out['metrics'] if r['id'] == 'candidate_calls')['delta'])
         self.assertIsNone(next(r for r in out['metrics'] if r['id'] == 'tokens')['percent'])
@@ -100,6 +128,7 @@ class VerifiedReview(unittest.TestCase):
         for name in ('missing', 'unknown', 'before'):
             failed = verify(baseline, report(sample(name))['baseline'], info['cards'][0]['id'])
             self.assertFalse(failed['verified'])
+            self.assertIsNone(failed['strict_reduction'])
             self.assertTrue(failed['reasons'])
         after = new['context']['insights']['baseline']
         self.assertEqual('same_log', verify(baseline, baseline)['mode'])

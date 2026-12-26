@@ -374,8 +374,9 @@ def annotate_file_access(events: Iterable[Event], session_root='') -> None:
     from .boundaries import scope
 
     events = list(events)
-    failed = {(scope(e), e.parent_id) for e in events
-              if e.parent_id and e.kind in ('tool_result', 'error') and is_failure(e)}
+    excluded_calls = {(scope(e), e.parent_id) for e in events
+                      if e.parent_id and e.kind in ('tool_result', 'error')
+                      and (is_failure(e) or e.status in ('cancelled', 'canceled'))}
     directories = {}
     stores = defaultdict(dict)
     for e in events:
@@ -389,7 +390,8 @@ def annotate_file_access(events: Iterable[Event], session_root='') -> None:
         reads = e.metadata['read_paths'] = []
         writes = e.metadata['write_paths'] = []
         ops = e.metadata['operations'] = []
-        excluded = e.status in ('pending', 'running','cancelled','canceled') or is_failure(e) or (sid, e.parent_id) in failed
+        excluded = (e.status in ('pending', 'running', 'cancelled', 'canceled')
+                    or is_failure(e) or (sid, e.parent_id) in excluded_calls)
         cwd = directories.get(sid, session_root or '')
         if isinstance(e.input, dict):
             directory = e.input.get('workdir') or e.input.get('cwd')

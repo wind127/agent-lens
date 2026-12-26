@@ -251,8 +251,7 @@ const Insights = (() => {
       const result = results.byId.get(card.id);
       const changed = data => {
         impact.textContent = data.verified ? Retest.resultText(data) : local(card.impact);
-        results.latest = card.id;
-        showOutcome(card,data);
+        showOutcome(card.id,data);
       };
       if (result.last?.verified) impact.textContent = Retest.resultText(result.last);
       details.append(Retest.controls(card,scope,results,changed));
@@ -358,16 +357,27 @@ const Insights = (() => {
       summaryLines.append(line);
     }
     const pairs = state.pairs ||= new Map();
-    if (!pairs.has(state.turn)) pairs.set(state.turn,{byId:new Map()});
+    if (!pairs.has(state.turn)) pairs.set(state.turn,{byId:new Map(),scope:{}});
     const results = pairs.get(state.turn);
-    section.append(summaryLines,measures(current),audit(data,task),Retest.stored(scope,results));
+    section.append(summaryLines,measures(current),audit(data,task));
     summaryLines.lastElementChild.lastElementChild.id = 'comparison-state';
     const priorities = el('section','priorities');
-    const showOutcome = (card, pair) => {
-      section.querySelector('#comparison-state').textContent = card.id+' · '+Retest.resultText(pair);
-      if (card===first) section.querySelector('.review-impact').textContent = pair.verified ? Retest.resultText(pair) : advice;
+    const showOutcome = (issue, pair) => {
+      results.latest = {issue,pair};
+      const name = issue || task?.id || dual('Full session','完整会话');
+      section.querySelector('#comparison-state').textContent = name+' · '+Retest.resultText(pair);
+      if (first && issue===first.id) section.querySelector('.review-impact').textContent = pair.verified ? Retest.resultText(pair) : advice;
     };
-    if (results.latest) showOutcome(cards.find(c=>c.id===results.latest),results.byId.get(results.latest).last);
+    if (results.latest) showOutcome(results.latest.issue,results.latest.pair);
+    if (scope.baseline) {
+      const retest = el('details','metric-group scope-retest');
+      retest.open = !first;
+      const title = task ? dual('Retest task ','复测任务 ')+task.id : dual('Retest full session','复测完整会话');
+      retest.append(el('summary','',title+' · '+metricLabels().candidate_calls),
+        Retest.controls(null,scope,results,pair=>showOutcome(null,pair)));
+      section.append(retest);
+    }
+    section.append(Retest.stored(scope,results));
     for (const card of cards.slice(0,3)) priorities.append(issue(card,scope,results,card===first,showOutcome,rulesById.get(card.id)));
     if (cards.length>3) {
       const other = el('details','more-issues');

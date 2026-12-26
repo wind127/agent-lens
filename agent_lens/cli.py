@@ -140,10 +140,11 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
 
 
 def cmd_preflight(args: argparse.Namespace) -> int:
+    from .pairing import load_plan
     from .preflight import preflight, render
-    if args.require_comparable and not args.after:
+    if args.require_comparable and not args.after and not args.pair_plan:
         raise ValueError('--require-comparable needs a matched --after list.')
-    data = preflight(args.before, args.after)
+    data = preflight(args.before, args.after, pair_plan=load_plan(args.pair_plan))
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
@@ -173,6 +174,9 @@ def cmd_compare(args: argparse.Namespace) -> int:
             print('本次复测已验证目标指标下降' if zh else 'Verified in this pair')
         else:
             print('尚不能确认优化有效' if zh else 'Improvement unconfirmed')
+        if pair['quality_preserved'] is None:
+            print('成果质量是否保持仍未知。验证结论只适用于所选指标。' if zh else
+                  'Quality preservation is unknown. Verification applies to the selected metric only.')
         coverage = '测试覆盖率' if zh else 'Coverage'
         focus = next(row for row in pair['metrics'] if row['id'] == pair['focus'])
         print(f"{focus['label'][lang]} {show(focus['before'])} → {show(focus['after'])} · "
@@ -236,9 +240,10 @@ def cmd_discover(args: argparse.Namespace) -> int:
 
 
 def cmd_series(args):
+    from .pairing import load_plan
     from .series import review_series
     result = review_series([load_events(p) for p in args.before], [load_events(p) for p in args.after],
-                           args.project, args.after_project)
+                           args.project, args.after_project, pair_plan=load_plan(args.pair_plan))
     if args.ai_model:
         try:
             result['ai'] = LocalModel(args.ai_base_url, args.ai_model).review(evidence(result['review']),args.lang)
@@ -272,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--after-project')
     p.add_argument('--before',nargs='+',required=True)
     p.add_argument('--after',nargs='+',default=[])
+    p.add_argument('--pair-plan', help='JSON label lists matching the selected before and after files')
     p.add_argument('--lang',choices=['zh','en'],default='en')
     _model_options(p)
     p.set_defaults(func=cmd_series)
@@ -298,7 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--cases', default=str(DATA_ROOT / 'evals' / 'cases.json')); p.set_defaults(func=cmd_eval)
     p = sub.add_parser('preflight', help='inspect selected logs without printing content, paths or identities')
     p.add_argument('--before', nargs='+', required=True, help='one or more baseline logs')
-    p.add_argument('--after', nargs='+', default=[], help='optional retests in the same order')
+    p.add_argument('--after', nargs='+', default=[], help='optional retests in baseline order unless using --pair-plan')
+    p.add_argument('--pair-plan', help='JSON label lists matching the selected before and after files')
     p.add_argument('--lang', choices=['en', 'zh'], default='en')
     p.add_argument('--json', action='store_true', help='include per-turn counts and evidence gaps')
     p.add_argument('--require-comparable', action='store_true', help='exit 1 unless every pair is comparable')

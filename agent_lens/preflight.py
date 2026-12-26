@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from statistics import median
 
+from .acceptance import compare_snapshots
 from .analyze import analyze
+from .pairing import align
 from .schema import execution_failed, load_events
 from .series import _identity
-from .verification import CONDITIONS, verify
+from .verification import CONDITIONS, group_key, verify
 
 
 def _signal(value):
@@ -25,6 +27,14 @@ def _signal(value):
         if re.match(r'(?i)^\s*Script completed\b', first):
             return 'wrapper_completed'
     return 'other_signal'
+
+
+def _unknown_context(reads):
+    """Count the first applicable context marker once per uncomparable reread."""
+    order = ('concurrent', 'different_turn', 'requested_review', 'edit', 'context_restore',
+             'recovery', 'conditional')
+    return dict(Counter(next((k for k in order if k in r['tags']), 'no_marker')
+                        for r in reads if r['reason'] == 'unknown'))
 
 
 def _blockers(events, accesses):
@@ -43,9 +53,10 @@ def _blockers(events, accesses):
         ops = [events[a['index']].metadata.get('operations', ()) for a in (old, row)]
         if old['end'] >= i:
             reason = 'overlapping_calls'
-        elif any(sum(o['mode'] == 'read' for o in group) > 1 for group in ops):
+        elif any(not a.get('attributed') and sum(o['mode'] == 'read' for o in group) > 1
+                 for a, group in zip((old, row), ops)):
             reason = 'multiple_reads'
-        elif any(len(group) != 1 for group in ops):
+        elif any(not a.get('attributed') and len(group) != 1 for a, group in zip((old, row), ops)):
             reason = 'compound_command'
         elif any('conditional' in a['tags'] for a in (old, row)):
             reason = 'conditional'
@@ -97,20 +108,31 @@ def inspect_run(events):
             missing.append('test_ids')
     if base['unparsed']:
         missing.append('unparsed')
+    if base['acceptance']['state'] in ('invalid', 'failed'):
+        missing.append('acceptance_checks')
     calls = summary['calls']
     signals = {c['index']: _signal(events[c['end']].output) for c in calls if c['status'] == 'error'}
+    reads = [a for a in summary['accesses'] if a['mode'] == 'read' and a['counted']]
+    reads_by_turn = defaultdict(list)
+    for r in reads:
+        reads_by_turn[r['turn']].append(r)
     turns = []
     for n, turn in enumerate(info['turns'], 1):
         m = turn['metrics']
         turns.append(dict(number=n, calls=m['calls'], reads=m['reads'], rereads=m['rereads'],
+                          unknown_without_marker=_unknown_context(reads_by_turn[turn['id']]).get('no_marker', 0),
                           candidates=m['candidate_calls'], signals=dict(Counter(
                               signals[i] for i in turn['indices'] if i in signals))))
-    reads = [a for a in summary['accesses'] if a['mode'] == 'read' and a['counted']]
     # Only fixed keys and numeric values leave this function's public projection.
     public = dict(records=summary['raw_records'], events=len(events), calls=len(calls),
                   paired=sum(c['index'] != c['end'] for c in calls), unmatched=len(summary['unmatched']),
+                  cancelled_before_dispatch=sum(c['status'] == 'cancelled' and
+                      events[c['end']].metadata.get('cancelled_before_dispatch') is True for c in calls),
                   failures=dict(Counter(signals.values())), recovery_unconfirmed=base['outstanding'],
+                  recovery_evidence=dict(Counter(r.get('recovery_evidence', 'none') for r in summary['recoveries'])),
                   reads=len(reads), read_calls=len({r['index'] for r in reads}),
+                  attributed_reads=sum(r.get('attributed') is True for r in reads),
+                  unknown_context=_unknown_context(reads),
                   paths=len({r['path'] for r in reads}), rereads=summary['reread_count'],
                   candidates=info['metrics']['candidate_calls'],
                   blockers=_blockers(events, reads), test_targets=len(checks),
@@ -119,9 +141,10 @@ def inspect_run(events):
     return public, base
 
 
-def preflight(before, after=()):
-    if not before or after and len(before) != len(after):
-        raise ValueError('Select at least one baseline and the same number of retests.')
+def preflight(before, after=(), *, pair_plan=None):
+    if not before:
+        raise ValueError('Select at least one baseline.')
+    after = align(before, after, pair_plan)
     seen_sessions, seen_logs = set(), set()
 
     def load(path, label):
@@ -138,25 +161,31 @@ def preflight(before, after=()):
         return public, base
 
     samples = []
-    reductions = []
+    grouped = defaultdict(list)
     for i, path in enumerate(before, 1):
         source, a = load(path, f'Before {i}')
-        row = dict(number=i, before=source)
-        if after:
+        row = dict(number=i, before=source, acceptance=compare_snapshots(a['acceptance']))
+        if after and after[i-1] is None:
+            row.update(status='missing_retest', comparable=False, verified=False, reduction=None)
+        elif after:
             followup, b = load(after[i-1], f'After {i}')
             pair = verify(a, b)
             comparable = pair['comparable'] and not source['missing'] and not followup['missing']
-            delta = source['candidates'] - followup['candidates'] if comparable else None
+            delta = pair['strict_reduction'] if comparable else None
             if comparable:
-                reductions.append(delta)
+                grouped[group_key(a)].append(i)
             row.update(after=followup, comparable=comparable, verified=comparable and pair['verified'],
+                       acceptance=pair['acceptance'],
                        reduction=delta, differences=[k for k in CONDITIONS if k in a['conditions']
                           and k in b['conditions'] and a['conditions'][k] != b['conditions']],
                        reasons=pair['reasons'])
         samples.append(row)
-    return dict(samples=samples, pairs=len(after), comparable=len(reductions),
+    groups = [dict(pairs=ids, median_reduction=median(samples[i-1]['reduction'] for i in ids))
+              for ids in grouped.values()]
+    return dict(samples=samples, pairs=len(after), comparable=sum(map(len,grouped.values())),
+                missing_retests=sum(p is None for p in after), groups=groups,
                 verified=sum(bool(p.get('verified')) for p in samples),
-                median_reduction=median(reductions) if reductions else None)
+                median_reduction=groups[0]['median_reduction'] if len(groups) == 1 else None)
 
 
 def render(data, lang):
@@ -175,17 +204,49 @@ def render(data, lang):
                 print('  已记录必要字段。仍需核对配对条件。' if zh else '  Required fields present. Check pair conditions separately.')
             if run['blockers']:
                 n = sum(run['blockers'].values())
-                print(f'  其中 {n} 次无法核对返回内容。' if zh else f'  Cannot compare returns for {n} rereads.')
+                pending = run['unknown_context'].get('no_marker', 0)
+                print(f'  {n} 次重读无法核对内容，其中 {pending} 次缺少复查背景标记。' if zh else
+                      f'  {n} unreadable comparisons, including {pending} without a recheck marker.')
+            if run['cancelled_before_dispatch']:
+                n = run['cancelled_before_dispatch']
+                print(f'  有 {n} 次调用在执行前取消，未计入读写或测试。' if zh else
+                      f'  {n} calls cancelled before dispatch, excluded from file access and tests.')
+            if run['attributed_reads']:
+                n = run['attributed_reads']
+                print(f'  已逐文件关联 {n} 次读取。' if zh else f'  {n} reads with per-file results.')
             if run['failures']:
                 count = sum(run['failures'].values())
                 wrapped = run['failures'].get('wrapper_completed', 0)
                 print(f'  失败信号 {count} 条，其中外层脚本已完成 {wrapped} 条，需核对内部结果。' if zh else
                       f'  {count} failure signals, including {wrapped} completed wrappers. Check inner results.')
+                confirmed = run['recovery_evidence'].get('confirmed', 0)
+                print(f'  同一目标已确认恢复 {confirmed} 次。' if zh else f'  Confirmed recoveries on the same target · {confirmed}')
+        if row.get('status') == 'missing_retest':
+            print('  未提供对应复测，结果未知。' if zh else '  Retest not supplied. Outcome unknown.')
+        checks = row['acceptance']
+        if checks['before_state'] != 'unknown' or checks['after_state'] != 'unknown':
+            for side, title in (('before', '基线' if zh else 'Baseline'), ('after', '复测' if zh else 'Retest')):
+                if side in row:
+                    total, failed = checks[side+'_count'], checks[side+'_failed']
+                    if total is None:
+                        print(f'  {title}验收清单无法核实。' if zh else f'  {title} checklist unavailable.')
+                    else:
+                        print(f'  {title}验收 {total} 项，未通过 {failed} 项。' if zh else
+                              f'  {title} checklist · {total} items, {failed} failed.')
+            if checks['retained'] is not None:
+                kept, lost, added = checks['retained'], checks['removed'], checks['added']
+                print(f'  验收清单保留 {kept} 项，缺少 {lost} 项，新增 {added} 项。' if zh else
+                      f'  Checklist · {kept} retained, {lost} missing, {added} added.')
         if 'after' in row:
             for reason in row['reasons']:
                 print('  ' + reason[lang])
     if data['pairs']:
         n, total, improved = data['comparable'], data['pairs'], data['verified']
-        print(f'可比 {n}/{total} 组 · 确认改进 {improved} 组' if zh else f'Comparable {n}/{total} · Verified {improved}')
+        print(f'可比 {n}/{total} 组 · 目标指标下降 {improved} 组' if zh else f'Comparable {n}/{total} · Verified {improved}')
+        for group in data['groups']:
+            ids = ', '.join(map(str, group['pairs']))
+            change = group['median_reduction']
+            print(f'  配对 {ids} · 候选调用减少量中位数 {change} 次' if zh else
+                  f'  Pairs {ids} · Median reduction in candidate calls {change}')
     else:
         print('未提供复测，无法判断变化。' if zh else 'No retest supplied. No change can be inferred.')

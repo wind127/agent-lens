@@ -13,9 +13,14 @@ function reasonText(code) {
     byte_continuation:['Continued bytes','字节续读'], distinct_lines:['Distinct lines','不同行区间'],
     distinct_bytes:['Distinct bytes','不同字节区间'], overlap:['Overlap','区间重叠'],
     same_text:['Same text','返回文本相同'], changed_text:['Changed text','返回文本变化'],
+    mixed_batch:['Only part of the batch matched','仅部分读取可复用'],
     same_media:['Same media copy','媒体副本相同'], changed_media:['Different media copies','媒体副本不同'],
     ok:['Success','成功'], error:['Failed','失败'], running:['Running','运行中'], cancelled:['Cancelled','取消'],
     unknown:['Insufficient evidence','证据不足'], recovered:['Recovered','有恢复证据'],
+    confirmed:['Matching recovery confirmed','已核实对应操作恢复'],
+    other_success:['Another operation succeeded','同轮有其他成功操作'],
+    wrapper_only:['Only wrapper completion seen','仅见外层脚本完成'],
+    none:['No later success in this turn','同轮未见后续成功'],
     test:['Test failures','测试失败'], command:['Command failures','命令失败'], service:['Service errors','服务异常'],
     timeout:['Timeouts','超时'], unpaired:['Unpaired results','未配对结果'],
     different_turn:['New task','不同轮次'], requested_review:['Required review','要求复查'],
@@ -122,7 +127,8 @@ function evidenceView() {
   recovery.open = true;
   for (const k of ['recovered','unresolved','unknown']) recovery.append(el('span','reason-link',reasonText(k)+' '+(s.recovery_counts?.[k]||0)));
   for (const r of s.recoveries) {
-    row(recovery,el('b','',reasonText(r.state)),r.reason, evidenceLink(r.index),r.end===r.index?'':evidenceLink(r.end),
+    row(recovery,el('b','',reasonText(r.state)),r.reason,r.recovery_evidence ? reasonText(r.recovery_evidence) : '',
+      evidenceLink(r.index),r.end===r.index?'':evidenceLink(r.end),
       ...[r.fix,r.verification].filter(Number.isInteger).map(i=>evidenceLink(i)));
   }
   const listed = new Set(s.recoveries.flatMap(r=>[r.index,r.end]));
@@ -140,7 +146,7 @@ function evidenceView() {
       details.append(button('link reason-link',()=>narrow('group',new Set(ids),'evidence'),reasonText(reason)+' × '+n));
     }
     for (const r of records) row(details, evidenceLink(r.index), t(r.mode==='read'?'file_read':'file_write'),
-      r.path || '—',r.mode==='read'?reasonText(r.reason):'',r.interval?.join(' ') || '', reasonText(r.status),
+      r.path || '—',r.mode==='read'?reasonText(r.reason):'',r.attributed?dual('Per-file result','逐文件返回'):r.interval?.join(' ') || '', reasonText(r.status),
       (r.tags||[]).map(reasonText).join(' · '),r.duplicate_bytes == null ? '' : count(r.duplicate_bytes)+dual(' identical bytes',' 相同字节'),
       ...Number.isInteger(r.previous)?[evidenceLink(r.previous,dual('Previous','上次'))]:[],
       r.replacements ? '× '+r.replacements : '',...Number.isInteger(r.write_index)?[evidenceLink(r.write_index,t('file_write'))]:[]);
@@ -164,8 +170,8 @@ function projectReview(signal) {
     panel.append(el('p','muted',dual('Select a trusted root at startup with --project.','启动时用 --project 指定可信项目。')));
     return panel;
   }
-  panel.append(el('p','muted',dual('Choose at least two runs of this project. Optional follow-ups pair in listed order. Use matching tasks and checks. ',
-    '选择本项目至少两条基线会话。可选的复测会话按列表顺序一一配对，请确保任务与验证条件一致。')+summary.project_option));
+  panel.append(el('p','muted',dual('Choose at least two runs of this project. Retests pair in listed order by default. Use matching tasks and checks. ',
+    '选择本项目至少两条基线会话。复测默认按列表顺序配对，请确保任务与验证条件一致。')+summary.project_option));
   const inputs = {};
   for (const stage of ['before','after']) {
     const title=stage==='before'?dual('Baseline','基线'):dual('Follow-ups','复测');
@@ -182,6 +188,25 @@ function projectReview(signal) {
     field.append(el('b','',title),input,el('span','',dual('Choose files','选择文件')),filenames);
     panel.append(field);
   }
+  const options=el('details','pair-options');
+  const plan=el('input','sr-only');
+  plan.id='series-plan'; plan.type='file'; plan.accept='.json';
+  label(plan,dual('Pair plan','配对清单'));
+  const planLabel=el('label','ledger-row series-picker');
+  const planName=el('small','muted');
+  const reset=button('link',()=>{ plan.value=''; plan.onchange(); },dual('Clear plan','清除清单'));
+  plan.onchange=()=>{
+    planName.textContent=plan.files[0]?.name || '';
+    reset.hidden=!plan.files.length;
+    clearSeries();
+  };
+  reset.hidden=true;
+  planLabel.append(plan,el('span','',dual('Choose JSON','选择 JSON')),planName);
+  options.append(el('summary','',dual('Missing or reordered retests','复测缺失或顺序不同')),
+    el('p','muted',dual('List one label per selected file, in display order. Missing retests stay unknown.',
+      '按两侧所选文件的显示顺序分别填写编号。没有对应复测的基线保留为未知。')),
+    el('code','', '{"before":["A","B","C"],"after":["C","A"]}'),planLabel,reset);
+  panel.append(options);
   const out=el('div','series-output');
   out.setAttribute('aria-live','polite');
   let cohort, pending;
@@ -227,9 +252,10 @@ function projectReview(signal) {
   const run=button('primary',async()=>{
     run.disabled=true;
     clearSeries();
-    for (const input of Object.values(inputs)) input.disabled=true;
+    for (const input of [...Object.values(inputs),plan,reset]) input.disabled=true;
     try {
       const payload={};
+      if (plan.files.length) payload.pair_plan=await plan.files[0].text();
       for (const [stage,input] of Object.entries(inputs)) {
         payload[stage]=await Promise.all(Array.from(input.files,async f=>({name:f.name,body:await f.text()})));
       }
@@ -240,6 +266,7 @@ function projectReview(signal) {
       };
       const {groups,evaluation:v,ai}=await post('cohort',payload);
       if (signal.aborted) return;
+      const partial=!!v.verification?.missing_retests;
       const metrics={sessions:dual('Sessions','会话'),calls:t('calls'),same_text:reasonText('same_text'),
         retries:dual('Failed retries','重试失败'),failures:t('failures'),verified:dual('Passing checks','通过的验证')};
       const heading=el('div','series-heading');
@@ -249,22 +276,24 @@ function projectReview(signal) {
       const values=el('dl','series-metrics');
       for (const [k,name] of Object.entries(metrics)) {
         const cell=el('div');
-        cell.append(el('dt','',name),el('dd','',String(v.before[k])+(v.after?' → '+v.after[k]:'')));
+        cell.append(el('dt','',name),el('dd','',String(v.before[k])+(v.after?(partial?' / ':' → ')+v.after[k]:'')));
         values.append(cell);
       }
       out.append(heading,values);
-      if (v.after) out.append(el('p','muted',v.comparable ?
+      if (v.after) out.append(el('p','muted',partial ?
+        dual('All baselines / supplied retests. Missing runs prevent a comparison of totals.',
+          '全部基线 / 已交复测。缺少复测，无法比较两侧总量。') : v.comparable ?
         dual('All pairs are comparable. The totals describe these runs only.',
           '全部配对均可比较。以上合计只描述本次样本。') :
         dual('The totals include runs that cannot be compared. Matching checks alone do not establish comparability.',
           '以上合计含不可比较的会话。仅凭测试信号匹配，无法确定两次运行可比。')));
-      if (v.after && v.verification) out.append(Retest.cohort(v.verification));
+      if (v.verification?.total_pairs) out.append(Retest.cohort(v.verification));
       if (!groups.length) out.append(el('p','muted',dual('No recurring signal in this sample.','样本中未发现跨会话重复信号。')));
       for (const g of groups) {
         const line=el('div','series-heading');
         line.append(el('h3','',g.id+' · '+g.target),el('span','review-badge info',
           dual('Affected sessions','涉及会话')+' '+g.evidence.length+'/'+v.before.sessions+
-            (v.after?' → '+g.after_sessions+'/'+v.after.sessions:'')));
+            (v.after && g.after_sessions!=null?' → '+g.after_sessions+'/'+v.after.sessions:'')));
         const rule=el('p','series-rule');
         rule.append(el('b','',dual('Suggested AGENTS.md rule · ','AGENTS.md 建议规则 · ')),g.rule[lang]);
         out.append(line,rule,el('small','muted',g.evidence.map(r=>'S'+r.session+' #'+r.indices.map(i=>i+1).join(', #')).join(' · ')));
@@ -273,11 +302,11 @@ function projectReview(signal) {
         if (g.verify) out.append(el('p','',dual('Verify · ','复验 · ')+g.verify[lang]));
       }
       if (groups.length) updateModel(ai);
-    } catch {out.textContent=dual('Check session identities, matching group sizes and the 64 MiB limit.',
-      '请核对会话是否重复、前后组数量是否一致、总请求是否超过 64 MiB。');}
+    } catch {out.textContent=dual('Check session identities, pair labels, file counts and the 64 MiB limit.',
+      '请核对会话是否重复、配对编号与文件数量是否匹配、总请求是否超过 64 MiB。');}
     finally {
       run.disabled=false;
-      for (const input of Object.values(inputs)) input.disabled=false;
+      for (const input of [...Object.values(inputs),plan,reset]) input.disabled=false;
     }
   },dual('Analyze selected sessions','分析所选会话'));
   run.id='series-run';

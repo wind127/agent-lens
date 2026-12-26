@@ -4,6 +4,8 @@
 def usage_record(raw, head, seen, index):
     from .schema import _first, _number, _token_counts
 
+    # A log cannot attest to its own replay checks.
+    head.metadata.pop('billing_replay_checked', None)
     role = head.metadata.get("antigravity_type")
     if role in ("CHECKPOINT", "PLANNER_RESPONSE"):
         usage = raw["usage"] if isinstance(raw.get("usage"), dict) else raw
@@ -32,6 +34,16 @@ def usage_record(raw, head, seen, index):
         uid = str(raw.get('response_id') or head.metadata['response_id'])
         prior = seen.setdefault((head.session_id, source, 'response', uid), {})
         head.metadata['usage_basis'] = 'replay' if prior else 'response'
+        original = prior.setdefault('event', head)
+        if original is not head and 'billing' in head.metadata:
+            # A conflicting replay can arrive in a later turn. Invalidate the
+            # original there too, without exposing the response identifier.
+            from .billing import _same_bill
+            if _same_bill(original, head):
+                head.metadata['billing_replay_checked'] = True
+            else:
+                original.metadata['billing_conflict'] = True
+
         def difference(key, value):
             old = prior.get(key, 0)
             prior[key] = max(old, _number(value))

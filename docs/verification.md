@@ -26,19 +26,38 @@ python -m agent_lens report examples/retest-after.jsonl --before examples/retest
 
 **Current scope.** Strict verification still requires a starting code revision, matching tests, retained cases and coverage. For work such as manuscript revision, use [checklist comparison](#acceptance-checklists) to find omitted checks. Missing test evidence leaves the improvement unverified. The [proposed evaluation design](superpowers/specs/2026-12-26-general-agent-evaluation.md) and [metric definitions](superpowers/specs/2026-12-26-evaluation-metrics.md) describe planned support for other acceptance criteria. Both documents are in Chinese.
 
-In **AI review**, choose a scope. Open the repeated read, inspect evidence and copy the suggestion. **Select retest session** opens another log in memory. **Set baseline** is optional. It replaces one browser record (`agent-lens-baseline-v1` on this origin) containing version, measurement definition, scope, target and condition fingerprints, check outcomes, step references and values. Clear it on shared machines. It contains no log text or keys. A fingerprint is a local match aid. Do not treat an edited baseline as trusted evidence.
+In **AI review**, choose **Retest full session** or **Retest task** even if there are no findings. Both track candidate calls. To check one finding, open its own retest control. A saved baseline retains that choice. **Select retest session** opens another log in memory. **Set baseline** is optional. It replaces one browser record (`agent-lens-baseline-v1` on this origin) containing version, measurement definition, scope, target and condition fingerprints, check outcomes, step references and values. Clear it on shared machines. It contains no log text or keys. A fingerprint is a local match aid. Do not treat an edited baseline as trusted evidence.
 
 The sample uses normalized event `metadata`. The prompt carries `task_goal` (or the exact user request), `code_start`, execution `model`, `permissions`, `cache_state` and `task_scale`. The finish carries `task_completed: true` and a `coverage` percentage from 0 to 100. Record real values in the exporting harness. Both runs must match on the task conditions and test targets, confirm completion and show no drop in coverage.
 
 ### Local preflight
 
-Run `python -m agent_lens preflight --before examples/retest-before.jsonl --json` to inspect one log locally. Add `--after examples/retest-after.jsonl --require-comparable` to check a pair. Provide the same number of files in order on both sides for a batch. Duplicate sessions and mirrored exports are rejected. This gate accepts comparable runs even if the metric is flat. Use `compare --require-verified` to require a decrease.
+Run `python -m agent_lens preflight --before examples/retest-before.jsonl --json` to inspect one log locally. Add `--after examples/retest-after.jsonl --require-comparable` to check a pair. By default, batch comparisons require the same number of files on both sides in matching order. Use a [pair plan](#pair-plans) for missing or reordered retests. Duplicate sessions and mirrored exports are rejected. This gate accepts comparable runs even if the metric is flat. Use `compare --require-verified` to require a decrease.
 
 The preflight output contains counts, fixed labels and missing fields, omitting log text, file names, identifiers and timestamps. A rare activity pattern can still be identifying. Review the output before sharing. Only preflight has this restricted output. Ordinary reports can contain raw text. Per-turn rereads count earlier reads across the session. A command with multiple operations can leave the content of each read unknown. A completed outer script with a failure signal may have an inner error or a quoted diagnostic.
 
 Matched Codex start and end IDs group mid-turn replies without dropping the added instructions. Without matching markers, the analyzer uses prompt and call boundaries. Native Git and policy records are clues only. A recorded HEAD may omit working tree changes. A turn ending does not establish acceptance.
 
 Codex calls cancelled before dispatch remain in the call count and pairing audit. An exact, unwrapped `aborted before dispatch` result with no conflicting status increments `cancelled_before_dispatch`. It contributes no file operations, tests or successful recovery.
+
+#### Pair plans
+
+For `preflight` or `project-review`, add `--pair-plan pairs.json`. In the dashboard, expand **Missing or reordered retests** and select the JSON file. Supply one unique label per file on each side, in the order shown. For three baselines A, B, C and two retests C, A, save this file.
+
+```json
+{"before":["A","B","C"],"after":["C","A"]}
+```
+
+The results follow baseline order. Pairs 1 and 3 are checked against their own retests. Pair 2 stays unknown and blocks `--require-comparable`. With no retests, use `"after":[]` and omit `--after`. The plan grants no file access. Duplicate labels, unmatched retest labels and reused runs are rejected. Only selected runs are analyzed. Labels do not appear in the preflight results.
+
+Read `groups` in preflight or `evaluation.verification.groups` in project review. Each group lists baseline positions with matching conditions, checks and billing basis. Multiple groups have no combined median. Missing runs never count as zero. With missing retests the two raw totals cover different sets of sessions.
+
+#### Reading the result
+
+- `strict_reduction` is baseline minus retest for the selected metric when comparable. A negative value means an increase. Missing evidence gives `null`. `verified` records a confirmed decrease on that metric. `quality_preserved` remains unknown. A reduction alone cannot establish that a rule improved the work.
+- Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-6`.
+- A cost difference requires complete evidence. The exporter must supply a positive integer `metadata.billing_expected_records` for the selected session or turn, independently of the observed charges. Multiple declarations in that scope must agree. Do not infer this count from tool calls. The baseline stores expected, usage and billed counts, a decimal subtotal and a fingerprint of model, rate version, currency and cache accounting. Missing records, inconsistent terms or unknown cache conditions block the difference. A reported subtotal may still be available.
+- Project review shows the median and range of per-pair charge differences. Group totals require complete billing for every comparable pair in that group. If three bills change from $2 each to $1, $1 and $5, the median saving is $1 but total spend rises from $6 to $7. Do not extrapolate a subset to the whole batch.
 
 #### Batch reads and review context
 
@@ -105,7 +124,7 @@ Project review rejects duplicate sessions and mirrors. Each recurrence counts in
 
 **当前适用范围**　严格复测仍要求代码起点、匹配的测试目标、用例保留和覆盖率。做论文修订等任务时，可以先用[验收清单](#验收清单)找遗漏。缺少代码测试证据时，当前工具无法确认改进，也不能据此断定稿件质量下降。分场景独立验收仍在规划中，详见[产品设计](superpowers/specs/2026-12-26-general-agent-evaluation.md)和[指标字典](superpowers/specs/2026-12-26-evaluation-metrics.md)。
 
-进入 **AI 分析** 选择范围，展开重复读取，查看证据并预览可复制的建议。点击 **选择复测会话** 即可在本地内存中解析另一份日志。**设为基线** 会替换本浏览器同源的 `agent-lens-baseline-v1`，仅保存版本、统计口径、范围、目标和条件指纹、检查结果、证据编号和指标，不保存原文或密钥。共享设备用完请清除。指纹仅用于匹配，不能证明基线未被修改。
+进入 **AI 分析**，即使没有问题卡，也可以选择 **复测完整会话** 或 **复测任务**。两者都以候选调用次数为目标。只想跟踪某个问题时，从对应问题卡进入。保存后重新打开会沿用所选范围和目标。点击 **选择复测会话** 即可在本地内存中解析另一份日志。**设为基线** 会替换本浏览器同源的 `agent-lens-baseline-v1`，仅保存版本、统计口径、范围、目标和条件指纹、检查结果、证据编号和指标，不保存原文或密钥。共享设备用完请清除。指纹仅用于匹配，不能证明基线未被修改。
 
 示例采用标准化事件的 `metadata`。用户任务记录 `task_goal`（可回退到完全相同的用户请求）、代码起点 `code_start`、执行模型 `model`、工具权限 `permissions`、缓存条件 `cache_state` 和任务规模 `task_scale`。完成记录提供 `task_completed: true` 及 0–100 的覆盖率 `coverage`。请让采集端按实记录。两次运行的任务条件、测试目标都要匹配，均需确认完成，覆盖率也不能下降。
 
@@ -116,13 +135,32 @@ python -m agent_lens preflight --before examples/retest-before.jsonl --lang zh
 python -m agent_lens preflight --before examples/retest-before.jsonl --after examples/retest-after.jsonl --json --require-comparable
 ```
 
-单条会话可检查缺失字段、重读和失败信号。批量比较时，按相同顺序在两侧提供等量文件。重复会话和镜像会被拒绝。`--require-comparable` 要求所有配对可比，指标持平也能通过。若需确认下降，请用 `compare --require-verified`。
+单条会话可检查缺失字段、重读和失败信号。批量比较默认按顺序匹配两侧等量文件。存在缺交或顺序变化时可使用[配对清单](#配对清单)。重复会话和镜像会被拒绝。`--require-comparable` 要求所有配对可比，指标持平也能通过。若需确认下降，请用 `compare --require-verified`。
 
 预检输出只含计数、固定类别和字段名，省略日志正文、文件名、会话标识和时间戳。少见的活动模式仍可能被识别，分享前请复核。普通报告和普通比较可能包含原文。逐轮重读按整条会话中此前读过的路径计数。一次调用读取多个文件或执行多条操作时，无法把完整输出归给单个文件。外层脚本已完成时，失败信号可能来自内部操作，也可能来自引用的错误文本。
 
 Codex 的开始和结束记录有匹配轮次编号时，中途答复归入原轮次，新增要求仍参与任务匹配。边界缺失时沿用请求与调用记录划分。原生提交号和权限策略只提供线索，无法证明工作区没有未提交改动或实际授权完全相同。轮次结束也无法证明任务已经验收。
 
 Codex 在执行前取消的调用仍保留在调用总数和配对记录里。仅当返回值为独立的 `aborted before dispatch` 且无冲突状态时，计入 `cancelled_before_dispatch`。此类调用不计为文件读写、测试或恢复成功。
+
+#### 配对清单
+
+`preflight` 和 `project-review` 都可加 `--pair-plan pairs.json`。网页在项目分析中展开 **复测缺失或顺序不同**，选择同一份 JSON 文件。按两侧实际选中文件的显示顺序分别填写编号。基线依次为 A、B、C，只提交了 C、A 的复测时，清单写成下面这样。
+
+```json
+{"before":["A","B","C"],"after":["C","A"]}
+```
+
+结果按基线顺序显示。第 1、3 对分别核对 A、C，第 2 对保留为未知，`--require-comparable` 返回 1。尚未提交任何复测时可填 `"after":[]` 并省略 `--after`。编号只负责匹配，不会触发文件读取，也不会出现在预检结果中。任一侧编号重复、复测找不到基线或同一次运行被复用时，工具会拒绝比较。
+
+在预检的 `groups` 或项目分析的 `evaluation.verification.groups` 中查看每组对应的基线序号。任务条件、测试、验收清单或计费口径不同的配对分组展示，跨组不计算统一中位数。未交复测不按零计算，此时两侧原始总量覆盖的会话不同，不能直接相减。
+
+#### 如何解读结果
+
+- `strict_reduction` 只在可比时给出所选指标的基线值减复测值。负数表示增加，证据不足时为 `null`。`verified` 表示确认该指标下降。成果质量是否保持（`quality_preserved`）仍为未知。不能仅凭指标下降断言规则改善了成果。
+- 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-6` 口径重算。
+- 费用差额要求完整账单。采集端应在所选会话或轮次内用正整数 `metadata.billing_expected_records` 独立声明应计记录数。重复声明须一致，不能用工具调用数或现有账单条数反推。基线保存应计、用量和实计记录数、十进制小计及模型、费率版本、币种和缓存计费方式的组合指纹。缺记录、口径冲突或缓存条件未知时保留可核实的小计，差额留空。
+- 项目分析分别显示每对费用减量的中位数和范围。只有组内全部可比配对的计费证据完整时，才计算该组总额。三笔账单从每笔 2 美元变为 1、1、5 美元，典型单次少花 1 美元，总费用却从 6 增至 7 美元。子集结果不能外推到全部计划任务。
 
 #### 多文件读取和复查背景
 

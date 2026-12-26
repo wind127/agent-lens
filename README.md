@@ -2,7 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md) · [v0.10.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
 
-**Did your coding agent fix the bug? Did it run the same tests afterward?** Replay tool calls and file reads on your machine. Follow a failure to the fix, then check whether your `AGENTS.md` changes reduced repeat work without dropping tests.
+**Agent Lens aims to help you analyze how general-purpose AI agents behave, evaluate the rules they follow and improve your workflows.**
+
+Today you can replay logs locally to inspect tool calls, file reads and writes, and how an agent responded to a failure. When comparing runs before and after an `AGENTS.md` change, a strict retest still requires test results, evidence that the original cases were retained and coverage data. [Product direction](#product-direction)
 
 [![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
@@ -56,6 +58,8 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 2. Preview **Copy suggestion**. Reuse the complete excerpt while it is current. Read again after edits, missing output or context loss, and always keep required checks.
 3. Click **Select retest session** and open [retest-after.jsonl](examples/retest-after.jsonl). Use **Set baseline** if you want to return later. This saves one baseline in this browser at the same host and port. **Clear baseline** removes it.
 
+With no findings, choose **Retest full session** or **Retest task** to compare candidate calls. Verification confirms a decrease in the selected metric. Preserving quality requires independent evidence. Cost differences require complete, comparable [billing records](docs/verification.md#reading-the-result).
+
 | [Inspect the repeated reads](docs/context-review.png) | [Check the rerun](docs/retest.png) |
 | --- | --- |
 | [![Local review shows the repeated lines, two candidate calls, 2,400 bytes and a reusable suggestion](docs/context-review.png)](docs/context-review.png) | [![Two fewer calls, both test targets passing and coverage unchanged at 92 percent](docs/retest.png)](docs/retest.png) |
@@ -69,6 +73,8 @@ python -m agent_lens serve --no-open --port 0 --file examples/retest-before.json
 | Test coverage | 92% | 92% |
 
 **Check a single log first.** Run `python -m agent_lens preflight --before examples/retest-before.jsonl` to see missing fields and unresolved rereads. Add `--json` for per-turn counts. Preflight reads only the selected files and omits prompts, commands, paths and session IDs. See [local preflight](docs/verification.md#local-preflight).
+
+Run `python -m agent_lens preflight --before examples/checklist-before.jsonl --after examples/checklist-after.jsonl` to try [batch reads](docs/verification.md#batch-reads-and-review-context) and [acceptance checklists](docs/verification.md#acceptance-checklists). The example shows how a run with fewer calls can omit a required check.
 
 **Can six passing tests hide a missing case?** Select [retest-swapped.jsonl](examples/retest-swapped.jsonl) from the current source tree. Both commands still report `3 passed` and coverage stays at 92%. The first target replaced `test_fallback` with `test_extra_option`. Agent Lens reports **2 retained, 1 missing, 1 added** and leaves the improvement unconfirmed.
 
@@ -225,7 +231,9 @@ Tool calls fall from **12 to 6**. The dashboard shows **Matched check signals 2/
 python -m agent_lens project-review --project examples/context-project --before examples/series-before-1.jsonl examples/series-before-2.jsonl --after examples/series-after-1.jsonl examples/series-after-2.jsonl
 ```
 
-Omit `--after` to look for recurring problems first. For a comparison, pair equivalent tasks in list order. Inspect `evaluation.verification` for quality checks and valid pairs. The legacy `matched_checks` field describes test matches only. Use `--after-project` for a second rules directory or `--ai-model MODEL` for local prioritization. See [metric definitions and limitations](docs/audit.md#english).
+Omit `--after` to look for recurring problems first. Comparisons default to list order. For missing or reordered retests, add [`--pair-plan pairs.json`](docs/verification.md#pair-plans) to `preflight` or `project-review`. Missing runs remain unknown. Results are grouped by matching conditions.
+
+Inspect `evaluation.verification` for checks and valid pairs. The legacy `matched_checks` field describes test matches only. Use `--after-project` for a second rules directory or `--ai-model MODEL` for local prioritization. See [metric definitions and limitations](docs/audit.md#english).
 
 </details>
 
@@ -288,10 +296,10 @@ The [19 deterministic cases](evals/README.md) cover session replay, useful rerea
 
 The server listens on `127.0.0.1`. Agent Lens sends no telemetry. Raw logs stay local. Optional cloud reviews send only the [evidence you approve](#approve-a-cloud-review). Logs and exported reports may contain prompts, credentials, source code or tool output. Inspect them before sharing.
 
-## About | 关于
+## Product direction
 
-Replay coding agent sessions locally, inspect tools and file access, and compare `AGENTS.md` revisions.
+We plan to tailor acceptance criteria to each task, starting with software development, manuscript revision and computational experiments. Data analysis, literature reviews and everyday office work would follow.
 
-在本机回放 AI 编程助手的执行过程，查看工具调用和文件读写，对比 `AGENTS.md` 修改前后的效果。
+[Design proposal](docs/superpowers/specs/2026-12-26-general-agent-evaluation.md) · [Metric definitions](docs/superpowers/specs/2026-12-26-evaluation-metrics.md) · [Implementation plan](docs/superpowers/plans/2026-12-26-general-agent-evaluation.md) (in Chinese)
 
 [Adapter reference and research notes](docs/reference.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
