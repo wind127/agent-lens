@@ -5,10 +5,12 @@ import json
 import re
 from collections import Counter, defaultdict
 
+from .activity import result_time
 from .antigravity import body
 from .boundaries import CALLS, checkpoint, correlate, delimit, failure_kind, scope, task_groups, test_runs
 from .context import _digest, _read_text
 from .file_access import _path
+from .replay import _timestamp_ms
 from .schema import execution_failed
 
 
@@ -31,6 +33,18 @@ def outcome(event, failed):
 
 
 _TRUNCATED = re.compile(r'\btruncated\b|output limit exceeded|omitted \d+ lines|已截断|输出省略', re.I)
+
+
+def returned_before(events, source, end, index):
+    """Require the result before the dependent operation, including timed inline calls."""
+    if source > end or end >= index:
+        return False
+    call, result = events[source], events[end]
+    start, next_start = _timestamp_ms(call.ts), _timestamp_ms(events[index].ts)
+    finish = result_time(call, result)
+    if start is not None and finish is not None and finish < start:
+        return False
+    return next_start is None or all(t is None or t <= next_start for t in (start, finish))
 
 
 def _read(call, result, single):
@@ -59,7 +73,7 @@ def _read(call, result, single):
         value = value.partition('\n')[2]
     elif result.source != 'antigravity':
         value = result.output
-    if not single or result.metadata.get('truncated') or _TRUNCATED.search(text):
+    if not single or call.metadata.get('truncated') or result.metadata.get('truncated') or _TRUNCATED.search(text):
         return span, 'text', None
     return span, 'text', _read_text(value, shell=call.kind in ('shell','tool_call'))
 
@@ -210,7 +224,7 @@ def _compare(accesses, events, failed, turns):
                 tags.append('recovery')
             if compacted.get(scope(event), -1) >= other['index']:
                 tags.append('context_restore')
-            if other['end'] >= i:
+            if not returned_before(events, other['index'], other['end'], i):
                 tags.append('concurrent')
             if shared:
                 if reason == 'overlap':
@@ -298,7 +312,10 @@ def collect(events, failures):
                     launch=launched.get((scope(e),e.parent_id)), raw=m.get('raw_index', i),
                     result_raw=r.metadata.get('raw_index',j) if j != i else None,
                     basis=r.metadata.get('match_basis'), exit_code=r.metadata.get('exit_code'))
-        undispatched = state == 'cancelled' and r.metadata.get('cancelled_before_dispatch')
+        undispatched = state == 'cancelled' and any(
+            record.metadata.get('cancelled_before_dispatch') is True for record in (e, r))
+        if undispatched:
+            item['cancelled_before_dispatch'] = True
         checks = [] if undispatched else test_runs(e, r, item)
         tests.extend(checks)
         if any(check['status'] == 'error' for check in checks):
@@ -366,25 +383,44 @@ def collect(events, failures):
 
 def usage(events, replicas=()):
     rows = []
+    originals = {}
+    cached_input = 0
     for i,e in enumerate(events):
         m = e.metadata
-        if i in replicas:
-            continue
         if not (e.tokens_in or e.tokens_out or m.get('usage_role') or m.get('usage_basis') or any(
                 k in m for k in ('cached_input_tokens','cache_read_tokens','cache_write_tokens','unsplit_tokens'))):
             continue
-        rows.append(dict(index=i, raw=m.get('raw_index',i), role=m.get('usage_role',m.get('record_role','usage')),
-                         basis=m.get('usage_basis','record'),
-                         input=e.tokens_in, output=e.tokens_out, unsplit=m.get('unsplit_tokens',0),
-                         read=m.get('cache_read_tokens',m.get('cached_input_tokens')), write=m.get('cache_write_tokens'),
-                         missing=m.get('usage_missing',[])))
+        row = dict(index=i, raw=m.get('raw_index',i), role=m.get('usage_role',m.get('record_role','usage')),
+                   basis=m.get('usage_basis','record'), input=e.tokens_in, output=e.tokens_out,
+                   unsplit=m.get('unsplit_tokens',0), read=m.get('cache_read_tokens',m.get('cached_input_tokens')),
+                   write=m.get('cache_write_tokens'), missing=m.get('usage_missing',[]))
+        if i in replicas:
+            # Tool payloads can be replicas while the same response's counters
+            # are still growing. usage_record has already computed the delta.
+            if (m.get('usage_basis') != 'replay' or m.get('billing_replay_checked') is not True
+                    or not isinstance(replicas, dict)):
+                continue
+            original = originals.get(replicas[i])
+            if not original:
+                continue
+            added = [k for k in ('input','output','unsplit','read','write') if type(row[k]) is int and row[k] > 0]
+            if not added:
+                continue
+            for key in added:
+                original[key] = (original[key] or 0) + row[key]
+            original.setdefault('increments', []).append(i)
+        else:
+            rows.append(row)
+            if row['basis'] in ('response','replay'):
+                originals[i] = row
+        cached_input += m.get('cached_input_tokens') or 0
     def total(key):
         values = [r[key] for r in rows if isinstance(r[key],int)]
         return sum(values) if values else None
     result = dict(input_tokens=total('input') or 0, output_tokens=total('output') or 0,
                   unsplit_tokens=total('unsplit') or 0, cache_read_tokens=total('read'),
                   cache_write_tokens=total('write'), billable_tokens=None,
-                  cached_input_tokens=sum(e.metadata.get('cached_input_tokens') or 0 for e in events))
+                  cached_input_tokens=cached_input)
     for role in ('CHECKPOINT','PLANNER_RESPONSE'):
         group = [r for r in rows if r['role']==role]
         if group:

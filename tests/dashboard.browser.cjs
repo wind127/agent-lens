@@ -16,6 +16,7 @@ async function openDashboard(t, timezoneId = 'Asia/Shanghai', options = {}) {
   const server = spawn('python', ['-m', 'agent_lens', 'serve', '--no-open', '--port', '0',
     '--file', options.file || 'examples/rollout-auth.jsonl',
     ...(options.project === null ? [] : ['--project', options.project || 'examples/project']),
+    ...(options.dependencies || []).flatMap(file => ['--dependency-file', file]),
     ...(options.endpoint ? ['--ai-base-url', options.endpoint] : [])], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
     env: {...process.env, HOME: home, USERPROFILE: home, PYTHONUTF8: '1',
@@ -45,6 +46,25 @@ async function openDashboard(t, timezoneId = 'Asia/Shanghai', options = {}) {
   }
   return {page, errors};
 }
+
+test('rule links, observed reads and confirmed causes stay separate', {timeout: 60000}, async t => {
+  const {page, errors} = await openDashboard(t, 'Asia/Shanghai', {
+    file:'examples/rule-review.jsonl', project:'examples/rule-project',
+    dependencies:['review/SKILL.md','review/check.py','review/settings.json'],
+  });
+  await page.click('[data-view="agents"]');
+  assert.match(await page.innerText('#call-causes'), /Confirmed causes/);
+  await page.click('#dependency-links > summary');
+  await page.locator('#dependency-links .ledger-row').first().waitFor();
+  const links = await page.innerText('#dependency-links');
+  assert.match(links,/review\/settings.json/);
+  assert.match(links,/Not authorized/);
+  assert.doesNotMatch(links,/require_source/);
+  await page.click('#cause-details > summary');
+  await page.locator('#cause-details button[data-source="2"]').click();
+  await page.locator('#events details[open]').first().waitFor();
+  assert.deepEqual(errors, []);
+});
 
 test('collapse nested details without losing the current review', {timeout: 60000}, async t => {
   const {page, errors} = await openDashboard(t);

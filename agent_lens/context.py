@@ -20,6 +20,16 @@ _PRIORITY = {'high': 0, 'medium': 1, 'positive': 2, 'info': 3}
 _LIMIT = 50
 
 
+def apply_call_exclusions(summary):
+    """Keep the underlying duplicate bytes, but only flag reusable whole calls."""
+    excluded = {c['index']: 'requested_review' if c['recheck'] else 'mixed_batch'
+                for c in summary['attribution']['calls'] if not c['candidate']}
+    for read in summary['accesses']:
+        if read.get('candidate') and read['index'] in excluded:
+            read['candidate'] = False
+            read['tags'].append(excluded[read['index']])
+
+
 def diagnose(events: Iterable[Event], project: str | Path | Instructions | None = None) -> dict:
     from .analyze import analyze
     return analyze(events, project, include_context=True)['context']
@@ -63,6 +73,9 @@ def _read_text(output, *, shell=False, depth=0):
         parts = [_read_text(part, shell=shell, depth=depth + 1) for part in output]
         return '\n'.join(parts) if parts and all(parts) else None
     if isinstance(output, dict):
+        if (output.get('complete', True) is not True or output.get('truncated') or output.get('error')
+                or output.get('status') in ('error', 'failed', 'failure', 'cancelled', 'canceled')):
+            return None
         for key in ('stdout', 'output', 'content', 'text'):
             if key in output:
                 return _read_text(output[key], shell=shell, depth=depth + 1)

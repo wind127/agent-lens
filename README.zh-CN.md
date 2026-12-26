@@ -309,6 +309,18 @@ python -m agent_lens eval
 
 ## 产品方向
 
+### 追踪规则与调用
+
+用源码中的[引文核查样例](examples/rule-review.jsonl)查看一条规则怎样关联 Skill、脚本和配置。打开“项目规则”，展开“规则依赖”和“逐次调用证据”。以下授权只用于本次服务。
+
+```bash
+python -m agent_lens serve --file examples/rule-review.jsonl --project examples/rule-project --dependency-file review/SKILL.md --dependency-file review/check.py --dependency-file review/settings.json
+```
+
+5 次调用中，3 次有规则触发证据，1 次来自任务要求，另 1 次主因未知。脚本引用了配置文件，日志中没有读取配置的记录。交付前复核返回的 29 字节与上次相同，这次必要复核仍予保留。详见[统计与授权边界](docs/reference.md#规则依赖与行为归因)。
+
+### 按场景复测
+
 从源码目录运行以下合成样例。论文复测保留了终稿引文核查，候选调用从 3 次降到 1 次。实验两次重复测量均符合预定容差，工具活动时长从 1200 毫秒降到 900 毫秒。
 
 ```bash

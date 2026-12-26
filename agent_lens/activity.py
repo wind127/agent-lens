@@ -4,9 +4,29 @@ import ntpath
 import re
 
 from .context import _command
-from .boundaries import checkpoint, runner_text, single_summary
+from .boundaries import CALLS, checkpoint, runner_text, scope, single_summary
 from .replay import _timestamp_ms as ms
 from .schema import execution_failed
+
+
+def inline_start(event):
+    """Native adapters need a documented start to place a duration on the clock."""
+    basis = event.metadata.get('time_basis')
+    return (basis == 'start' if basis is not None else
+            event.source not in ('codex', 'antigravity', 'claude_code', 'cursor', 'opencode', 'cline'))
+
+
+def result_time(call, result):
+    """Use a paired result timestamp or a duration anchored to a known start."""
+    end = ms(result.ts)
+    if result is not call and end is not None:
+        return end
+    elapsed = call.duration_ms or result.duration_ms
+    if call.kind in CALLS and elapsed > 0 and (result is not call or inline_start(call)):
+        start = ms(call.ts)
+        if start is not None:
+            return start + elapsed
+    return end
 
 
 def activity(events, ledger):
@@ -90,22 +110,68 @@ def _wrapper_only(event, output, checks):
                 and checks[0]['count'] and single_summary(runner_text(output)))
 
 
-def _command_scope(event):
+def _command_scope(event, root):
     args = event.input
+    directory = ''
     if isinstance(args, dict):
-        return args.get('workdir') or args.get('cwd') or ''
+        directory = args.get('workdir') or args.get('cwd') or ''
+        args = args.get('CommandLine') or args.get('command') or args.get('cmd') or args.get('shell_command')
+    # Joining arguments with spaces can collapse distinct targets.
+    if isinstance(args, list):
+        return root, directory, args
     # A literal nested command drops the wrapper's working directory. Require
     # the same script when it sets one instead of guessing the JS expression.
     if isinstance(args, str) and (event.tool or event.name).lower() in ('exec', 'functions.exec'):
         if re.search(r'\b(?:workdir|cwd)\b', args):
-            return args
-    return ''
+            return root, args
+    return root, directory
+
+
+def _command_scopes(events):
+    roots, scopes = {}, {}
+    for i, event in enumerate(events):
+        meta = event.metadata
+        branch = scope(event)
+        if 'cwd' in meta and (event.source == 'antigravity'
+                              or meta.get('record_role') in ('session_meta', 'turn_context')):
+            roots[branch] = meta['cwd']
+        if event.kind in ('shell', 'tool_call'):
+            scopes[i] = _command_scope(event, meta.get('cwd', roots.get(branch, '')))
+    return scopes
+
+
+def _record_retry(record, retry, times, basis, confirmed):
+    """Prefer an exact target and its earliest timed success, regardless of launch order."""
+    end = retry['end']
+    if record['state'] == 'recovered':
+        if not confirmed or basis == 'path_change':
+            return
+        failed, current, previous = times[record['end']], times[end], times[record['verification']]
+        # Without a usable clock, keep the first successful invocation.
+        if failed is None or current is None or current < failed:
+            return
+        if record['basis'] == basis and previous is not None and failed <= previous <= current:
+            return
+    record.update(fix=retry['index'], verification=end, basis=basis)
+    if confirmed:
+        record.update(state='recovered', recovery_evidence='confirmed')
+    elif retry['status'] == 'error':
+        record['state'] = 'unresolved'
 
 
 def recovery(events, ledger):
     if not any(c['status'] == 'error' for c in ledger['calls']):
         return []
     history = []
+    scopes = _command_scopes(events)
+    times = {c['end']: result_time(events[c['index']], events[c['end']]) for c in ledger['calls']}
+    starts = {c['index']: ms(events[c['index']].ts) for c in ledger['calls']}
+
+    def overlaps(end, retry):
+        start = starts.get(retry)
+        return start is not None and times[end] is not None and start < times[end]
+
+    commands = {i: _command(events[i]) for i in scopes}
     tests = defaultdict(list)
     for check in ledger['tests']:
         tests[check['index']].append(check)
@@ -124,7 +190,6 @@ def recovery(events, ledger):
         if c['status'] != 'error':
             continue
         i,j = c['index'], c['end']
-        source = events[i]
         output = str(events[j].output)
         error = _ERROR.search(output)
         later = latest[c['turn']]
@@ -132,6 +197,7 @@ def recovery(events, ledger):
         record = dict(index=i,end=j,state='unknown',reason=error[1] if error else 'failed',
                       recovery_evidence=evidence)
         history.append(record)
+        directory = scopes.get(i)
         if tests[i]:
             failed = [t for t in tests[i] if t['status'] == 'error' and t['target']]
             if len(failed) != 1:
@@ -139,34 +205,32 @@ def recovery(events, ledger):
             record['reason'] = 'test'
             target = failed[0]['target']
             for follow in ledger['tests']:
-                if (follow['index'] <= j or follow['turn'] != c['turn'] or follow['target'] != target
+                if (follow['index'] <= j or overlaps(j, follow['index'])
+                        or follow['turn'] != c['turn'] or follow['target'] != target
+                        or scopes.get(follow['index']) != directory
                         or follow['status'] not in ('ok', 'error')):
                     continue
                 if follow['status'] == 'ok' and (follow['index'] not in successes or
                         (follow['count'] or 0) < (failed[0]['count'] or 0)):
                     continue
-                record.update(fix=follow['index'], verification=follow['end'], basis='same_test', target=target)
-                if follow['status'] == 'ok':
-                    record.update(state='recovered', recovery_evidence='confirmed')
-                    break
-                record['state'] = 'unresolved'
+                record['target'] = target
+                _record_retry(record, follow, times, 'same_test', follow['status'] == 'ok')
             continue
-        cmd = _command(source)
+        cmd = commands.get(i)
         if not cmd:
             continue
-        directory = _command_scope(source)
         missing = _MISSING.search(output)
         original = {ntpath.normcase(p) for p in _PATH.findall(cmd)}
         for next_call in ledger['calls'][pos+1:]:
             a,b = next_call['index'],next_call['end']
-            if a <= j or next_call['turn'] != c['turn'] or tests[a]:
+            if a <= j or overlaps(j, a) or next_call['turn'] != c['turn'] or tests[a]:
                 continue
-            check = _command(events[a])
-            if not check:
+            check = commands.get(a)
+            if not check or directory != scopes.get(a):
                 continue
-            same = check == cmd and directory == _command_scope(events[a])
+            same = check == cmd
             correction = False
-            if missing:
+            if missing and not same:
                 target = ntpath.normcase(missing[1].replace('\\\\','\\'))
                 candidates = {ntpath.normcase(p) for p in _PATH.findall(check)}
                 correction = target in original and any(p != target and ntpath.basename(p)==ntpath.basename(target)
@@ -176,10 +240,52 @@ def recovery(events, ledger):
             state = next_call['status']
             if state == 'ok' and a not in successes:
                 continue
-            record.update(fix=a, verification=b, basis='path_change' if correction else 'same_command')
-            if state == 'error':
-                record['state'] = 'unresolved'
-            elif state == 'ok' and (same or re.search(r'Command output:\s*(?!</)\S',str(events[b].output))):
-                record.update(state='recovered', recovery_evidence='confirmed')
-                break
+            verified = state == 'ok' and (same or re.search(r'Command output:\s*(?!</)\S', str(events[b].output)))
+            _record_retry(record, next_call, times, 'path_change' if correction else 'same_command', verified)
     return history
+
+
+def _confirmed_failure(result):
+    if result.kind == 'tool_result' and isinstance(result.input, dict):
+        if result.input.get('is_error') is True or result.input.get('isError') is True:
+            return True
+    if result.status.lower() in ('error', 'failed', 'failure') and not result.metadata.get('failure_signal_only'):
+        return True
+    return execution_failed(result.output) is True
+
+
+def recovery_window(events, summary, window_ms=600000) -> dict:
+    """Count confirmed recoveries only for failures with a full follow-up window."""
+    if type(window_ms) is not int or window_ms <= 0:
+        raise ValueError('window_ms must be a positive integer')
+    runner_errors = {t['end'] for t in summary['tests']
+                     if t['basis'] == 'runner' and t['status'] == 'error'}
+    failures = {r['end']: r for r in summary['recoveries']
+                if r['end'] in runner_errors or _confirmed_failure(events[r['end']])}
+    unmatched = set(summary['unmatched'])
+    eligible = recovered = 0
+    observed_until = {}
+    times = {c['end']: result_time(events[c['index']], events[c['end']])
+             for c in summary['calls'] if c['status'] in ('ok', 'error')} if failures else {}
+    # A timestamp earlier in the log cannot extend a later failure's observation.
+    first = min(failures, default=len(events))
+    for i in reversed(range(first, len(events))):
+        event = events[i]
+        sid = event.session_id
+        instant = times[i] if i in times else ms(event.ts)
+        if instant is None or i in summary['replicas']:
+            continue
+        latest = observed_until[sid] = max(instant, observed_until.get(sid, instant))
+        if i not in failures or failures[i]['index'] in unmatched or latest - instant < window_ms:
+            continue
+        eligible += 1
+        row = failures[i]
+        if (row['recovery_evidence'] != 'confirmed'
+                or row['basis'] not in ('same_test', 'same_command')):
+            continue
+        verification = events[row['verification']]
+        finished = times.get(row['verification'])
+        if verification.session_id == sid and finished is not None and 0 <= finished - instant <= window_ms:
+            recovered += 1
+    return dict(window_ms=window_ms, eligible=eligible, recovered=recovered,
+                insufficient=len(failures) - eligible, rate=recovered / eligible if eligible else None)

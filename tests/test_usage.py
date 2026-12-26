@@ -20,6 +20,92 @@ def parse(*rows):
 
 
 class UsageTests(unittest.TestCase):
+    def test_replicated_receipts_keep_verified_response_increments_once(self):
+        def receipt(tokens, response='r'):
+            return dict(kind='tool_result', parent_id='op', response_id=response, status='ok',
+                        tokens_in=tokens, output='text', metadata=dict(model='m', billing_expected_records=1,
+                            billing=dict(model='m', amount=0.15, rate_version='v1', currency='USD',
+                                         cache_relation='none')))
+        start = dict(kind='file_read', parent_id='op', path='a.md')
+        for readings in ((7,9), (9,7), (7,7), (7,9,9,12,12), (0,9)):
+            with self.subTest(readings=readings):
+                events = parse(start, *(receipt(t) for t in readings))
+                growth = max(readings) > readings[0]
+                report = analyze(events, include_context=True)
+                self.assertEqual({i:1 for i in range(2,len(events))}, report['replicas'])
+                self.assertEqual((1,1,max(readings)), tuple(report[k] for k in ('tool_calls','tool_results','tokens')))
+                info = report['context']['insights']
+                tables = report['attribution']
+                for metrics in (tables['calls'][0], tables['totals'], tables['by_reason']['unknown'],
+                                info['metrics'], info['turns'][0]['metrics']):
+                    self.assertEqual((max(readings),0.15), (metrics['tokens'],metrics['cost']))
+                for level in (info, info['turns'][0]):
+                    bill = level['baseline']['billing']
+                    self.assertEqual((1,1,'0.15'), tuple(bill[k] for k in
+                                     ('usage_records','billed_records','subtotal')))
+                    self.assertEqual('unknown' if growth else 'complete', bill['state'])
+                self.assertEqual(max(readings), analyze(events)['tokens'])
+        # A distinct response is not an incremental replay of the original receipt.
+        self.assertEqual(7, analyze(parse(start,receipt(7),receipt(9,'other')))['tokens'])
+
+    def test_cache_and_output_growth_on_duplicate_tool_result(self):
+        def receipt(cached, output):
+            return dict(kind='tool_result',parent_id='op',response_id='r',status='ok',output='text',
+                        tokens_in=8,tokens_out=output,metadata=dict(
+                            model='m',billing_expected_records=1,cache_relation='included',
+                            cached_input_tokens=cached,billing=dict(model='m',amount=0.15,
+                            rate_version='r1',currency='USD',cache_relation='included')))
+        start = dict(kind='file_read',parent_id='op',path='a.md')
+        events = parse(start,receipt(1,1),receipt(4,1),receipt(4,3),receipt(4,3))
+        report = analyze(events,include_context=True)
+        totals = report['attribution']['totals']
+        self.assertEqual((8,3,4,11,0.15), tuple(totals[k] for k in
+                         ('input_tokens','output_tokens','cache_read_tokens','tokens','cost')))
+        self.assertEqual(4,report['token_usage']['cached_input_tokens'])
+        base = report['context']['insights']['baseline']
+        self.assertEqual([2,3],base['evidence']['usage_updates'])
+        self.assertEqual('unknown',base['billing']['state'])
+
+    def test_response_growth_keeps_token_delta_without_rebilling(self):
+        def billed(kind, tokens, response='r1', amount=0.15):
+            return dict(kind=kind, parent_id='op', response_id=response, tokens_in=tokens,
+                        status='ok', path='a.md', output='text' if kind == 'tool_result' else '',
+                        metadata=dict(model='m', billing_expected_records=1, billing=dict(
+                            model='m', amount=amount, rate_version='v1', currency='USD', cache_relation='none')))
+        for response,amount,expected,price in [('r1',0.15,9,0.15),('r2',0.15,16,0.30),('r1',0.4,9,None)]:
+            with self.subTest(response=response, amount=amount):
+                events = parse(billed('file_read',7), billed('tool_result',9,response,amount))
+                report = analyze(events, include_context=True)
+                info = report['context']['insights']
+                tables = report['attribution']
+                for metrics in (tables['calls'][0],tables['totals'],tables['by_reason']['unknown'],info['metrics']):
+                    self.assertEqual((expected,price), (metrics['tokens'],metrics['cost']))
+                if response == 'r1':
+                    bill = info['baseline']['billing']
+                    self.assertEqual((1,'0.15'), (bill['billed_records'],bill['subtotal']))
+                    self.assertNotEqual('complete', bill['state'])
+                    self.assertIsNone(bill['basis'])
+
+    def test_conflicting_replica_invoice_blocks_attribution(self):
+        def receipt(amount):
+            return dict(kind='tool_result',parent_id='op',status='ok',output='text',tokens_in=4,
+                        metadata=dict(model='m', billing=dict(model='m',amount=amount,rate_version='v1',
+                                                             currency='USD',cache_relation='none')))
+        start = dict(kind='file_read',parent_id='op',path='a.md')
+        for amount,expected in [(0.1,0.1),(0.2,None)]:
+            result = analyze(parse(start,receipt(0.1),receipt(amount)))['attribution']
+            self.assertEqual((4,expected),(result['totals']['tokens'],result['totals']['cost']))
+
+    def test_missing_fields_are_distinct_from_zero_or_null_marker(self):
+        for missing,expected in [(['output_tokens','cache_read_tokens'],(None,None)),
+                                 (None,(0,0)),([], (0,0))]:
+            row = dict(kind='file_read',status='ok',path='a.md',tokens_in=7,tokens_out=0,
+                       metadata=dict(usage_missing=missing,cache_read_tokens=0))
+            report = analyze(parse(row))['attribution']
+            for table in (report['totals'],report['calls'][0]):
+                self.assertEqual(expected, (table['output_tokens'],table['cache_read_tokens']))
+                self.assertEqual(7, table['input_tokens'])
+
     def test_total_only_snapshots_are_reconciled_without_inventing_a_breakdown(self):
         lump = snapshot(total_token_usage={"total_tokens": 10})
         split = snapshot(total_token_usage={"input_tokens": 9, "output_tokens": 2, "total_tokens": 11})

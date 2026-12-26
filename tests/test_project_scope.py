@@ -1,10 +1,12 @@
 import builtins
+import io
 import json
 import os
 import tempfile
 import threading
 import unittest
 from collections import Counter
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -12,6 +14,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 from agent_lens.advisor import LocalModel, Reviews
+from agent_lens.cli import main
 from agent_lens.schema import load_events
 from agent_lens.server import Handler, Sessions
 
@@ -66,16 +69,23 @@ class ProjectScopeTests(unittest.TestCase):
             headers['Content-Type'] = 'application/octet-stream'
         url = '/api/' + route + '?' + urlencode(query)
         connection = HTTPConnection('127.0.0.1', self.port, timeout=5)
-        # Python 3.10's Path.open uses a cached accessor. Observe it directly.
-        with (patch.object(Path, 'open', autospec=True, side_effect=Path.open) as paths,
-              patch('builtins.open', wraps=builtins.open) as files,
-              patch('os.open', wraps=os.open) as descriptors):
+        with self.expect_opened(*expected):
             try:
                 connection.request('GET' if data is None else 'POST', url, data, headers)
                 response = connection.getresponse()
                 body = response.read()
             finally:
                 connection.close()
+        self.assertEqual(response.status, status)
+        return json.loads(body) if body else None
+
+    @contextmanager
+    def expect_opened(self, *expected):
+        # Python 3.10's Path.open uses a cached accessor. Observe it directly.
+        with (patch.object(Path, 'open', autospec=True, side_effect=Path.open) as paths,
+              patch('builtins.open', wraps=builtins.open) as files,
+              patch('os.open', wraps=os.open) as descriptors):
+            yield
         opened = Counter()
         for spy in (paths, files, descriptors):
             for call in spy.call_args_list:
@@ -87,8 +97,6 @@ class ProjectScopeTests(unittest.TestCase):
         self.assertEqual(sum(n for path, n in opened.items() if path not in expected), 0, opened)
         for path in expected:
             self.assertGreater(opened[path], 0, path)
-        self.assertEqual(response.status, status)
-        return json.loads(body) if body else None
 
     def test_upload_paths_and_forged_binding_cannot_choose_a_project(self):
         query = dict(name=self.filename, project=self.other, session_root=self.other,
@@ -103,6 +111,92 @@ class ProjectScopeTests(unittest.TestCase):
                 self.assertIs(summary['project_bound'], bound)
                 self.assertEqual([r['path'] for r in summary['agents_md']],
                                  [str(self.rules)] if bound else [])
+
+    def dependency_fixture(self):
+        skill = self.project / 'SKILL.md'
+        script = self.project / 'source.py'
+        blocked = self.project / 'private.md'
+        blocked.write_text('blocked specimen', encoding='utf-8')
+        self.rules.write_text('Read [guide](SKILL.md) and [note](private.md).\n'
+                              'Read [outside](../project-other/AGENTS.md).\n', encoding='utf-8')
+        skill.write_text('Read [script](source.py).\ninternal specimen', encoding='utf-8')
+        self.dashboard.dependency_files = (skill, script)
+        return skill, script, blocked
+
+    def test_dependency_cli_requires_a_bound_project_and_explicit_paths(self):
+        skill, script, blocked = self.dependency_fixture()
+        def run(*args):
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                self.assertEqual(0, main(['analyze', str(self.start), '--json', *map(str, args)]))
+            return json.loads(out.getvalue())
+
+        for args in [('--dependency-file', skill),
+                     ('--project', self.project, '--dependency-file', self.other / 'AGENTS.md'),
+                     ('--project', self.rules, '--dependency-file', skill)]:
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                run(*args)
+        with self.expect_opened(self.start, self.rules):
+            only = run('--project', self.project)
+        self.assertFalse(any(e['source'] == 'SKILL.md' for e in only['rule_dependencies']['edges']))
+        with self.expect_opened(self.start, self.rules, skill, script):
+            result = run('--project', self.project, '--dependency-file', skill.name, '--dependency-file', script)
+        self.assertTrue(any(e['source'] == 'SKILL.md' and e['target'] == script.name
+                            for e in result['rule_dependencies']['edges']))
+        self.assertNotIn('internal specimen', json.dumps(result))
+        self.assertNotIn('blocked specimen', json.dumps(result))
+        self.assertIn('attribution', result)
+
+    def test_server_startup_passes_only_its_validated_allowlist(self):
+        skill, script, blocked = self.dependency_fixture()
+        args = ['serve', '--no-open', '--file', str(self.start), '--dependency-file', skill.name,
+                '--ai-model', 'synthetic']
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            main(args)
+        # Capture startup before any browser request, with no listener or provider.
+        args += ['--project', str(self.project)]
+        with patch('agent_lens.server.DashboardServer') as listener, redirect_stdout(io.StringIO()):
+            with self.expect_opened(self.start):
+                self.assertEqual(0, main(args + ['--session-root', str(self.other)]))
+            self.assertEqual([], listener.call_args.args[1].summary['rule_dependencies']['nodes'])
+            equivalent = self.project / '..' / self.project.name
+            with self.expect_opened(self.start, self.rules, skill):
+                self.assertEqual(0, main([*args[:-1], str(equivalent), '--session-root', str(self.project)]))
+            with self.expect_opened(self.start, self.rules, skill):
+                self.assertEqual(0, main(args))
+        handler = listener.call_args.args[1]
+        self.assertEqual((skill,), handler.dependency_files)
+        nodes = {n['id']: n for n in handler.summary['rule_dependencies']['nodes']}
+        self.assertEqual('parsed', nodes[skill.name]['status'])
+        self.assertEqual('unauthorized', nodes[script.name]['status'])
+        self.assertEqual('unauthorized', nodes[blocked.name]['status'])
+
+    def test_dependency_access_stays_bound_across_import_switch_and_batch(self):
+        skill, script, blocked = self.dependency_fixture()
+        allowed = (self.rules, skill, script)
+        forged = {'dependency_file': str(blocked), 'dependency-file': str(self.other / 'AGENTS.md')}
+        keys = {r['session_id']: r['key'] for r in self.request('sessions')}
+        for bind in ('0', '1', '0'):
+            bound = bind == '1'
+            files = allowed if bound else ()
+            upload = self.request('open', self.trace('imported').encode(), name=self.filename,
+                                  expected=files, bind=bind, **forged)
+            switched = self.request('session', key=keys['b'], expected=(self.second, *files), bind=bind, **forged)
+            for data in (upload, switched):
+                graph = data['summary']['rule_dependencies']
+                self.assertEqual(bound, any(n['id'] == script.name and n['status'] == 'parsed'
+                                            for n in graph['nodes']))
+                self.assertNotIn('internal specimen', json.dumps(data))
+        self.request('session', key='initial', expected=(self.start, *allowed), **forged)
+        payload = dict(before=[dict(name='x.jsonl', body=self.trace(s)) for s in 'ab'],
+                       after=[], dependency_files=[str(blocked), str(self.other / 'AGENTS.md')])
+        result = self.request('cohort', payload, expected=allowed, **forged)
+        self.assertNotIn('internal specimen', json.dumps(result))
+        self.assertEqual(4, result['evaluation']['behavior']['before']['eligible'])
+        self.assertIsNone(result['evaluation']['behavior']['after'])
+        self.dashboard.dependency_files = ()
+        self.request('cohort', payload, expected=(self.rules,), **forged)
+        self.request('session', key=keys['b'], expected=(self.second, self.rules), bind=1, **forged)
 
     def test_session_binding_is_per_request_and_keys_are_not_paths(self):
         keys = {row['session_id']: row['key'] for row in self.request('sessions')}

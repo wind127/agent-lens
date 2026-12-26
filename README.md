@@ -309,6 +309,18 @@ The server listens on `127.0.0.1`. Agent Lens sends no telemetry. Raw logs stay 
 
 ## Product direction
 
+### Trace rules and calls
+
+Open the [synthetic citation review](examples/rule-review.jsonl) from a source checkout. In **Project instructions**, expand **Rule dependencies** and **Call evidence**. The files below are authorized for this server only.
+
+```bash
+python -m agent_lens serve --file examples/rule-review.jsonl --project examples/rule-project --dependency-file review/SKILL.md --dependency-file review/check.py --dependency-file review/settings.json
+```
+
+Of five calls, three have rule triggers, one follows the task and one has an unknown cause. The script references a configuration file, but the trace contains no read of that file. The required final check returns 29 identical bytes and remains outside the reuse count. See [permissions and attribution](docs/reference.md#rule-dependencies-and-call-attribution).
+
+### Retest by task
+
 Run these synthetic examples from the source checkout. The manuscript retains its final citation check with two fewer candidate calls. Both experiment trials stay within tolerance as active tool time falls from 1200 to 900 ms.
 
 ```bash

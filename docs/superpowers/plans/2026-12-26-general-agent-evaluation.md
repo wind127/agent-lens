@@ -10,13 +10,13 @@
 
 **设计依据**　[产品设计与三项核心问题](../specs/2026-12-26-general-agent-evaluation.md) · [指标字典](../specs/2026-12-26-evaluation-metrics.md) · [当前复测要求](../../verification.md#复测步骤)　|　2026-12-26　|　独立审核修订版
 
-任务 1、2 已在当前源码中实现。纯写作和计算实验可以按各自证据进行严格比较，混合任务保留各部分的验收条件。旧日志未声明场景时沿用代码验收。参见[使用说明](../../verification.md#按场景验收)、[写作样例](../../../examples/writing-before.jsonl)和[实验样例](../../../examples/experiment-before.jsonl)。下文未勾选的步骤仍是后续工作。
+任务 1–4 已在当前源码中实现。[规则依赖与行为归因](../../reference.md#规则依赖与行为归因)支持按行查看引用、区分实际触发与推测，并核对 10 分钟窗口内的恢复率。纯写作和计算实验可以按各自证据进行严格比较，混合任务保留各部分的验收条件。旧日志未声明场景时沿用代码验收。参见[使用说明](../../verification.md#按场景验收)、[写作样例](../../../examples/writing-before.jsonl)和[实验样例](../../../examples/experiment-before.jsonl)。下文未勾选的步骤仍是后续工作。
 
 ## 审核修订与实施顺序
 
 | 审核意见 | 当前进度 | 后续验收 |
 |---|---|---|
-| 优先修复　嵌套计时 | 已修复。[计时回归](../../../tests/test_verified_review.py)覆盖嵌套、重复、相邻、部分重叠与多会话 | 任务 2 将活动时长设为可选主指标，嵌套操作的严格减量应为 0 |
+| 优先修复　嵌套计时 | 已修复。[计时回归](../../../tests/test_verified_review.py)覆盖嵌套、重复、相邻、部分重叠与多会话 | [嵌套操作回归](../../../tests/test_quality.py)确认活动时长严格减量为 0 |
 | 1　核查与终稿版本 | [核查测试](../../../tests/test_acceptance.py)验证终稿变更、补核及同一受检范围的指纹 | 实际采集需保留受检内容及依赖的指纹 |
 | 2　混合任务漏验 | [场景测试](../../../tests/test_task_spec.py)验证逐场景绑定与混合任务缺项 | 任务 7 追加另三个场景的专属方法 |
 | 3　未交复测 | 已支持[配对清单](../../verification.md#配对清单)。缺交保留为未知，乱序按编号匹配 | 任务 5、8 在全部预定任务中保留失败和未知 |
@@ -26,9 +26,9 @@
 | 7　独立复测入口 | [网页回归](../../../tests/dashboard.browser.cjs)覆盖无问题卡、会话和轮次的保存恢复。已验证实验活动时长从 1200 降到 900 毫秒 | 任务 6 扩展场景报告与多语言展示 |
 | 8　结论边界 | 已限制 `verified` 的含义。[离线报告](../../../tests/test_report.py)和界面分开说明目标变化与质量未知 | 任务 2、6、9 分别报告验收、主指标、质量保持及推广依据 |
 | 9　缺记录与明确失败 | [跨场景测试](../../../tests/test_quality.py)区分缺证据与明确跳过 | 任务 8 分别汇总未知转通过和流程失败转通过，不能以补录推断成果提升 |
-| 10　恢复率分母 | 已定义固定观察窗口，待实现 | 任务 4 对同一批完整窗口计算分子和分母，观察不足的失败另列 |
+| 10　恢复率分母 | [窗口回归](../../../tests/test_recovery_evidence.py)按完整观察窗口计算，观察不足另列 | 任务 5 复核各场景及汇总入口的分母 |
 | 11　只改变工作流 | 已设计逐条与批量引文核对的对照，待实现 | 任务 8、9 追溯步骤与调用，缺少关联时只报告观察差异 |
-| 12　文件访问边界 | 已补[服务测试](../../../tests/test_project_scope.py)，核对授权文件可读、未授权文件实际打开次数为零 | 任务 3 对新增的依赖许可列表复用这组测试 |
+| 12　文件访问边界 | 已补[服务测试](../../../tests/test_project_scope.py)，核对授权文件可读、未授权文件实际打开次数为零 | 已复用到依赖许可列表，覆盖服务启动、切换、导入和批量路径 |
 
 ## 交付路线
 
@@ -60,7 +60,7 @@
 
 ## 全局约束
 
-- 实施前核对当前工作区包含的验收、计时、配对和计费改动。当前比较定义为 `agent-lens/attributed-7`。旧快照应从原始日志重算。
+- 实施前核对当前工作区包含的验收、计时、配对和计费改动。当前比较定义为 `agent-lens/attributed-8`。旧快照应从原始日志重算。
 - 复用 `agent_lens/acceptance.py`、`case_evidence.py`、`evidence.py` 与 `accounting.py`。保持本地优先、无遥测。合成样本不得含真实人名、论文、实验数据、日志、凭据和本机路径。新日志格式附脱敏夹具。
 - 保留原始差值及方向。现有 `strict_reduction` 仅对可比且主指标完整的配对返回基线减复测，持平为 0，增加为负，其余为 `null`。单会话只做诊断。现有 `verified` 只说明在验收达标后，所选指标有可验证的下降。缺少独立质量证据时 `quality_preserved` 为 `null`，不能据此推荐推广。
 - 每项先写测试并观察预期失败，再实现并复跑。每个任务完成后独立复核差异。执行阶段如已授权提交，先核对暂存内容、隐私和提交身份，仅提交本任务相关差异。计划本身不触发提交、推送或发布。
@@ -122,25 +122,25 @@
 
 **接口**　`dependencies.build_graph(project: Instructions, allowed_files: tuple[Path, ...] = ()) -> dict` 返回 `nodes`、`edges`、`partial`。每条边含来源节点、行号、目标、关系、触发条件、解析状态。父子目录继承与文件引用分开表示。
 
-- [ ] 在临时项目构造规则 → Skill 说明 → 脚本 → 配置的链，另加条件引用和同一文件的别名。写 `test_reference_is_not_access`，断言仅绑定项目时只解析原有规则，其他引用可见、内容未打开、实际读取次数为 0。
-- [ ] 写 `test_graph_boundaries` 覆盖循环、缺失、越界、符号链接或重解析点、远程链接、动态路径和超限文件。写 `test_ancestor_override` 覆盖上级要求、中级否定、下级恢复。运行 `python -m unittest discover -s tests -p "test_dependencies.py" -v`，确认缺少图构建入口。
-- [ ] 在 `instructions.py` 复用已绑定规则文本、祖先作用域、行号和扫描限制。默认仅索引明确引用的 Markdown、提示词、Skill、脚本、配置及源码。在 `analyze` 和 `serve` 启动时配合 `--project` 显式传入 `--dependency-file` 可重复选择项目内的具体文件。独立的全局 `AGENTS.md` 可作为单文件项目另行绑定。网页端仅接受服务启动时给定的许可列表。
-- [ ] 在 `dependencies.py` 对获准的文本提取明确链接和固定路径。脚本只做静态检查，不执行或导入。未知格式只记录引用。按规范路径去重，保留全部来源行。限制沿用每文件 512 KiB、合计 8 MiB、最多 256 份文件，和规则扫描共享预算。越界、未授权、动态引用分别显示原因。
-- [ ] 将图接入 `analyze()` 本地结果的 `rule_dependencies`，保留原规则统计。扩展 `tests/test_project_scope.py`，使用临时项目和实际打开计数检查启动许可、未绑定、导入、切换、批量以及请求伪造清单。每条路径均须有授权文件可读的正例和越界目标打开次数为零的反例。复跑 `test_dependencies.py`、`test_project_scope.py`、`test_server.py`。
+- [x] 在临时项目构造规则 → Skill 说明 → 脚本 → 配置的链，另加条件引用和同一文件的别名。写 `test_reference_is_not_access`，断言仅绑定项目时只解析原有规则，其他引用可见、内容未打开、实际读取次数为 0。
+- [x] 写 `test_graph_boundaries` 覆盖循环、缺失、越界、符号链接或重解析点、远程链接、动态路径和超限文件。写 `test_ancestor_override` 覆盖上级要求、中级否定、下级恢复。运行 `python -m unittest discover -s tests -p "test_dependencies.py" -v`，确认缺少图构建入口。
+- [x] 在 `instructions.py` 复用已绑定规则文本、祖先作用域、行号和扫描限制。默认仅索引明确引用的 Markdown、提示词、Skill、脚本、配置及源码。在 `analyze` 和 `serve` 启动时配合 `--project` 显式传入 `--dependency-file` 可重复选择项目内的具体文件。独立的全局 `AGENTS.md` 可作为单文件项目另行绑定。网页端仅接受服务启动时给定的许可列表。
+- [x] 在 `dependencies.py` 对获准的文本提取明确链接和固定路径。脚本只做静态检查，不执行或导入。未知格式只记录引用。按规范路径去重，保留全部来源行。限制沿用每文件 512 KiB、合计 8 MiB、最多 256 份文件，和规则扫描共享预算。图最多保留 8192 条边，单行超过 8192 字符时跳过并标明扫描不完整。越界、未授权、动态引用分别显示原因。
+- [x] 将图接入 `analyze()` 本地结果的 `rule_dependencies`，保留原规则统计。扩展 `tests/test_project_scope.py`，使用临时项目和实际打开计数检查启动许可、未绑定、导入、切换、批量以及请求伪造清单。每条路径均须有授权文件可读的正例和越界目标打开次数为零的反例。复跑 `test_dependencies.py`、`test_project_scope.py`、`test_server.py`。
 
 ## 任务 4　解释行为及其资源消耗
 
-**文件**　新增 `agent_lens/attribution.py`、`tests/test_attribution.py`。修改 `context.py`、`insights.py`、`accounting.py`、`preflight.py`、`series.py`、`tests/test_usage.py`。复用 `evidence.py` 的调用、读写、恢复与排除标记。
+**文件**　新增 `agent_lens/attribution.py`、`tests/test_attribution.py`、[集成回归](../../../tests/test_behavior.py)及[引文核对样例](../../../examples/rule-review.jsonl)。修改 `context.py`、`insights.py`、`accounting.py`、`preflight.py`、`series.py`、`tests/test_usage.py`。复用 `evidence.py` 的调用、读写、恢复与排除标记。
 
 **接口**　`attribution.attribute(events, summary: dict, graph: dict) -> dict` 返回 `calls`、`by_reason`、`by_rule`、`coverage`。以会话、轮次、调用序号标识调用。每条记录保留主因、证据等级、关联的规则行和事件序号。复查背景、重复内容和潜在可复用性是独立字段。
 
-- [ ] 写 `test_one_call_two_rules`，同一调用读两个文件、关联两条规则，断言总调用 1、读取 2、关联 2，费用只记一次。写 `test_reference_only`，规则与读取路径吻合但无触发记录，断言归因仍未知。
-- [ ] 写 `test_followup_vs_correction` 和 `test_cancellation_and_missing_usage`。新增要求不算纠错，执行前取消不产生资源归因，缺少费用返回 `None`，并发区间取并集。运行 `python -m unittest discover -s tests -p "test_attribution.py" -v`，确认失败位置。
-- [ ] 增加 `test_context_is_not_disk_size` 和 `test_rework_by_delivery`。只启动脚本时不记内部文件的输入 Token。一次纠正引发三次写入和一次重新交付，记一次纠正与一次返工。两次调用分别覆盖 0–800 和 500–1200 ms，断言工具用时之和 1500 ms、并集 1200 ms。
-- [ ] 接入可选的 `metadata.trigger`，字段 `kind`、`event_id`、`rule_ref`。核对同一会话、先后顺序、作用域和具体目标。能回溯的明确记录可确认来源，单有文件名、时间接近或相同测试运行器仅作线索。来源冲突时保留多个线索，主因归入未知。
-- [ ] 调用主因分为规则、任务、用户追加、用户纠正、失败恢复、未知。每次调用只进入一个主因。覆盖率分母排除执行前明确取消的调用，保留来源未知的调用。分母为零时显示未知。把潜在浪费单独标记，检查可复用性、必要复核和完整返回，不能因为归因于规则就判定浪费。
-- [ ] 在 `activity.py` 和 `tests/test_recovery_evidence.py` 增加固定窗口恢复率。先筛选观察完整的确认失败，再在同一集合内统计按期恢复。窗口 10 分钟，两次均在 1 分钟后恢复，第二次只记录 2 分钟，预期 1/1 并另列一条观察不足。全不完整时为未知。
-- [ ] 分开记录规则文件体积、工具返回、明确注入上下文的内容、已记录 Token、费用和活动时长。规则下只汇总直接可关联的用量。计算已确认触发次数、涉及会话数和缺证据数，展示未触发与不可判断的区别。复跑归因测试及 `test_batch_returns.py`、`test_recovery_evidence.py`、`test_usage.py`。核对主因分组总数与适用调用数相等。
+- [x] 写 `test_one_call_two_rules`，同一调用读两个文件、关联两条规则，断言总调用 1、读取 2、关联 2，费用只记一次。写 `test_reference_only`，规则与读取路径吻合但无触发记录，断言归因仍未知。
+- [x] 写 `test_followup_vs_correction` 和 `test_cancellation_and_missing_usage`。新增要求不算纠错，执行前取消不产生资源归因，缺少费用返回 `None`，并发区间取并集。运行 `python -m unittest discover -s tests -p "test_attribution.py" -v`，确认失败位置。
+- [x] 增加 `test_context_is_not_disk_size` 和 `test_rework_by_delivery`。只启动脚本时不记内部文件的输入 Token。一次纠正引发三次写入和一次重新交付，记一次纠正与一次返工。两次调用分别覆盖 0–800 和 500–1200 ms，断言工具用时之和 1500 ms、并集 1200 ms。
+- [x] 接入可选的 `metadata.trigger`，字段 `kind`、`event_id`、`rule_ref`。核对同一会话、先后顺序、作用域和具体目标。能回溯的明确记录可确认来源，单有文件名、时间接近或相同测试运行器仅作线索。来源冲突时保留多个线索，主因归入未知。
+- [x] 调用主因分为规则、任务、用户追加、用户纠正、失败恢复、未知。每次调用只进入一个主因。覆盖率分母排除执行前明确取消的调用，保留来源未知的调用。分母为零时显示未知。把潜在浪费单独标记，检查可复用性、必要复核和完整返回，不能因为归因于规则就判定浪费。必要复核与并发读取不计入候选，比较口径升级至 `agent-lens/attributed-8`。
+- [x] 在 `activity.py` 和 `tests/test_recovery_evidence.py` 增加固定窗口恢复率。先筛选观察完整的确认失败，再在同一集合内统计按期恢复。窗口 10 分钟，两次均在 1 分钟后恢复，第二次只记录 2 分钟，预期 1/1 并另列一条观察不足。全不完整时为未知。
+- [x] 分开记录规则文件体积、工具返回、明确注入上下文的内容、已记录 Token、费用和活动时长。规则下只汇总直接可关联的用量。计算已确认触发次数、涉及会话数和缺证据数，展示未触发与不可判断的区别。复跑归因测试及 `test_batch_returns.py`、`test_recovery_evidence.py`、`test_usage.py`。核对主因分组总数与适用调用数相等。
 
 ## 任务 5　用跨场景样例检验判断与批量汇总
 

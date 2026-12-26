@@ -93,6 +93,7 @@ class Handler(BaseHTTPRequestHandler):
     replay = []
     summary = {}
     project = None
+    dependency_files = ()
     trace_name = ''
     demo = False
 
@@ -154,7 +155,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.sessions:
             info['bound'] = bound
         scan = read_instructions(self.project if bound else None)
-        summary = analyze(events, scan, include_context=bool(self.reviews))
+        summary = analyze(events, scan, include_context=bool(self.reviews),
+                          dependency_files=self.dependency_files if bound and self.project else ())
         payload = {'summary': self._snapshot(summary, info, rule_samples(scan)), 'replay': build_replay(events)}
         self._send(body=json.dumps(payload, ensure_ascii=False, allow_nan=False).encode())
 
@@ -234,7 +236,8 @@ class Handler(BaseHTTPRequestHandler):
                 return traces
             from .pairing import parse_plan
             plan = parse_plan(data['pair_plan']) if 'pair_plan' in data else None
-            result = review_series(parse(data['before']), parse(data['after']), self.project, pair_plan=plan)
+            result = review_series(parse(data['before']), parse(data['after']), self.project,
+                                   pair_plan=plan, dependency_files=self.dependency_files)
             result['ai'] = self.reviews.register(result.pop('review'))
             self._send(body=json.dumps(result).encode())
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError, RecursionError):
@@ -326,9 +329,16 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, open_browser: bool = True,
-          source: str = 'auto', *, media_dir=None, session_root=None, advisor: LocalModel | None = None) -> str:
+          source: str = 'auto', *, media_dir=None, session_root=None, advisor: LocalModel | None = None,
+          dependency_files: tuple[Path, ...] = ()) -> str:
     class Dashboard(Handler):
         pass
+
+    if dependency_files:
+        from .dependencies import validate_allowed_files
+        if not project:
+            raise ValueError('Dependency files require an explicitly selected project.')
+        Dashboard.dependency_files = validate_allowed_files(Path(project), dependency_files)
 
     Dashboard.events = load_events(trace_path, source, media_dir=media_dir, session_root=session_root)
     Dashboard.sessions = Sessions(trace_path, Dashboard.events, source, media_dir=media_dir, session_root=session_root)
@@ -341,11 +351,12 @@ def serve(trace_path: str | Path, project: str | Path | None, port: int = 8765, 
     if project and session_root:
         import ntpath
         root = ntpath.normcase(ntpath.normpath(session_root))
-        supplied = ntpath.normcase(str(Path(project).absolute())).rstrip('\\')
+        supplied = ntpath.normcase(ntpath.normpath(str(Path(project).absolute()))).rstrip('\\')
         bound = root == supplied or root.startswith(supplied + '\\')
     Dashboard.sessions.initial['bound'] = bound
     scan = read_instructions(project if bound else None)
-    Dashboard.summary = analyze(Dashboard.events, scan, include_context=True)
+    Dashboard.summary = analyze(Dashboard.events, scan, include_context=True,
+                                dependency_files=Dashboard.dependency_files if bound else ())
     Dashboard.samples = rule_samples(scan)
     Dashboard.replay = build_replay(Dashboard.events)
     Dashboard.project = project

@@ -35,7 +35,8 @@ def is_failure(event: Event) -> bool:
 
 
 def analyze(events: Iterable[Event], project_root: str | Path | Instructions | None = None, *,
-            include_context: bool = False) -> dict[str, Any]:
+            include_context: bool = False, dependency_files: tuple[Path, ...] = (),
+            _rule_graph: dict | None = None) -> dict[str, Any]:
     events = list(events)
     kinds = Counter(e.kind for e in events)
     failures = [i for i, event in enumerate(events) if is_failure(event)]
@@ -68,8 +69,9 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
     files = read_counts + write_counts
     repeated_reads = [(p, n) for (_, p), n in reads.items() if n > 1]
     reread_count = sum(n - 1 for _, n in repeated_reads)
-    from .activity import activity, recovery
+    from .activity import activity, recovery, recovery_window
     ledger.update(activity(events, ledger), recoveries=recovery(events,ledger))
+    ledger['recovery_window'] = recovery_window(events, ledger)
     token_usage, usage_rows = usage(events, ledger.get('replicas', {}))
     output_chars = sum(len(str(e.output)) for e in events)
     completed = [c for c in ledger['calls'] if c['status'] in ('ok','error')]
@@ -117,8 +119,16 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
         'output_chars': output_chars, 'agents_md': agents, 'recommendations': recommendations,
         'rule_scan': 'partial' if instructions.partial else 'complete' if instructions.root else 'not_selected',
     }
+    # A cohort can reuse a graph computed once from its trusted project snapshot.
+    # Neither event paths nor metadata supply filenames for the scanner.
+    from .dependencies import build_graph
+    from .attribution import attribute
+    graph = build_graph(instructions, dependency_files) if _rule_graph is None else _rule_graph
+    result['rule_dependencies'] = graph
+    result['attribution'] = attribute(events, result, graph, project=instructions)
+    from .context import apply_call_exclusions, audit
+    apply_call_exclusions(result)
     if include_context:
-        from .context import audit
         result['context'] = audit(events, instructions, result)
         from .insights import insights
         result['context']['insights'] = insights(events, result)

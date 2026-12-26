@@ -114,8 +114,7 @@ def inspect_run(events):
     # Only fixed keys and numeric values leave this function's public projection.
     public = dict(records=summary['raw_records'], events=len(events), calls=len(calls),
                   paired=sum(c['index'] != c['end'] for c in calls), unmatched=len(summary['unmatched']),
-                  cancelled_before_dispatch=sum(c['status'] == 'cancelled' and
-                      events[c['end']].metadata.get('cancelled_before_dispatch') is True for c in calls),
+                  cancelled_before_dispatch=info['behavior']['cancelled_before_dispatch'],
                   failures=dict(Counter(signals.values())), recovery_unconfirmed=base['outstanding'],
                   recovery_evidence=dict(Counter(r.get('recovery_evidence', 'none') for r in summary['recoveries'])),
                   reads=len(reads), read_calls=len({r['index'] for r in reads}),
@@ -127,7 +126,7 @@ def inspect_run(events):
                   complete_lists=sum(bool(c['case_ids']) for c in checks),
                   scenarios=task['scenarios'], declaration=task['mode'],
                   primary_metric=task['primary_metric'], acceptance_state=quality.acceptance_state(base),
-                  missing=missing, native=_native(events), turns=turns)
+                  missing=missing, native=_native(events), turns=turns, behavior=info['behavior'])
     return public, base
 
 
@@ -191,6 +190,17 @@ def render(data, lang):
             print(f"{title} {row['number']} · " + (
                 f"{len(run['turns'])} 轮 · {run['calls']} 次调用 · {run['reads']} 次读取 · {run['rereads']} 次重读"
                 if zh else f"{len(run['turns'])} turns · {run['calls']} calls · {run['reads']} reads · {run['rereads']} rereads"))
+            counts = run['behavior']
+            window = counts['recovery_window']
+            def fraction(n, d):
+                return f'{n}/{d}' if d else ('未知' if zh else 'unknown')
+            confirmed = fraction(counts['confirmed'], counts['eligible'])
+            recovered = fraction(window['recovered'], window['eligible'])
+            minutes = window['window_ms'] // 60000
+            print(f"  已确认主因 {confirmed} · 用户纠正 {counts['corrections']} · 返工 {counts['rework']}" if zh else
+                  f"  Confirmed causes {confirmed} · corrections {counts['corrections']} · rework {counts['rework']}")
+            print(f"  {minutes} 分钟内恢复 {recovered} · 观察不足 {window['insufficient']}" if zh else
+                  f"  Recovered within {minutes} min {recovered} · incomplete windows {window['insufficient']}")
             if run['declaration'] == 'legacy':
                 print('  未声明场景，沿用代码验收。' if zh else '  No scenario declared. Using legacy code checks.')
             else:

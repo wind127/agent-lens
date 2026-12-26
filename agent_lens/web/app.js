@@ -989,6 +989,7 @@ function agentsView() {
   const container = $('#agents');
   container.replaceChildren(el('h2', '', t('rules')));
   projectBinding(container);
+  behaviorView(container);
   if (!summary.agents_md.length) {
     container.append(el('p', 'muted', t('noRules')), el('pre', '', 'python -m agent_lens serve --project path/to/repo'));
     return;

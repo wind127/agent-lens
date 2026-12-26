@@ -70,6 +70,26 @@ def export_report(
         else:
             comparison_html += '<p>No complete pair of rule snapshots. 未取得两份完整的规则快照。</p>'
     info = summary.get('context', {}).get('insights')
+    if attribution := summary.get('attribution'):
+        coverage = attribution['coverage']
+        window = summary['recovery_window']
+        minutes = window['window_ms'] // 60000
+
+        def fraction(count, total):
+            return f'{count}/{total}' if total else 'Unknown / 未知'
+
+        observations = [
+            card('Confirmed causes · 已确认主因', fraction(coverage['confirmed'], coverage['eligible']),
+                 f"Unknown / 未知 {coverage['unknown']}"),
+            card('Rule-triggered calls · 规则触发调用', attribution['by_reason']['rule']['calls'],
+                 f"Shared / 共享 {attribution['totals']['shared_calls']}"),
+            card('Corrections / rework · 纠正 / 返工', f"{attribution['corrections']} / {attribution['rework']}"),
+            card(f'Recovered within {minutes} min · {minutes} 分钟内恢复',
+                 fraction(window['recovered'], window['eligible']),
+                 f"Incomplete windows / 观察不足 {window['insufficient']}"),
+        ]
+        comparison_html += ('<section><h2>Call attribution · 行为归因</h2><div class="cards">'
+                            + ''.join(observations) + '</div></section>')
     if info:
         comparison_html += '<section><h2>Local review · 本机诊断</h2>'
         for item in info['cards'][:3]:

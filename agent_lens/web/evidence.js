@@ -59,6 +59,107 @@ function projectBinding(container) {
   }
 }
 
+// Build the long evidence lists only when expanded, in bounded batches.
+function ledgerDetails(container, id, title, rows, render) {
+  if (!rows.length) return;
+  const group = el('details','ledger-group');
+  group.id = id;
+  group.append(el('summary','',title + ' · ' + count(rows.length)));
+  let start = 0;
+  const more = button('link', () => appendRows(), dual('Show more','显示更多'));
+  function appendRows() {
+    const stop = Math.min(start + 40, rows.length);
+    for (; start < stop; start++) {
+      const line = el('div','ledger-row');
+      render(line, rows[start]);
+      group.append(line);
+    }
+    if (stop < rows.length) group.append(more);
+    else more.remove();
+  }
+  group.addEventListener('toggle', () => { if (group.open && !start) appendRows(); });
+  container.append(group);
+}
+
+function behaviorView(container) {
+  const data = summary.attribution, graph = summary.rule_dependencies;
+  if (!data || !graph) return;
+  const names = {
+    rule:dual('Rule','规则要求'), task:dual('Task','任务需要'), followup:dual('New request','追加要求'),
+    correction:dual('User correction','用户纠正'), recovery:dual('Recovery','失败恢复'), unknown:dual('Unknown','未知')
+  };
+  const observed = n => n == null ? names.unknown : count(n);
+  const ratio = (n, d) => d ? count(n) + '/' + count(d) : names.unknown;
+  const section = el('section','rule');
+  section.id = 'call-causes';
+  const totals = data.totals, coverage = data.coverage, window = summary.recovery_window;
+  const grid = el('div','metrics');
+  const fields = [
+    [dual('Confirmed causes','已确认主因'), ratio(coverage.confirmed,coverage.eligible)],
+    [dual('Unknown causes','主因未知'), count(coverage.unknown)],
+    [dual('Cancelled before dispatch','执行前取消'), count(coverage.cancelled_before_dispatch)],
+    [dual('Corrections / rework','纠正 / 返工'), count(data.corrections)+' / '+count(data.rework)],
+    [dual('Recovered within 10 min','10 分钟内恢复'), ratio(window.recovered,window.eligible)],
+    [dual('Incomplete windows','观察不足'), count(window.insufficient)]
+  ];
+  if (graph.nodes.length) fields.push(
+    [dual('Rule bytes on disk','规则文件字节'), observed(totals.rule_bytes)],
+    [dual('Rule reads','规则读取'), count(totals.rule_reads)],
+    [dual('Direct / indirect reads','直接 / 间接依赖读取'), count(totals.direct_reads)+' / '+count(totals.indirect_reads)]
+  );
+  for (const [name,value] of fields) {
+    const cell = el('div');
+    cell.append(el('span','',name), el('b','',value));
+    grid.append(cell);
+  }
+  section.append(el('h3','',dual('Call attribution','行为归因')), grid);
+  const reasons = Object.entries(data.by_reason).filter(([,value]) => value.calls);
+  section.append(el('p','',reasons.map(([key,value]) => names[key]+' '+count(value.calls)).join(' · ')));
+  ledgerDetails(section,'cause-details',dual('Call evidence','逐次调用证据'),data.calls,(line,call)=>{
+    line.append(evidenceLink(call.index,call.turn), el('b','',names[call.reason]));
+    for (const ref of call.rules) {
+      const path = graph.nodes[ref.node-1]?.path;
+      if (path) line.append(el('span','',path+' L'+ref.line+' · '+(ref.confirmed ?
+        dual('Confirmed','已确认') : dual('Clue','线索'))));
+    }
+    if (call.recheck) line.append(el('span','',dual('Required review','必要复核')));
+    if (call.candidate) line.append(el('span','',dual('Potential reuse','可复用候选')));
+    line.append(el('span','',[
+      dual('Returned bytes ','返回字节 ')+observed(call.return_bytes),
+      dual('Injected bytes ','注入字节 ')+observed(call.injected_bytes),
+      'Token '+observed(call.tokens), call.cost == null ? dual('Cost unknown','费用未知') : 'USD '+call.cost,
+      call.activity_ms == null ? dual('Time unknown','时长未知') : count(call.activity_ms)+' ms'
+    ].join(' · ')));
+  });
+  if (graph.edges.length || graph.partial) {
+    section.append(el('p','',dual('Links describe references. Confirmed triggers need separate event evidence.',
+      '引用关系只说明规则提到了哪些文件。确认触发还需对应的事件证据。')));
+    if (graph.partial) section.append(el('p','multiple',dual('Some references could not be resolved.','部分引用未能解析。')));
+    const status = {
+      parsed:dual('Parsed','已解析'), unauthorized:dual('Not authorized','未授权读取'),
+      remote:dual('Remote link','外部链接'), outside:dual('Outside project','项目外'),
+      missing:dual('Missing','缺失'), dynamic:dual('Dynamic path','动态路径'),
+      unsupported:dual('Unsupported','格式不支持'), unsafe:dual('Blocked','已阻止'),
+      cycle:dual('Cycle','循环引用'), limit:dual('Limit reached','达到上限'),
+      triggered:dual('Triggered','已触发'), not_triggered:dual('Not triggered','未触发'), unknown:names.unknown
+    };
+    ledgerDetails(section,'dependency-links',dual('Rule dependencies','规则依赖'),graph.edges,(line,edge)=>{
+      const inherit = edge.relation === 'inheritance';
+      line.append(el('b','',edge.source+(inherit ? dual(' inherits',' 继承') : ' L'+edge.line)),
+        el('span','','→ '+(edge.target || '…')), el('span','',status[edge.status] || names.unknown));
+      if (edge.condition) line.append(el('span','',dual('Conditional','有条件')));
+      if (edge.negative) line.append(el('span','',dual('Prohibited','禁止')));
+      if (edge.overrides) line.append(el('span','',dual('Overrides ','覆盖 ')+edge.overrides.source+' L'+edge.overrides.line));
+    });
+    ledgerDetails(section,'rule-triggers',dual('Triggers by rule line','各规则行的触发情况'),data.by_rule,(line,rule)=>{
+      line.append(el('b','',graph.nodes[rule.node-1].path+' L'+rule.line), el('span','',status[rule.state]),
+        el('span','',[dual('Calls ','调用 ')+count(rule.calls), dual('Sessions ','会话 ')+count(rule.sessions),
+          dual('Shared calls ','共享调用 ')+count(rule.shared_calls),dual('Missing evidence ','缺证据 ')+count(rule.missing)].join(' · ')));
+    });
+  }
+  container.append(section);
+}
+
 function evidenceView() {
   const panel = $('#evidence'), s = summary, info = s.trace;
   panel.replaceChildren();

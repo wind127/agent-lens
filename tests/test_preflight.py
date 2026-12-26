@@ -36,6 +36,27 @@ def tool(call_id, text):
     ]
 
 
+class BehaviorProjectionTests(unittest.TestCase):
+    def test_safe_behavior_counts_and_zero_denominators(self):
+        public, _ = inspect_run(events([
+            dict(id='hidden-request', kind='prompt', input='Inspect hidden-file.md',
+                 metadata=dict(kind='task', target='hidden-file.md')),
+            dict(kind='file_read', path='hidden-file.md', status='ok', output='private content',
+                 metadata=dict(trigger={'kind': 'task', 'event_id': 'hidden-request'})),
+            dict(kind='file_read', path='other.md', status='ok', output='private content'),
+            dict(kind='shell', status='cancelled', metadata=dict(cancelled_before_dispatch=True))
+        ]))
+        counts = public['behavior']
+        self.assertEqual((3, 2, 1, 0.5), tuple(counts[k] for k in ('attempts','eligible','confirmed','rate')))
+        self.assertEqual(1, counts['by_reason']['task'])
+        self.assertEqual(1, counts['by_reason']['unknown'])
+        self.assertIsNone(counts['recovery_window']['rate'])
+        for marker in ('hidden', 'other.md', 'private content'):
+            self.assertNotIn(marker, json.dumps(public))
+        empty, _ = inspect_run(events([dict(kind='prompt', input='No tools')]))
+        self.assertIsNone(empty['behavior']['rate'])
+
+
 class PreflightTests(unittest.TestCase):
     def test_experiment_preflight_reports_milliseconds_without_code_fields(self):
         data = preflight([EXAMPLES/'experiment-before.jsonl'], [EXAMPLES/'experiment-after.jsonl'])
