@@ -1,5 +1,5 @@
 [project]
-name = "agent-lens"
+name = "agent-lens-replay"
 version = "0.10.1"
 description = "Local-first visual observability and evaluation for AI coding agents"
 readme = "README.md"
