@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Register a rule or workflow change and trace paired outcomes across time windows. Select calls, activity time, token usage or USD charges before collecting evidence. [Read the advice](docs/verification.md#decide-whether-to-keep-a-change) in the CLI, dashboard or standalone report. Rebuild saved baselines with `agent-lens/attributed-10` from the original logs.
-- 支持预先登记规则或流程调整，按时间窗追踪配对结果。主指标可选调用次数、工具活动时长、Token 用量或美元费用。命令行、网页和离线报告按预定质量要求与目标给出[复测建议](docs/verification.md#判断是否保留调整)。请用原日志按 `agent-lens/attributed-10` 重建旧基线。
+- Register a rule or workflow change and trace paired outcomes across time windows. Select calls, activity time, token usage or USD charges before collecting evidence. [Read the advice](docs/verification.md#decide-whether-to-keep-a-change) in the CLI, dashboard or standalone report. Rebuild saved baselines with `agent-lens/attributed-11` from the original logs.
+- 支持预先登记规则或流程调整，按时间窗追踪配对结果。主指标可选调用次数、工具活动时长、Token 用量或美元费用。命令行、网页和离线报告按预定质量要求与目标给出[复测建议](docs/verification.md#判断是否保留调整)。请用原日志按 `agent-lens/attributed-11` 重建旧基线。
 
 - Verify data analyses against reference values and required questions, literature reviews against source and claim checks, and office work against delivery and template requirements. [Six new synthetic comparisons](evals/README.md) cover improvements and omissions. Truncated declarations and incomplete final messages block verification. Rebuild saved baselines using the original logs.
 - 数据分析核对参照值和必答问题，文献调研核对来源与论点，日常办公核对交付与模板规则。新增[六组正反对照](evals/README.md)。截断声明与不完整的完成消息阻止严格比较。请用原日志重建基线。

@@ -48,6 +48,23 @@ class ProjectTests(unittest.TestCase):
         self.assertNotIn('private-', json.dumps(verification))
         self.assertNotIn('effects', json.dumps(result['review']))
 
+    def test_zero_call_failure_stays_in_the_planned_cohort(self):
+        from test_effects import study, trace
+        plan = study()
+        files = {side: [trace(plan, i, side) for i in range(2)] for side in ('before','after')}
+        failed = files['after'][0]
+        failed[-1].metadata = {'task_completed': False}
+        files['after'][0] = [failed[0], failed[-1]]
+        ids = [p['id'] for p in plan['pairs']]
+        data = review_series(**files, project=self.root, pair_plan=dict(before=ids, after=ids),
+                             effect_plan=plan)['evaluation']['verification']
+        self.assertEqual(1, data['valid_pairs'])
+        result = data['effects']
+        self.assertEqual((2, 2), (result['planned'], result['observed']))
+        self.assertEqual(1, result['quality_transitions']['passed_to_failed'])
+        self.assertEqual(1, result['quality_transitions']['passed_to_passed'])
+        self.assertEqual('collect_evidence', result['recommendations'][0]['decision'])
+
     def test_missing_planned_baseline_never_looks_like_a_complete_total(self):
         from agent_lens.pairing import load_plan
         folder = self.root/'effects'

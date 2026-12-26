@@ -1,10 +1,11 @@
+import io
 import json
 import unittest
 from copy import deepcopy
 from pathlib import Path
 
 from agent_lens.analyze import analyze
-from agent_lens.schema import load_events, normalize
+from agent_lens.schema import load_events, normalize, read_events
 from agent_lens.verification import cohort, verify
 
 
@@ -44,6 +45,22 @@ class BillingBasisTests(unittest.TestCase):
             events[1].metadata.update(billing=dict(amount=amount, model='example-model', rate_version='v1',
                                                    currency='USD', cache_relation='included'))
         return events
+
+    def test_response_fragments_keep_invalid_raw_cache_and_unsplit_evidence(self):
+        def parse(rows):
+            rows[1].metadata['response_id'] = 'one-response'
+            stream = io.StringIO('\n'.join(json.dumps(vars(event)) for event in rows))
+            return saved(read_events(stream, Path('meter.jsonl')))
+        for metric in ('tokens', 'cost'):
+            before = parse(self.metered('before', metric, 100, .2))
+            for key, bad in [('unsplit_tokens', 'bad'), ('cache_write_tokens', -4),
+                             ('cache_read_tokens', True), ('cached_input_tokens', 1.5)]:
+                with self.subTest(key=key, metric=metric):
+                    after = self.metered('after', metric, 80, .1)
+                    after[1].metadata[key] = bad
+                    result = verify(before, parse(after))
+                    self.assertIsNone(result['strict_reduction'])
+                    self.assertFalse(result['verified'])
 
     def test_invalid_raw_counters_are_not_evidence_of_usage_or_charges(self):
         for metric in ('tokens', 'cost'):

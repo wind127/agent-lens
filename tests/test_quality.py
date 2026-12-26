@@ -235,6 +235,23 @@ class QualityTests(unittest.TestCase):
                     self.assertIsNone(pair['after_completed'])
                     self.assertEqual('unknown',pair['quality']['after_state'])
 
+    def test_conflicting_code_starts_cannot_hide_a_dropped_test_target(self):
+        runs = []
+        for side in ('before', 'omitted'):
+            rows = load_events(EXAMPLES / f'mixed-{side}.jsonl')
+            task = rows[0].metadata['evaluation']
+            task['scenarios'].remove('code')
+            del task['profiles']['code'], task['test_ids']
+            rows[1].metadata['code_start'] = 'another-revision'
+            runs.append(inspect_run(rows))
+        for public, snapshot in runs:
+            self.assertIn('code_scope_conflict', public['missing'])
+            self.assertNotIn('another-revision', json.dumps(snapshot))
+        result = verify(*(snapshot for _, snapshot in runs))
+        self.assertTrue(result['quality']['code_required'])
+        self.assertFalse(result['verified'])
+        self.assertIsNone(result['strict_reduction'])
+
     def test_relabelling_both_sides_must_preserve_known_code_obligations(self):
         runs = [mixed(side) for side in ('before','after')]
         for events in runs:

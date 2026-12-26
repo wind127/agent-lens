@@ -24,6 +24,8 @@ METRIC_GAPS = {
     'missing_defect_review': bi('No defect review', '缺少缺陷检查'),
     'missing_rework': bi('No rework log', '缺少返工记录'),
     'missing_review': bi('Review evidence missing', '缺少核查证据'),
+    'aggregate_review': bi('Batch result only. Register review_rate for the fixed sample.',
+                           '只有批量核查结果。请为固定样本预先登记 review_rate。'),
     'missing_delivery': bi('No delivery record', '缺少交付记录'),
     'partial_evidence': bi('Partial evidence', '证据不完整'),
     'missing_activity': bi('Activity log missing', '缺少活动记录'),

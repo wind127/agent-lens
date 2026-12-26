@@ -804,7 +804,12 @@ def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_
         data.setdefault("source", source)
         # Keep permissive playback, but do not certify coerced canonical usage.
         metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-        if any(type(data[k]) is not int or data[k] < 0 for k in ("tokens_in", "tokens_out") if k in data):
+        # A later response fragment may coerce metadata fields to increments.
+        # Retain any invalid source value as a gap before that normalization.
+        counters = [data[k] for k in ("tokens_in", "tokens_out") if k in data]
+        counters.extend(metadata[k] for k in ("cache_read_tokens", "cache_write_tokens",
+                                              "cached_input_tokens", "unsplit_tokens") if k in metadata)
+        if any(type(n) is not int or n < 0 for n in counters):
             metadata = {**metadata, "usage_missing": True}
         return [Event(
             id=str(data.get("id", f"e{index:05d}")), session_id=str(data.get("session_id", session_id)), ts=_iso(data.get("ts")),

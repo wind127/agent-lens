@@ -1,13 +1,13 @@
 """Resolve an effect plan against an in-memory run. Never serialize raw observations."""
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from . import acceptance
 from .accounting import Accountant
 from .evidence import returned_before
-from .attribution import _complete
+from .attribution import _complete, recorded_rule_matches
 from .effect_plan import REVISIONS, labels, timestamp
 from .verification import fingerprint
 
@@ -50,7 +50,7 @@ def _quality(run, guard, requirements, reviews):
     return {k: metric[k] for k in ('value', 'numerator', 'denominator', 'indices')}
 
 
-def _line(run, trigger, call, version, target, ids):
+def _line(run, trigger, call, version, target, ids, accesses):
     """Check the returned line in the log. Do not use today's project as yesterday's rule."""
     ref = trigger.get('rule_ref')
     line = version.get('rule_line')
@@ -60,21 +60,22 @@ def _line(run, trigger, call, version, target, ids):
         return None
     events = run.events
     index = ids[origin]
-    reads = [r for r in run.summary['accesses'] if r['index'] == index and _complete(r) and r['path'] == target]
+    reads = [r for r in accesses[index] if _complete(r) and r['path'] == target]
     if len(reads) != 1:
         return None
     end = reads[0]['end']
     content = events[end].output
+    lines = content.splitlines() if isinstance(content, str) else []
     if (end >= call or not returned_before(events, index, end, call)
             or not acceptance.ordered_turn(events[index], events[end], events[call])
             or events[index].metadata.get('rule_revision') != version['rule_revision']
-            or not isinstance(content, str) or len(content.splitlines()) < line
-            or not content.splitlines()[line-1].strip()):
+            or len(lines) < line
+            or not recorded_rule_matches(events[call], accesses[call], target, line, lines[line-1])):
         return None
     return index
 
 
-def _triggers(run, trace, change, version, result, start, end):
+def _triggers(run, trace, change, version, result, start, end, reviews):
     """Cross-check the declared call list against actual calls, not result rows or arbitrary IDs."""
     refs = trace.get('call_refs')
     if (set(trace) != {'target', 'triggered', 'call_refs', 'requirement_ids'}
@@ -84,6 +85,14 @@ def _triggers(run, trace, change, version, result, start, end):
             or set(trace['requirement_ids']) != set(change['requirements'])):
         return False
     events = run.events
+    # Every declared requirement has its own review. A later lookup cannot
+    # supply an earlier check, even when both precede the final delivery.
+    starts = acceptance.paired_results(events)
+    checks = {name: starts.get(proof['index']) for name, proof in reviews.items()}
+    def supports(i, j, name):
+        check = checks.get(name)
+        return check is not None and (i == check or returned_before(events, i, j, check))
+
     # A conflicting result, duplicate or out-of-scope record cannot be dropped
     # just because the selected call also carries a convenient positive signal.
     call_indices = {c['index'] for c in run.summary['calls']}
@@ -102,6 +111,11 @@ def _triggers(run, trace, change, version, result, start, end):
     if not all(ref in ids for ref in refs):
         return False
     selected = {ids[ref] for ref in refs}
+    accesses = defaultdict(list)
+    if change['change_kind'] == 'rule':
+        for access in run.summary['accesses']:
+            if access['counted']:
+                accesses[access['index']].append(access)
     matched, requirements, origins = set(), set(), set()
     for call in run.summary['calls']:
         i, j = call['index'], call['end']
@@ -111,6 +125,8 @@ def _triggers(run, trace, change, version, result, start, end):
                 continue
             if (type(meta['step_id']) is not int or meta.get('workflow_revision') != version['workflow_revision']
                     or not labels(meta.get('requirement_ids'), empty=True)):
+                return False
+            if not all(supports(i, j, name) for name in meta['requirement_ids']):
                 return False
             requirements.update(meta['requirement_ids'])
         else:
@@ -123,9 +139,13 @@ def _triggers(run, trace, change, version, result, start, end):
                 return False
             if rule[0]['rule_ref'].get('file') != change['target']:
                 continue
-            origin = _line(run, rule[0], i, version, change['target'], ids)
+            origin = _line(run, rule[0], i, version, change['target'], ids, accesses)
             if origin is None or not start < origin:
                 return False
+            supported = {name for name in change['requirements'] if supports(i, j, name)}
+            if change['requirements'] and not supported:
+                return False
+            requirements.update(supported)
             origins.add(origin)
         if (not start < i <= j < end or call['status'] != 'ok' or call.get('cancelled_before_dispatch')
                 or not returned_before(events, i, j, end)
@@ -133,8 +153,7 @@ def _triggers(run, trace, change, version, result, start, end):
                 or not acceptance.ordered_turn(events[start], events[i], events[j], events[end])):
             return False
         matched.add(i)
-    if (selected != matched or (change['change_kind'] == 'workflow'
-                                and requirements != set(change['requirements']))):
+    if selected != matched or (version['triggered'] and requirements != set(change['requirements'])):
         return False
     result.update(triggered=version['triggered'], calls=sorted(matched), rule_reads=sorted(origins))
     if matched:
@@ -190,6 +209,6 @@ def evidence(run, state, plan_id, item, change, window, side):
         times = None
     trace = events[end].metadata.get('effect_trace')
     if (ends != [end] or not isinstance(trace, dict) or not acceptance.is_completion(events[end])
-            or not _triggers(run, trace, change, version, result, start, end)):
+            or not _triggers(run, trace, change, version, result, start, end, reviews)):
         issues.append('trigger' if change['change_kind'] == 'rule' else 'step')
     return result, issues, times

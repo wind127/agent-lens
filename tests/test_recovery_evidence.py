@@ -39,6 +39,23 @@ def window(*events, **kwargs):
 
 
 class RecoveryWindow(unittest.TestCase):
+    def test_an_invalid_original_case_list_cannot_be_recovered_by_count_alone(self):
+        failure = command(0, 'error', cmd='pytest tests', output='1 failed', metadata={'test_ids': []})
+        retry = command(1, 'ok', cmd='pytest tests', output='1 passed')
+        end = Event('', 's', '2026-01-01T00:12:00Z', 'assistant')
+        self.assertEqual(0, window(failure, retry, end)['rate'])
+
+    def test_recovery_requires_the_original_cases_when_recorded(self):
+        case, other = 'tests/t.py::test_bad', 'tests/t.py::test_other'
+        for ids, expected in [([case], 1), ([other, case], 1), ([other], 0), ([], 0), (None, 0)]:
+            with self.subTest(ids=ids):
+                failure = command(0, 'error', cmd='pytest tests', output='1 failed',
+                                  metadata={'test_ids': [case]})
+                retry = command(1, 'ok', cmd='pytest tests', output=f'{len(ids or [case])} passed',
+                                metadata={'test_ids': ids} if ids is not None else {})
+                end = Event('', 's', '2026-01-01T00:12:00Z', 'assistant')
+                self.assertEqual(expected, window(failure, retry, end)['rate'])
+
     def test_inline_result_time_controls_deadline_observation_and_retry_order(self):
         end = Event('', 's', '2026-01-01T00:10:30Z', 'assistant')
         failure = command(0, 'error')

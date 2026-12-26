@@ -177,7 +177,9 @@ class Accountant:
 
         self.events = events
         self.summary = summary
-        self.calls = {c['index']: c for c in summary['calls']}
+        # Attempt counts include pre-dispatch cancellations, execution metrics
+        # do not. Session-level model invoices remain independent of dispatch.
+        self.calls = {c['index']: c for c in summary['calls'] if not c.get('cancelled_before_dispatch')}
         self.ends = {c['end']: c['index'] for c in self.calls.values()}
         self.access = defaultdict(list)
         for a in summary['accesses']:

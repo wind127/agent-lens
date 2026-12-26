@@ -73,7 +73,8 @@ def has_code_conflict(base: dict) -> bool:
     task, conditions, checks = base.get('task'), base.get('conditions'), base.get('checks')
     return (isinstance(task, dict) and task.get('mode') == 'declared'
             and isinstance(task.get('scenarios'), list) and 'code' not in task['scenarios']
-            and isinstance(conditions, dict) and bool(conditions.get('code_start'))
+            and isinstance(conditions, dict)
+            and (bool(conditions.get('code_start')) or base.get('code_start_recorded') is True)
             and isinstance(checks, dict)
             and any(isinstance(c, dict) and c.get('known') is True for c in checks.values()))
 

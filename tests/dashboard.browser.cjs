@@ -1007,6 +1007,40 @@ test('primary fees, token usage and study decisions stay distinct', {timeout:600
   assert.deepEqual(errors,[]);
 });
 
+test('aggregate citation reviews and zero-call failures stay visible without false advice', {timeout:45000},async t=>{
+  const sample = name=>path.resolve(__dirname,'../examples/effects/'+name);
+  const {page,errors}=await openDashboard(t,'Asia/Shanghai',{file:sample('rule-before-3.jsonl'),
+    project:'examples/project'});
+  await page.click('[data-view="diagnosis"]');
+  const accuracy=page.locator('.task-quality [data-metric="citation_accuracy"]');
+  assert.match(await accuracy.innerText(),/Unknown.*review_rate/s);
+  await page.click('#lang-toggle');
+  assert.match(await accuracy.innerText(),/未知.*review_rate/s);
+  await page.click('#project-review summary');
+  await page.setInputFiles('#series-before',[1,2].map(n=>sample('before-'+n+'.jsonl')));
+  const after=[2,1].map(n=>{
+    const name='after-'+n+'.jsonl';
+    const rows=require('node:fs').readFileSync(sample(name),'utf8').trim().split('\n').map(JSON.parse);
+    if(n===1){
+      rows.splice(1,rows.length-2);
+      rows[1].metadata={task_completed:false};
+    }
+    return {name,mimeType:'application/json',buffer:Buffer.from(rows.map(x=>JSON.stringify(x)).join('\n'))};
+  });
+  await page.setInputFiles('#series-after',after);
+  await page.setInputFiles('#series-plan',sample('pairs.json'));
+  await page.setInputFiles('#series-effect-plan',sample('plan.json'));
+  const pending=page.waitForResponse(r=>r.url().endsWith('/api/cohort'));
+  await page.click('#series-run');
+  const reply=await pending;
+  assert.equal(reply.status(),200);
+  const result=(await reply.json()).evaluation.verification.effects;
+  assert.equal(result.quality_transitions.passed_to_failed,1);
+  assert.equal(result.resource_pairs,1);
+  assert.match(await page.innerText('.study-decision'),/补齐证据/);
+  assert.deepEqual(errors,[]);
+});
+
 test('registered workflow windows lead to real paired calls and checks', {timeout:45000},async t=>{
   const {page,errors}=await openDashboard(t,'Asia/Shanghai',contextExample);
   await page.click('[data-view="diagnosis"]');
