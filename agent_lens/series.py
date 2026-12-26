@@ -27,8 +27,8 @@ def _identity(events):
     return (events[0].source, sid),digest
 
 
-def _group(events, scan):
-    summary = analyze(events, scan, include_context=True)
+def _group(events, scan, graph):
+    summary = analyze(events, scan, include_context=True, _rule_graph=graph)
     if not summary['tool_calls']:
         raise ValueError('One selected session contains no tool calls.')
     signals = defaultdict(list)
@@ -49,7 +49,24 @@ def _group(events, scan):
                       retries=len(summary['repeated_failures']), reads=sum(f['reads'] for f in summary['files']),
                       same_text=sum(a['reason']=='same_text' for a in summary['accesses']),
                       verified=sum(x=='ok' for x in checks.values()), omitted=summary['context']['omitted'])
-    return metrics,signals,checks,summary['context']['insights']['baseline']
+    insights = summary['context']['insights']
+    return metrics, signals, checks, insights['baseline'], insights['behavior']
+
+
+def _behavior(runs):
+    """Pool denominators over observed runs. Unsubmitted runs have no observations."""
+    if not runs:
+        return None
+    result = {k: sum(r[k] for r in runs) for k in (
+        'attempts', 'eligible', 'confirmed', 'unknown', 'cancelled_before_dispatch',
+        'corrections', 'followups', 'rework')}
+    result['by_reason'] = {k: sum(r['by_reason'][k] for r in runs) for k in runs[0]['by_reason']}
+    result['rate'] = result['confirmed'] / result['eligible'] if result['eligible'] else None
+    windows = [r['recovery_window'] for r in runs]
+    window = {k: sum(w[k] for w in windows) for k in ('eligible', 'recovered', 'insufficient')}
+    window['window_ms'] = windows[0]['window_ms']
+    window['rate'] = window['recovered'] / window['eligible'] if window['eligible'] else None
+    return dict(**result, sessions=len(runs), recovery_window=window)
 
 
 def _rule(code, name):
@@ -60,18 +77,24 @@ def _rule(code, name):
             'zh':f'同一轮内复用 {name} 已返回的片段，只补读缺失范围。编辑、压缩上下文或版本不确定时重新核对。'}
 
 
-def review_series(before, after, project, after_project=None, *, pair_plan=None):
+def review_series(before, after, project, after_project=None, *, pair_plan=None, dependency_files=()):
     if len(before) < 2:
         raise ValueError('Select at least two distinct baseline sessions.')
     after = align(before, after, pair_plan)
     complete = bool(after) and all(trace is not None for trace in after)
-    scans = [read_instructions(project), read_instructions(after_project or project)]
+    initial = read_instructions(project)
+    scans = [initial, read_instructions(after_project) if after_project else initial]
     if not all(scan.root for scan in scans):
         raise ValueError('Choose the trusted project for this comparison.')
     ids, hashes, stats, datasets = set(), set(), [], []
-    baselines = []
-    for traces, scan in zip((before,after),scans):
+    from .dependencies import build_graph
+    graph = build_graph(initial, dependency_files)
+    # A separately selected project never inherits the first project's permissions.
+    graphs = [graph, build_graph(scans[1]) if after_project else graph]
+    baselines, behavior = [], []
+    for traces, scan, graph in zip((before,after), scans, graphs):
         dataset = []
+        observations = []
         baselines.append([])
         total = Counter()
         for events in traces:
@@ -84,11 +107,13 @@ def review_series(before, after, project, after_project=None, *, pair_plan=None)
                 raise ValueError('Duplicate session or export. Select distinct runs, not mirrors.')
             ids.add(sid)
             hashes.add(fingerprint)
-            metrics, signals, checks, snapshot = _group(events, scan)
+            metrics, signals, checks, snapshot, observed = _group(events, scan, graph)
+            observations.append(observed)
             baselines[-1].append(snapshot)
             total.update(metrics)
             dataset.append((signals,checks))
         stats.append(dict(total))
+        behavior.append(_behavior(observations))
         datasets.append(dataset)
     groups, findings = [], []
     candidates = Counter(k for signals,_ in datasets[0] for k in signals)
@@ -113,6 +138,7 @@ def review_series(before, after, project, after_project=None, *, pair_plan=None)
                            verified=verification['pairs'][idx-1]['verified']))
     matched = sum(x['matched'] for x in paired)
     evaluation = dict(before=stats[0],after=stats[1] or None,
+                      behavior=dict(before=behavior[0], after=behavior[1]),
                       delta={k:stats[1][k]-v for k,v in stats[0].items()} if complete else None,
                       pairs=paired, verification=verification, matched_checks=matched,
                       comparable=verification['valid_pairs']==len(before),

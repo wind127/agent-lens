@@ -1,0 +1,1 @@
+Three observations per group.

@@ -191,6 +191,15 @@ def error_signal(value: Any, *, envelope: bool = True) -> bool:
     return False
 
 
+def _inferred_error(output: Any, metadata: dict[str, Any]) -> bool:
+    """Preserve legacy status without promoting a diagnostic to a verified failure."""
+    if not error_signal(output):
+        return False
+    if execution_failed(output) is not True:
+        metadata["failure_signal_only"] = True
+    return True
+
+
 def _path_from(value: Any) -> str:
     if isinstance(value, list):
         return next((path for item in value if (path := _path_from(item))), "")
@@ -533,7 +542,7 @@ def normalize_codex(raw: dict[str, Any], index: int, session_id: str = "session"
             if status in ("", "cancelled") and output == "aborted before dispatch":
                 status = "cancelled"
                 meta["cancelled_before_dispatch"] = True
-            status = status or ("error" if error_signal(output) else "ok")
+            status = status or ("error" if _inferred_error(output, meta) else "ok")
             return [Event(base, sid, ts, "tool_result", name, name, status, output=output, parent_id=call_id, source="codex", metadata={**meta, "record_role": item_type})]
         if item_type in {"message", "reasoning"}:
             role = str(payload.get("role", "assistant"))
@@ -675,8 +684,9 @@ def normalize_cursor(raw: dict[str, Any], index: int, session_id: str = "session
             call_id = str(_first(block, "tool_use_id", "toolUseId", "call_id", "callId", default=""))
             name = str(context.get("cursor_calls", {}).get((sid,call_id), "tool result"))
             result = _first(block, "content", "output", "result", default="")
-            error = bool(block.get("is_error") or block.get("isError") or error_signal(result))
-            events.append(Event(f"{base}-{offset}", sid, ts, "tool_result", name, name, "error" if error else "ok", _path_from(result), _number(block.get("duration_ms", block.get("duration", 0))), 0, 0, block, result, call_id, "cursor", {**meta, "block_type": block_type}))
+            result_meta = {**meta, "block_type": block_type}
+            error = bool(block.get("is_error") or block.get("isError") or _inferred_error(result, result_meta))
+            events.append(Event(f"{base}-{offset}", sid, ts, "tool_result", name, name, "error" if error else "ok", _path_from(result), _number(block.get("duration_ms", block.get("duration", 0))), 0, 0, block, result, call_id, "cursor", result_meta))
         else:
             text = _strip_cursor_query(_content_text(block.get("text", block.get("content", ""))))
             if text:
@@ -723,7 +733,7 @@ def normalize_cline(raw: dict[str, Any], index: int, session_id: str = "session"
         payload = parsed
         call_id = str(_first(raw, "call_id", "callId", "tool_use_id", default=""))
         name = str(context.get("cline_calls", {}).get((sid, call_id), "tool result"))
-        error = error_signal(payload) or bool(raw.get("is_error") or raw.get("isError"))
+        error = bool(raw.get("is_error") or raw.get("isError")) or _inferred_error(payload, meta)
         return [Event(base, sid, ts, "tool_result", name, name, "error" if error else "ok", _path_from(payload), _number(_first(raw, "duration_ms", "duration", default=0)), input=raw, output=payload, parent_id=call_id, source="cline", metadata=meta)]
     if ask in {"api_req_failed", "error"} or say in {"api_req_failed", "error"} or raw.get("error"):
         return [Event(base, sid, ts, "error", "Cline error", status="error", input=text, output=raw.get("error", text), source="cline", metadata=meta)]
@@ -756,7 +766,7 @@ def normalize_opencode(raw: dict[str, Any], index: int, session_id: str = "sessi
         payload = _first(raw, "input", "arguments", "args", "parameters", default={})
         name = str(_first(raw, "tool", "name", "tool_name", default="tool"))
         status = _status(raw.get("status"))
-        if status == "error" or (not status and error_signal(raw.get("output"))):
+        if not status and _inferred_error(raw.get("output"), meta):
             status = "error"
         return [Event(base, sid, ts, _tool_kind(name, payload), name, name, status, _path_from(payload), _number(_first(raw, "duration", "duration_ms", default=0)), _number(raw.get("tokens_in")), _number(raw.get("tokens_out")), payload, raw.get("output", ""), str(raw.get("call_id", "")), "opencode", metadata=meta)]
     if kind in {"subtask", "agent-switch"}:
@@ -836,7 +846,9 @@ def normalize(raw: dict[str, Any], index: int, source: str = "generic", session_
         return events or [Event(f"e{index:05d}", sid, ts, "assistant", "Assistant", output=_text(output or content), source=source)]
     if typ in {"tool_result", "tool_response", "function_call_output"}:
         name = tool or "tool result"
-        return [Event(f"e{index:05d}", sid, ts, "tool_result", name, name, status or ("error" if error_signal(output) else "ok"), _path_from(payload), duration, tin, tout, payload, output, source=source)]
+        meta = {}
+        status = status or ("error" if _inferred_error(output, meta) else "ok")
+        return [Event(f"e{index:05d}", sid, ts, "tool_result", name, name, status, _path_from(payload), duration, tin, tout, payload, output, source=source, metadata=meta)]
     if typ in {"function_call", "tool_call", "command_execution", "shell_command", "file_change", "tool"} or tool:
         name = tool or str(_first(raw, "operation", "action", default=typ or "tool"))
         kind = _tool_kind(name, payload)

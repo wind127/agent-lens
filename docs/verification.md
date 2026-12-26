@@ -70,7 +70,7 @@ Read `groups` in preflight or `evaluation.verification.groups` in project review
 #### Reading the result
 
 - `strict_reduction` is baseline minus retest for the selected metric when comparable. A negative value means an increase. Missing evidence gives `null`. `verified` records a confirmed decrease on that metric. `quality_preserved` remains unknown. A reduction alone cannot establish that a rule improved the work.
-- Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-7`.
+- Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-8`. Required reviews and concurrent reads still contribute to observed reads. They cannot count as reusable calls. See [call attribution](reference.md#rule-dependencies-and-call-attribution).
 - A cost difference requires complete evidence. The exporter must supply a positive integer `metadata.billing_expected_records` for the selected session or turn, independently of the observed charges. Multiple declarations in that scope must agree. Do not infer this count from tool calls. The baseline stores expected, usage and billed counts, a decimal subtotal and a fingerprint of model, rate version, currency and cache accounting. Missing records, inconsistent terms or unknown cache conditions block the difference. A reported subtotal may still be available.
 - Project review shows the median and range of per-pair charge differences. Group totals require complete billing for every comparable pair in that group. If three bills change from $2 each to $1, $1 and $5, the median saving is $1 but total spend rises from $6 to $7. Do not extrapolate a subset to the whole batch.
 
@@ -188,7 +188,7 @@ Codex 在执行前取消的调用仍保留在调用总数和配对记录里。�
 #### 如何解读结果
 
 - `strict_reduction` 只在可比时给出所选指标的基线值减复测值。负数表示增加，证据不足时为 `null`。`verified` 表示确认该指标下降。成果质量是否保持（`quality_preserved`）仍为未知。不能仅凭指标下降断言规则改善了成果。
-- 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-7` 口径重算。
+- 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-8` 口径重算。必要复核和并发读取仍保留在读取记录中，不列为可复用候选。详见[规则依赖与行为归因](reference.md#规则依赖与行为归因)。
 - 费用差额要求完整账单。采集端应在所选会话或轮次内用正整数 `metadata.billing_expected_records` 独立声明应计记录数。重复声明须一致，不能用工具调用数或现有账单条数反推。基线保存应计、用量和实计记录数、十进制小计及模型、费率版本、币种和缓存计费方式的组合指纹。缺记录、口径冲突或缓存条件未知时保留可核实的小计，差额留空。
 - 项目分析分别显示每对费用减量的中位数和范围。只有组内全部可比配对的计费证据完整时，才计算该组总额。三笔账单从每笔 2 美元变为 1、1、5 美元，典型单次少花 1 美元，总费用却从 6 增至 7 美元。子集结果不能外推到全部计划任务。
 

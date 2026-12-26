@@ -6,6 +6,19 @@ from .context import _command
 from .verification import baseline, fingerprint
 
 
+def behavior_counts(summary):
+    """Content-free, additive observations for preflight and cohorts."""
+    attribution = summary['attribution']
+    coverage = attribution['coverage']
+    reasons = ('rule', 'task', 'followup', 'correction', 'recovery', 'unknown')
+    return dict(
+        **{k: coverage[k] for k in ('attempts', 'eligible', 'confirmed', 'cancelled_before_dispatch', 'unknown')},
+        **{k: attribution[k] for k in ('corrections', 'followups', 'rework')},
+        by_reason={k: attribution['by_reason'].get(k, {}).get('calls', 0) for k in reasons},
+        rate=coverage['rate'], recovery_window=summary['recovery_window'].copy(),
+    )
+
+
 def _failures(data, selected):
     calls = [c for c in data['calls'] if c['index'] in selected]
     failed = [c for c in calls if c['status']=='error']
@@ -203,4 +216,4 @@ def insights(events, summary):
     turns = [{**turn, **scoped(turn['indices'], turn['id'])} for turn in summary['turns']]
     coverage = dict(findings=len(findings), alerts=context['issues'], notes=len(findings)-context['issues'],
                     groups=len({c['code'] for c in cards}))
-    return dict(scope='session', **totals, turns=turns, coverage=coverage)
+    return dict(scope='session', **totals, turns=turns, coverage=coverage, behavior=behavior_counts(summary))

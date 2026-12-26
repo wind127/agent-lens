@@ -25,6 +25,12 @@ class Instructions:
     root: Path | None
     documents: list[dict] = field(default_factory=list)
     partial: bool = False
+    single: bool = False
+
+    def remaining(self) -> tuple[int, int]:
+        """Remaining file and byte budget after the original rule scan."""
+        used = sum(min(document['stats']['bytes'], _MAX_RULE_BYTES) for document in self.documents)
+        return _MAX_FILES - len(self.documents), max(0, _MAX_PROJECT_BYTES - used)
 
     def relative(self, name: str) -> str | None:
         """Match only paths inside the selected tree, including Windows traces."""
@@ -41,11 +47,14 @@ class Instructions:
         return candidate
 
 
+def is_link(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, 'st_file_attributes', 0)
+                                            & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400))
+
+
 def _linked(path: Path) -> bool:
     try:
-        info = path.lstat()
-        return stat.S_ISLNK(info.st_mode) or bool(getattr(info, 'st_file_attributes', 0)
-                                                 & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0))
+        return is_link(path.lstat())
     except OSError:
         return True
 
@@ -73,16 +82,19 @@ def read_instructions(root: str | Path | Instructions | None) -> Instructions:
     if not root:
         return Instructions(None)
     selected = Path(root)
+    if _linked(selected):
+        return Instructions(None, partial=True)
     single = selected if selected.is_file() else None
     base = (selected.parent if single else selected).resolve()
-    project = Instructions(base)
+    project = Instructions(base, single=single is not None)
     remaining = _MAX_PROJECT_BYTES
     for file in _candidates(project, single):
         if not remaining or len(project.documents) >= _MAX_FILES:
             project.partial = True
             break
         try:
-            if _linked(file) or not file.is_file() or not file.resolve().is_relative_to(base):
+            if (_linked(file) or not file.is_file() or file.stat().st_nlink > 1
+                    or not file.resolve().is_relative_to(base)):
                 project.partial = True
                 continue
             limit = min(remaining, _MAX_RULE_BYTES)
@@ -205,16 +217,23 @@ def _spec(key: str, text: str) -> str:
     return runner((match[1] or match[2]).strip()) if match else ''
 
 
-def instruction_findings(project: Instructions, emit):
-    """Index normalized instruction lines by ancestor. Sibling rules do not overlap."""
-    seen, checks, stacks = {}, {}, {}
+def scoped_rules(project: Instructions):
+    """Yield parent documents before children, with scopes from nearest to root."""
     for doc in sorted(project.documents, key=lambda d: (d['name'].count('/'), d['name'])):
-        file, stats = doc['name'], doc['stats']
-        scope = posixpath.dirname(file)
+        scope = posixpath.dirname(doc['name'])
         scope = scope.casefold() if os.name == 'nt' else scope
         parents = [scope]
         while parents[-1]:
             parents.append(posixpath.dirname(parents[-1]))
+        yield doc, parents
+
+
+def instruction_findings(project: Instructions, emit):
+    """Index normalized instruction lines by ancestor. Sibling rules do not overlap."""
+    seen, checks, stacks = {}, {}, {}
+    for doc, parents in scoped_rules(project):
+        file, stats = doc['name'], doc['stats']
+        scope = parents[0]
         ancestors = next((stacks[p] for p in parents[1:] if p in stacks), [])
         stack = stacks[scope] = ancestors + [(file, stats)]
         if stats['lines'] > 120 or stats['bytes'] > 16000:
@@ -230,19 +249,23 @@ def instruction_findings(project: Instructions, emit):
         broad = []
         for line, key, text in _rules(doc['lines']):
             ref = {'file': file, 'line': line}
+            negative = bool(_NEGATIVE.search(key))
+            # A grandchild can deliberately restore a rule negated in its parent.
+            if tool := _spec(key, text):
+                other = next((checks[p, tool] for p in parents if (p, tool) in checks), None)
+                if other and other[0] != negative:
+                    emit('rule_conflict', rules=[other[1], ref])
+                    checks[scope, tool] = negative, ref
+                    seen[scope, key] = ref
+                    continue
+                checks[scope, tool] = negative, ref
             repeated = next((seen[p, key] for p in parents if (p, key) in seen), None)
             if repeated:
                 emit('duplicate_rule', rules=[repeated, ref])
                 continue
             seen[scope, key] = ref
-            negative = bool(_NEGATIVE.search(key))
             if not negative and _BROAD.search(key) and not _CONDITIONAL.search(key):
                 broad.append(ref)
-            if tool := _spec(key, text):
-                other = next((checks[p, tool] for p in parents if (p, tool) in checks), None)
-                if other and other[0] != negative:
-                    emit('rule_conflict', rules=[other[1], ref])
-                checks[scope, tool] = negative, ref
         if broad:
             emit('broad_rule', rules=broad[:6], count=len(broad))
     return checks

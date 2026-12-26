@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Trace explicitly allowed [rule dependencies and call causes](docs/reference.md#rule-dependencies-and-call-attribution). Count shared calls once, keep required and concurrent reads out of reuse suggestions and measure recovery over complete ten-minute windows. Rebuild saved baselines from the original logs for `agent-lens/attributed-8`.
+- 新增[规则依赖与行为归因](docs/reference.md#规则依赖与行为归因)。多条规则共用一次调用时只计一次。必要复核、并发读取不列为可复用候选。恢复率按完整的十分钟观察窗口计算。请用原日志按 `agent-lens/attributed-8` 重算旧基线。
+
 - Compare manuscript revisions and computational experiments against declared requirements. Mixed tasks keep every applicable check. Code and undeclared logs retain test and coverage requirements. Recompute older baselines from the original logs. See [task-specific acceptance](docs/verification.md#task-specific-acceptance).
 - 支持按声明的标准复测论文与计算实验。混合任务逐场景验收，代码任务与未声明场景的旧日志仍要求测试和覆盖率。旧基线需从原日志重算。详见[按场景验收](docs/verification.md#按场景验收)。
 

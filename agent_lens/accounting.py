@@ -4,6 +4,7 @@ from decimal import Context, Decimal, localcontext
 from math import isfinite
 
 from .acceptance import recorded
+from .activity import inline_start
 from .replay import _timestamp_ms
 
 
@@ -106,6 +107,8 @@ def _union(intervals):
 
 class Accountant:
     def __init__(self, events, summary):
+        from .billing import _same_bill
+
         self.events = events
         self.summary = summary
         self.calls = {c['index']: c for c in summary['calls']}
@@ -116,6 +119,10 @@ class Accountant:
                 self.access[a['index']].append(a)
         self.usage = {r['index']: r for r in summary['usage_rows']}
         self.timed = {r['start'] for r in summary['intervals'] if r['kind']=='tool'}
+        self.billing_conflicts = {i for i, event in enumerate(events) if event.metadata.get('billing_conflict')}
+        self.billing_conflicts.update(original for copy, original in summary.get('replicas', {}).items()
+                                      if 'billing' in events[copy].metadata
+                                      and not _same_bill(events[original], events[copy]))
 
     def metrics(self, indices, scope, path=''):
         ids = set(indices)
@@ -138,7 +145,7 @@ class Accountant:
                 if elapsed <= 0:
                     continue
                 # Only a documented start + a duration can locate an interval.
-                if j == i and event.source in ('codex', 'antigravity', 'claude_code', 'cursor', 'opencode', 'cline') and event.metadata.get('time_basis') != 'start':
+                if j == i and not inline_start(event):
                     start = None
             measured.append(i)
             duration += elapsed
@@ -167,9 +174,16 @@ class Accountant:
                 continue
             usage.append(row)
         refs['tokens'] = [r['index'] for r in usage]
-        amounts = [_charge(self.events[i]) for i in refs['tokens']]
-        billed = bool(amounts) and None not in amounts
-        refs['cost'] = refs['tokens'] if billed else []
+        increments = [i for r in usage for i in r.get('increments', ())]
+        if increments:
+            refs['usage_updates'] = increments
+        # A later fragment of a response may add tokens but never a second invoice.
+        originals = [r['index'] for r in usage if r['basis'] != 'replay']
+        amounts = [_charge(self.events[i]) for i in originals]
+        billed = (bool(amounts) and None not in amounts and ids.isdisjoint(self.billing_conflicts)
+                  and all(self.events[r['index']].metadata.get('billing_replay_checked') is True
+                          for r in usage if r['basis'] == 'replay'))
+        refs['cost'] = originals if billed else []
         values = {k: None for k in METRICS}
         values.update(calls=len(starts), failed_calls=len(failed), reads=len(reads),
                       read_steps=len(refs['reads']), paths=len({a['path'] for a in reads}),

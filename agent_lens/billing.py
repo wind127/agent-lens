@@ -23,7 +23,7 @@ def snapshot(events, selected, metrics, fingerprint, replicas=None):
     # denominator must come from the export, independently of the observed rows.
     usage = set(metrics['evidence']['tokens'])
     declarations, amounts, terms = [], [], set()
-    uncertain = False
+    uncertain = bool(metrics['evidence'].get('usage_updates'))
     replicas = replicas or {}
     # Turn indices omit duplicate tool events. Check those copies against the
     # original in this scope without counting their charges a second time.
@@ -38,6 +38,12 @@ def snapshot(events, selected, metrics, fingerprint, replicas=None):
         if 'billing_expected_records' in meta:
             declarations.append(meta['billing_expected_records'])
         basis = meta.get('usage_basis', 'record')
+        if basis == 'replay' and i in usage:
+            # The token increment belongs to a previous response. Keep its original
+            # charge in the subtotal, but do not certify an evolving bill for comparison.
+            usage.remove(i)
+            uncertain = True
+            continue
         if i not in usage:
             # Cache-only activity or a lost counter can be absent from the
             # additive token rows. A zero-token replay can still contradict a bill.
@@ -81,7 +87,7 @@ def _validated(base):
     evidence = base['evidence']
     usage = evidence.get('tokens')
     measured = base.get('measured')
-    if (not isinstance(usage, list) or not usage or usage != evidence.get('cost')
+    if (not isinstance(usage, list) or not usage or usage != evidence.get('cost') or evidence.get('usage_updates')
             or not isinstance(measured, dict) or measured.get('scope') != base.get('scope')
             or measured.get('usage') != len(usage)
             or not all(type(i) is int and i >= 0 for i in usage) or len(set(usage)) != len(usage)):

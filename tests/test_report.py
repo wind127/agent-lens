@@ -10,6 +10,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReportTests(unittest.TestCase):
+    def test_behavior_aggregates_do_not_embed_dependency_contents(self):
+        root = ROOT / 'examples'
+        events = load_events(root / 'rule-review.jsonl')
+        summary = analyze(events, root / 'rule-project', include_context=True,
+                          dependency_files=tuple(Path('review') / f for f in ('SKILL.md','check.py','settings.json')))
+        with tempfile.TemporaryDirectory() as tmp:
+            output = export_report(Path(tmp) / 'review.html', events, summary)
+            body = output.read_text(encoding='utf-8')
+        self.assertIn('已确认主因', body)
+        self.assertIn('4/5', body)
+        self.assertIn('10 分钟内恢复', body)
+        self.assertNotIn('require_source', body)
+
     def test_non_code_reports_follow_the_same_metric_and_verdict(self):
         for scenario, side, expected in [('writing', 'after', '2 call'), ('writing', 'omitted', 'Unknown / 未知'),
                                         ('experiment', 'after', '300 ms'), ('experiment', 'drift', 'Unknown / 未知')]:

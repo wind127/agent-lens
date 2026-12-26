@@ -17,9 +17,24 @@ from .replay import replay_json, replay_terminal
 from .report import export_report
 
 
+def _dependency_option(parser):
+    parser.add_argument('--dependency-file', type=Path, action='append', default=[],
+                        help='allow one referenced text file under --project (repeatable, relative to project root)')
+
+
+def _allowed_files(args):
+    if not args.dependency_file:
+        return ()
+    if not args.project:
+        raise ValueError('--dependency-file requires a project directory selected with --project.')
+    from .dependencies import validate_allowed_files
+    return validate_allowed_files(Path(args.project), tuple(args.dependency_file))
+
+
 def cmd_analyze(args: argparse.Namespace) -> int:
+    allowed = _allowed_files(args)
     events = load_events(args.file, args.source, media_dir=args.media_dir, session_root=args.session_root)
-    summary = analyze(events, args.project, include_context=True)
+    summary = analyze(events, args.project, include_context=True, dependency_files=allowed)
     if args.normalized:
         dump_events(events, args.normalized)
     if args.json:
@@ -32,6 +47,19 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         print(f"Records {summary['raw_records']} · calls {summary['tool_calls']} · results {summary['tool_results']} · notifications {summary['notifications']}")
         for key in ('commands','file_sources','token_usage','activity','score_parts'):
             print(key, json.dumps(summary[key], ensure_ascii=False))
+        graph = summary['rule_dependencies']
+        print(f"Dependencies · {len(graph['nodes'])} nodes · {len(graph['edges'])} links"
+              + (' · partial' if graph['partial'] else ''))
+        for edge in graph['edges']:
+            print(f"  {edge['source']} L{edge['line']} → {edge['target'] or '?'}"
+                  f" · {edge['relation']} · {edge['status']}")
+        attribution = summary['attribution']
+        coverage = attribution['coverage']
+        ratio = f"{coverage['confirmed']}/{coverage['eligible']}" if coverage['eligible'] else 'unknown'
+        print(f"Confirmed causes · {ratio} · {coverage['unknown']} unknown"
+              f" · {coverage['cancelled_before_dispatch']} cancelled before dispatch")
+        print('Calls by cause', json.dumps({k: v['calls'] for k, v in attribution['by_reason'].items()}))
+        print('Recovery window', json.dumps(summary['recovery_window']))
         for rec in summary['recommendations']:
             print(f"- [{rec['severity']}] {rec['title']}: {rec['detail']}")
     return 0
@@ -260,13 +288,14 @@ def cmd_series(args):
 
 def cmd_serve(args: argparse.Namespace) -> int:
     from .server import serve
+    allowed = _allowed_files(args)
     candidate = latest() if not args.file else None
     path = Path(args.file) if args.file else (candidate.path if candidate else DATA_ROOT / 'examples' / 'demo.jsonl')
     if candidate:
         print(f'Auto-discovered {candidate.harness} trace: {candidate.path}')
     advisor = LocalModel(args.ai_base_url, args.ai_model) if args.ai_base_url or args.ai_model else None
     serve(path, args.project, args.port, open_browser=not args.no_open, source=args.source,
-          media_dir=args.media_dir, session_root=args.session_root, advisor=advisor)
+          media_dir=args.media_dir, session_root=args.session_root, advisor=advisor, dependency_files=allowed)
     return 0
 
 
@@ -274,6 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog='agent-lens', description='Visualize and evaluate AI coding agent traces locally.')
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('analyze', help='analyze a JSONL trace')
+    _dependency_option(p)
     p.add_argument('--media-dir', help='explicit trusted session .tempmediaStorage for local image comparison')
     p.add_argument('--session-root',help='recorded working directory for path comparison only, never opened')
     p.add_argument('file'); p.add_argument('--project', help='project root containing AGENTS.md'); p.add_argument('--source', default='auto'); p.add_argument('--normalized'); p.add_argument('--json', action='store_true'); p.set_defaults(func=cmd_analyze)
@@ -289,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser('discover', help='find local agent JSONL traces')
     p.add_argument('--home'); p.add_argument('--limit', type=int, default=40); p.set_defaults(func=cmd_discover)
     p = sub.add_parser('serve', help='open the local visual dashboard')
+    _dependency_option(p)
     p.add_argument('--media-dir', help='explicit trusted session .tempmediaStorage for local image comparison')
     p.add_argument('--session-root',help='recorded working directory for path comparison only, never opened')
     _model_options(p)

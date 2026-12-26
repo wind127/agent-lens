@@ -25,6 +25,26 @@ def usage(*rows):
 
 
 class VerifiedReview(unittest.TestCase):
+    def test_required_rechecks_stay_out_of_every_candidate_total(self):
+        trace = sample('before')
+        for i in (2, 3):
+            trace[i].metadata['required_review'] = True
+        summary = analyze(trace, include_context=True)
+        info = summary['context']['insights']
+        self.assertEqual(0, summary['attribution']['totals']['candidate_calls'])
+        for item in (info, info['turns'][0]):
+            self.assertEqual(2, item['metrics']['rereads'])
+            self.assertEqual(2400, item['metrics']['duplicate_bytes'])
+            self.assertEqual(0, item['metrics']['candidate_calls'])
+            self.assertEqual(0, item['baseline']['metrics']['candidate_calls'])
+        self.assertFalse(any(c['code']=='redundant_read' for c in info['cards']))
+
+    def test_old_candidate_definition_cannot_claim_savings(self):
+        from agent_lens.verification import verify
+        previous = report(sample('before'))['baseline']
+        previous['definition'] = 'agent-lens/attributed-7'
+        self.assertIsNone(verify(previous, report(sample('after'))['baseline'])['strict_reduction'])
+
     def test_legacy_snapshot_requires_reanalysis(self):
         from agent_lens.verification import verify
         older = report(sample('before'))['baseline']
@@ -65,7 +85,9 @@ class VerifiedReview(unittest.TestCase):
         summary = analyze(events)
         from agent_lens.insights import Accountant
         m = Accountant(events, summary).metrics([2, 3] * 2, 'issue')
-        self.assertEqual((2, 2, 2400, 7000, 5000, 0), tuple(m[k] for k in
+        # Both returns match, but step 3 started two seconds before step 2 completed.
+        self.assertEqual([2], m['evidence']['candidate_calls'])
+        self.assertEqual((2, 1, 2400, 7000, 5000, 0), tuple(m[k] for k in
                          ('calls', 'candidate_calls', 'duplicate_bytes', 'tool_ms', 'activity_ms', 'untimed')))
         self.assertIsNone(m['savable_ms'])
 
