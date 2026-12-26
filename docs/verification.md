@@ -24,11 +24,26 @@ python -m agent_lens report examples/retest-after.jsonl --before examples/retest
 
 ### Verify the change
 
-**Current scope.** Strict verification still requires a starting code revision, matching tests, retained cases and coverage. For work such as manuscript revision, use [checklist comparison](#acceptance-checklists) to find omitted checks. Missing test evidence leaves the improvement unverified. The [proposed evaluation design](superpowers/specs/2026-12-26-general-agent-evaluation.md) and [metric definitions](superpowers/specs/2026-12-26-evaluation-metrics.md) describe planned support for other acceptance criteria. Both documents are in Chinese.
+**Current source checkout.** A declared task uses the checks in [task-specific acceptance](#task-specific-acceptance). Code and undeclared logs use the original test and coverage checks. An invalid declaration blocks verification. There is no automatic switch to a less demanding method.
 
-In **AI review**, choose **Retest full session** or **Retest task** even if there are no findings. Both track candidate calls. To check one finding, open its own retest control. A saved baseline retains that choice. **Select retest session** opens another log in memory. **Set baseline** is optional. It replaces one browser record (`agent-lens-baseline-v1` on this origin) containing version, measurement definition, scope, target and condition fingerprints, check outcomes, step references and values. Clear it on shared machines. It contains no log text or keys. A fingerprint is a local match aid. Do not treat an edited baseline as trusted evidence.
+In **AI review**, choose **Retest full session** or **Retest task** even if there are no findings. Both follow the primary metric declared at the start of the task. To check one finding, open its own retest control. A saved baseline retains that choice. **Select retest session** opens another log in memory. **Set baseline** is optional. It replaces one browser record (`agent-lens-baseline-v1` on this origin) containing version, measurement definition, scope, target and condition fingerprints, check outcomes, step references and values. Clear it on shared machines. It contains no log text or keys. A fingerprint is a local match aid. Do not treat an edited baseline as trusted evidence.
 
-The sample uses normalized event `metadata`. The prompt carries `task_goal` (or the exact user request), `code_start`, execution `model`, `permissions`, `cache_state` and `task_scale`. The finish carries `task_completed: true` and a `coverage` percentage from 0 to 100. Record real values in the exporting harness. Both runs must match on the task conditions and test targets, confirm completion and show no drop in coverage.
+The code example uses normalized event `metadata`. The prompt carries `task_goal` (or the exact user request), `code_start`, execution `model`, `permissions`, `cache_state` and `task_scale`. The finish carries `task_completed: true` and a `coverage` percentage from 0 to 100. Record real values in the exporting harness. Both runs must match on the task conditions and test targets, confirm completion and show no drop in coverage.
+
+#### Task-specific acceptance
+
+Declare `metadata.evaluation` on the initial user prompt. Use one independent session or one task turn per side. Match the goal, execution model, permissions, cache conditions and task scale. Finish with one successful assistant event declaring `metadata.task_completed: true`. A terminal flag on a prompt, an unresolved failure or evidence borrowed from another turn cannot establish completion. Compare matching turns when a log contains several tasks.
+
+- Set `scenarios` to a nonempty list. Map each entry to its required method in `profiles`. For example, `{"writing":["writing"],"experiment":["experiment"]}` requires both methods. An additional `custom` method can add requirements. Fix the same input revision and acceptance criteria on both sides.
+- `primary_metric` defaults to `candidate_calls`. Use `activity_ms` for the union of active tool intervals. All calls then need timing evidence. Differences are baseline minus retest. A positive `strict_reduction` requires comparable runs. If the evidence is insufficient the field is null. The `quality` object reports acceptance separately. Quality preservation remains unknown.
+- **Code** uses `code_start`, identified test targets, complete case IDs and coverage. Optional `evaluation.test_ids` fixes required cases even if both runs omit the same one. Code checks also apply to mixed tasks. A known code revision and identified test target conflict with declaring only a non-code task.
+- **Writing** uses `input_revision` and at least one requirement with `id`, `scenario`, `criterion`, `artifact` and `scope`. See [before](../examples/writing-before.jsonl), [after](../examples/writing-after.jsonl) and [skipped](../examples/writing-omitted.jsonl). Use `kind: "citation"` for a check of source identity and support for the claim. A linked reviewer decision records evidence supplied by the collector. The analyzer cannot assess the manuscript itself.
+- **Experiments** require `input_revision` and a fixed `protocol` covering dataset revision, parameters, environment, randomness, metric, unit, target, absolute tolerance and repetitions. Each trial needs a distinct `run_id` within the task, one paired tool result and a finite measurement. [The baseline](../examples/experiment-before.jsonl) and [retest](../examples/experiment-after.jsonl) both meet the inclusive 9.5–10.5 interval. [A 10.6 result](../examples/experiment-drift.jsonl) blocks verification even though tool time drops by 300 ms.
+- **Custom checks** use `analysis`, `literature`, `office` or `other` with the `custom` method and explicit requirements for that scenario. For a task with writing and code, retain both native methods, the starting material and the starting code revision.
+
+For writing and custom checks, record the review request and result with a unique shared `parent_id`. The final `acceptance_checks` item must match the requirement and link to the earlier result via `evidence_ref`. The result's `metadata.review` gives the source (`human` or `tool`), requirement, decision and reviewed artifact, revision, scope and digest. Match these to the final `metadata.deliverables`. A different revision can reuse a check only when the collector's digest proves the reviewed content and its dependencies are unchanged. The examples use illustrative fingerprints. Missing or stale evidence is unknown. An explicit skip or negative decision fails the check.
+
+Inspect `context.insights.scenario_metrics` in the local analysis for ratios, units, missing evidence and zero-based event references. Preflight carries only category names, counts and fixed reasons. Its summary cannot substitute for a new paired log.
 
 ### Local preflight
 
@@ -55,7 +70,7 @@ Read `groups` in preflight or `evaluation.verification.groups` in project review
 #### Reading the result
 
 - `strict_reduction` is baseline minus retest for the selected metric when comparable. A negative value means an increase. Missing evidence gives `null`. `verified` records a confirmed decrease on that metric. `quality_preserved` remains unknown. A reduction alone cannot establish that a rule improved the work.
-- Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-6`.
+- Tool activity counts the union of timed intervals per session. A 100–200 ms call nested in a 0–1000 ms call leaves 1000 ms of activity. Recompute older snapshots from the original logs with measurement definition `agent-lens/attributed-7`.
 - A cost difference requires complete evidence. The exporter must supply a positive integer `metadata.billing_expected_records` for the selected session or turn, independently of the observed charges. Multiple declarations in that scope must agree. Do not infer this count from tool calls. The baseline stores expected, usage and billed counts, a decimal subtotal and a fingerprint of model, rate version, currency and cache accounting. Missing records, inconsistent terms or unknown cache conditions block the difference. A reported subtotal may still be available.
 - Project review shows the median and range of per-pair charge differences. Group totals require complete billing for every comparable pair in that group. If three bills change from $2 each to $1, $1 and $5, the median saving is $1 but total spend rises from $6 to $7. Do not extrapolate a subset to the whole batch.
 
@@ -77,7 +92,7 @@ For each unconfirmed reread, `unknown_context` records the first matching marker
 
 Try `python -m agent_lens preflight --before examples/checklist-before.jsonl --after examples/checklist-after.jsonl`. The [baseline](../examples/checklist-before.jsonl) and [retest](../examples/checklist-after.jsonl) both list two checks. One was replaced, so the task cannot be verified.
 
-On one successful `assistant` completion, set `metadata.task_completed` to true and supply `metadata.acceptance_checks` as a nonempty list such as `[{"id":"check-links","passed":true}]`. Use stable unique IDs and Boolean results. If either log supplies checks, both must pass all checks and retain the baseline IDs. Reordering and additions are fine. Preflight prints only states and counts. Checklists can help review documentation tasks. Strict code comparisons still require executed tests, case lists and coverage. Recompute older baselines under the current measurement definition before comparing.
+For a legacy checklist, on one successful `assistant` completion, set `metadata.task_completed` to true and supply `metadata.acceptance_checks` as a nonempty list such as `[{"id":"check-links","passed":true}]`. Use stable unique IDs and Boolean results. If either log supplies checks, both must pass all checks and retain the baseline IDs. Reordering and additions are fine. Preflight prints only states and counts. Checklists can help review documentation tasks. Strict code comparisons still require executed tests, case lists and coverage. Recompute older baselines under the current measurement definition before comparing.
 
 ### Check the executed cases
 
@@ -96,7 +111,7 @@ Use a unique, nonempty string for each executed case, including its parameter ID
 
 Within each target, cases may change order or grow in number. The final passing attempt must include every case seen in earlier attempts, and the retest must retain every baseline case. The baseline stores fingerprints of case IDs. In `compare --json`, inspect `verification.checks[].cases` for the state and the `retained`, `removed` and `added` counts. In [retest-swapped.jsonl](../examples/retest-swapped.jsonl), both targets still pass three tests at 92% overall coverage. The first target shows **2 retained, 1 missing, 1 added**. Item 3 in the baseline is missing, so the pair is ineligible.
 
-By default, a completed `compare` exits 0 even when the result is inconclusive. Add `--require-verified` to exit 1 unless `verification.verified` is true. The CLI requires a comparable pair and a measured decrease in `candidate_calls`. With this flag, `retest-after.jsonl` exits 0 and `retest-swapped.jsonl` exits 1. The same rule applies with `--json`.
+By default, a completed `compare` exits 0 even when the result is inconclusive. Add `--require-verified` to exit 1 unless `verification.verified` is true. The CLI requires a comparable pair and a measured decrease in the selected metric. With this flag, `retest-after.jsonl` exits 0 and `retest-swapped.jsonl` exits 1. The same rule applies with `--json`.
 
 ### Compare rule snapshots and measurements
 
@@ -122,11 +137,26 @@ Project review rejects duplicate sessions and mirrors. Each recurrence counts in
 
 ### 复测步骤
 
-**当前适用范围**　严格复测仍要求代码起点、匹配的测试目标、用例保留和覆盖率。做论文修订等任务时，可以先用[验收清单](#验收清单)找遗漏。缺少代码测试证据时，当前工具无法确认改进，也不能据此断定稿件质量下降。分场景独立验收仍在规划中，详见[产品设计](superpowers/specs/2026-12-26-general-agent-evaluation.md)和[指标字典](superpowers/specs/2026-12-26-evaluation-metrics.md)。
+**当前源码**　显式声明任务后可以[按场景验收](#按场景验收)。代码场景和没有声明的旧日志沿用测试与覆盖率检查。无效声明会阻止严格比较。
 
-进入 **AI 分析**，即使没有问题卡，也可以选择 **复测完整会话** 或 **复测任务**。两者都以候选调用次数为目标。只想跟踪某个问题时，从对应问题卡进入。保存后重新打开会沿用所选范围和目标。点击 **选择复测会话** 即可在本地内存中解析另一份日志。**设为基线** 会替换本浏览器同源的 `agent-lens-baseline-v1`，仅保存版本、统计口径、范围、目标和条件指纹、检查结果、证据编号和指标，不保存原文或密钥。共享设备用完请清除。指纹仅用于匹配，不能证明基线未被修改。
+进入 **AI 分析**，即使没有问题卡，也可以选择 **复测完整会话** 或 **复测任务**。两个入口都使用任务起点声明的主指标。只想跟踪某个问题时，从对应问题卡进入。保存后重新打开会沿用所选范围和目标。点击 **选择复测会话** 即可在本地内存中解析另一份日志。**设为基线** 会替换本浏览器同源的 `agent-lens-baseline-v1`，仅保存版本、统计口径、范围、目标和条件指纹、检查结果、证据编号和指标，不保存原文或密钥。共享设备用完请清除。指纹仅用于匹配，不能证明基线未被修改。
 
-示例采用标准化事件的 `metadata`。用户任务记录 `task_goal`（可回退到完全相同的用户请求）、代码起点 `code_start`、执行模型 `model`、工具权限 `permissions`、缓存条件 `cache_state` 和任务规模 `task_scale`。完成记录提供 `task_completed: true` 及 0–100 的覆盖率 `coverage`。请让采集端按实记录。两次运行的任务条件、测试目标都要匹配，均需确认完成，覆盖率也不能下降。
+代码示例采用标准化事件的 `metadata`。用户任务记录 `task_goal`（可回退到完全相同的用户请求）、代码起点 `code_start`、执行模型 `model`、工具权限 `permissions`、缓存条件 `cache_state` 和任务规模 `task_scale`。完成记录提供 `task_completed: true` 及 0–100 的覆盖率 `coverage`。请让采集端按实记录。两次运行的任务条件、测试目标都要匹配，均需确认完成，覆盖率也不能下降。
+
+#### 按场景验收
+
+在起始用户请求的 `metadata.evaluation` 中声明任务。每侧选一个独立会话或一个任务轮次。两侧目标、模型、工具权限、缓存条件及任务规模须一致。使用唯一的成功助手消息记录 `metadata.task_completed: true`。请求中的完成标志、未确认恢复的失败或其他轮次的核查结果不能证明任务完成。一个会话包含多个任务时，请选择对应轮次。
+
+- **声明任务。** `scenarios` 是非空场景列表，`profiles` 逐一指定验收方法。例如 `{"writing":["writing"],"experiment":["experiment"]}` 要求同时核对写作与实验。可追加 `custom` 和对应要求。两侧起始材料与验收标准须一致。
+- **选择主指标。** `primary_metric` 默认取 `candidate_calls`（候选调用次数）。若指定 `activity_ms`（工具活动区间并集），所有调用都要有完整的计时证据。可比时 `strict_reduction` 为基线减复测，证据不足时留空。分别查看 `quality` 中的验收结果与主指标变化。成果质量是否保持仍为未知。
+- **软件开发。** 声明 `code`，保留 `code_start`、必要测试目标、完整用例和覆盖率。可用 `evaluation.test_ids` 预定必要用例，防止两次都漏跑同一用例。代码与写作混合时须保留两类要求，同时提供代码起点与材料版本。日志同时有代码起点和已识别的测试目标时，仅声明非代码任务会触发范围冲突。
+- **论文写作。** 声明 `writing`、`input_revision` 与非空的 `requirements`。每个要求包含 `id`、`scenario`、`criterion`、`artifact`、`scope`。核查来源身份及论点支持关系时加 `kind: "citation"`。对照[初次运行](../examples/writing-before.jsonl)、[完整复测](../examples/writing-after.jsonl)和[明确跳过核查](../examples/writing-omitted.jsonl)。工具只能核对采集端记录的评审结论，无法自行判断引文正确性。
+- **计算实验。** 声明 `experiment`、`input_revision` 和固定的 `protocol`。后者包括数据版本、参数、环境、随机性策略、指标、单位、目标值、绝对容差和重复次数。每次试验须有任务内唯一的 `run_id`，用配对工具结果记录一次有限数值测量。[基线](../examples/experiment-before.jsonl)和[复测](../examples/experiment-after.jsonl)都符合 9.5–10.5 的闭区间。[结果为 10.6](../examples/experiment-drift.jsonl) 时，即便耗时少了 300 毫秒也不能确认改进。
+- **自定义验收。** 数据分析、文献调研、日常办公和其他任务分别声明 `analysis`、`literature`、`office`、`other`，为每个场景绑定 `custom` 并单独列出必查项。自定义要求不能代替其他场景的必要检查。
+
+写作和自定义检查使用唯一的 `parent_id` 配对请求与核查结果。完成消息的 `acceptance_checks` 逐项通过 `evidence_ref` 指向此前的核查结果。结果的 `metadata.review` 指明来源（`human` 或 `tool`）、对应要求、决定、产物、版本、受检范围及指纹。与最终 `metadata.deliverables` 核对。若版本变化，只有采集方记录的综合指纹能证明受检内容及其依赖未变时，才可沿用旧证据。示例指纹仅用于演示。缺记录或证据过期为未知，明确跳过或核查不合格为失败。
+
+在本地分析结果的 `context.insights.scenario_metrics` 查看比例、单位、缺测原因及从零开始的事件索引。预检仅保留类别、计数和固定提示。单份预检摘要无法替代独立复测日志。
 
 ### 本地预检
 
@@ -158,7 +188,7 @@ Codex 在执行前取消的调用仍保留在调用总数和配对记录里。�
 #### 如何解读结果
 
 - `strict_reduction` 只在可比时给出所选指标的基线值减复测值。负数表示增加，证据不足时为 `null`。`verified` 表示确认该指标下降。成果质量是否保持（`quality_preserved`）仍为未知。不能仅凭指标下降断言规则改善了成果。
-- 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-6` 口径重算。
+- 工具活动时长按会话求区间并集。0–1000 毫秒的操作中嵌套 100–200 毫秒的调用，活动时长仍为 1000 毫秒。旧快照请用原日志和 `agent-lens/attributed-7` 口径重算。
 - 费用差额要求完整账单。采集端应在所选会话或轮次内用正整数 `metadata.billing_expected_records` 独立声明应计记录数。重复声明须一致，不能用工具调用数或现有账单条数反推。基线保存应计、用量和实计记录数、十进制小计及模型、费率版本、币种和缓存计费方式的组合指纹。缺记录、口径冲突或缓存条件未知时保留可核实的小计，差额留空。
 - 项目分析分别显示每对费用减量的中位数和范围。只有组内全部可比配对的计费证据完整时，才计算该组总额。三笔账单从每笔 2 美元变为 1、1、5 美元，典型单次少花 1 美元，总费用却从 6 增至 7 美元。子集结果不能外推到全部计划任务。
 
@@ -174,7 +204,7 @@ Codex 在执行前取消的调用仍保留在调用总数和配对记录里。�
 
 运行 `python -m agent_lens preflight --before examples/checklist-before.jsonl --after examples/checklist-after.jsonl --lang zh`。[基线](../examples/checklist-before.jsonl)和[复测](../examples/checklist-after.jsonl)各有两项验收，复测替换了其中一项，因此不能确认改进。
 
-在唯一一条成功的 `assistant` 完成记录中，同时写入 `metadata.task_completed: true` 和非空的 `metadata.acceptance_checks`，例如 `[{"id":"check-links","passed":true}]`。每项使用稳定且唯一的标识和布尔结果。任一侧提供清单时，两侧均须全部通过，且复测须保留基线所有条目。允许调整顺序或新增条目。预检只展示状态和数量。文档任务可据此复核验收范围。严格比较代码任务仍需测试结果、用例清单和覆盖率。比较旧基线前请用本版重新分析两份日志。
+旧式清单在唯一一条成功的 `assistant` 完成记录中，同时写入 `metadata.task_completed: true` 和非空的 `metadata.acceptance_checks`，例如 `[{"id":"check-links","passed":true}]`。每项使用稳定且唯一的标识和布尔结果。任一侧提供清单时，两侧均须全部通过，且复测须保留基线所有条目。允许调整顺序或新增条目。预检只展示状态和数量。文档任务可据此复核验收范围。严格比较代码任务仍需测试结果、用例清单和覆盖率。比较旧基线前请用本版重新分析两份日志。
 
 ### 核对实际执行的用例
 
@@ -190,7 +220,7 @@ python -m agent_lens compare examples/retest-before.jsonl examples/retest-swappe
 
 [替换用例的反例](../examples/retest-swapped.jsonl)中，两组各有 3 个通过，整体覆盖率仍是 92%。第一组**保留 2 个用例，缺少 1 个，新增 1 个**，漏了基线清单的第 3 项，因此不能判定优化有效。
 
-默认情况下，`compare` 正常完成就返回 0。加上 `--require-verified` 后，只有两次运行可比且可能减少的调用数 `candidate_calls` 实测下降，才会得到 `verification.verified = true` 并返回 0。以上反例加此参数会返回 1，改用 `retest-after.jsonl` 则返回 0。搭配 `--json` 时退出码规则相同。
+默认情况下，`compare` 正常完成就返回 0。加上 `--require-verified` 后，只有两次运行可比且所选主指标实测下降，才会得到 `verification.verified = true` 并返回 0。以上反例加此参数会返回 1，改用 `retest-after.jsonl` 则返回 0。搭配 `--json` 时退出码规则相同。
 
 ### 对比规则快照与测量结果
 

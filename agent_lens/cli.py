@@ -177,10 +177,15 @@ def cmd_compare(args: argparse.Namespace) -> int:
         if pair['quality_preserved'] is None:
             print('成果质量是否保持仍未知。验证结论只适用于所选指标。' if zh else
                   'Quality preservation is unknown. Verification applies to the selected metric only.')
-        coverage = '测试覆盖率' if zh else 'Coverage'
         focus = next(row for row in pair['metrics'] if row['id'] == pair['focus'])
-        print(f"{focus['label'][lang]} {show(focus['before'])} → {show(focus['after'])} · "
-              f"{coverage} {show(pair['before_coverage'], '%')} → {show(pair['after_coverage'], '%')}")
+        print(pair['quality']['label'][lang])
+        unit = {'ms': '毫秒', 'call': '次'}[focus['unit']] if zh else {'ms': 'ms', 'call': 'calls'}[focus['unit']]
+        print(f"{focus['label'][lang]} {show(focus['before'])} → {show(focus['after'])} {unit}")
+        if pair['quality']['code_required']:
+            coverage = '测试覆盖率' if zh else 'Coverage'
+            print(f"{coverage} {show(pair['before_coverage'], '%')} → {show(pair['after_coverage'], '%')}")
+        if after_summary['context']['insights']['baseline']['task']['mode'] == 'legacy':
+            print('未声明场景，沿用代码验收。' if zh else 'No scenario declared. Using legacy code checks.')
         for reason in pair['reasons']:
             print('- ' + reason[lang])
         for i, check in enumerate(pair['checks'], 1):

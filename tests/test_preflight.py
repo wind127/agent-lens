@@ -37,6 +37,27 @@ def tool(call_id, text):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_experiment_preflight_reports_milliseconds_without_code_fields(self):
+        data = preflight([EXAMPLES/'experiment-before.jsonl'], [EXAMPLES/'experiment-after.jsonl'])
+        self.assertEqual((1,300), (data['verified'], data['median_reduction']))
+        sample = data['samples'][0]
+        self.assertEqual(('ms', 'activity_ms'), (sample['unit'], sample['primary_metric']))
+        self.assertEqual([], sample['after']['missing'])
+        self.assertEqual('ms',data['groups'][0]['unit'])
+        self.assertNotIn('example-data-v1',json.dumps(data))
+
+    def test_quality_parity(self):
+        from agent_lens.schema import load_events
+        from agent_lens.verification import verify
+        for name, side in [('writing','after'), ('writing','omitted'), ('retest','after'), ('retest','swapped')]:
+            left, right = [EXAMPLES / f'{name}-{s}.jsonl' for s in ('before',side)]
+            sample = preflight([left],[right])['samples'][0]
+            result = verify(*(inspect_run(load_events(path))[1] for path in (left,right)))
+            self.assertEqual(result['comparable'],sample['comparable'])
+            self.assertEqual(result['verified'],sample['verified'])
+            self.assertEqual(result['strict_reduction'],sample['reduction'])
+            self.assertEqual('call',sample['unit'])
+
     def test_codex_pre_dispatch_abort_is_an_attempt_only(self):
         for name in ('function_call', 'custom_tool_call'):
             rows = tool('one', 'placeholder')

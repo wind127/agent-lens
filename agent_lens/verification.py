@@ -7,13 +7,13 @@ from collections import defaultdict
 from decimal import Decimal, localcontext
 from statistics import median
 
-from . import __version__, billing
-from .acceptance import compare_snapshots, recorded, snapshot
+from . import __version__, billing, quality
+from .acceptance import compare_snapshots, is_completion, recorded, snapshot
 from .accounting import METRICS, MONEY, bi
-from .boundaries import user_request
+from .boundaries import CALLS, user_request
 from .case_evidence import case_fingerprints, check_cases
 
-DEFINITION = 'agent-lens/attributed-6'
+DEFINITION = 'agent-lens/attributed-7'
 CONDITIONS = {
     'goal': bi('Task goal', '任务目标'),
     'code_start': bi('Starting revision', '代码起点'),
@@ -79,7 +79,17 @@ def baseline(events, summary, indices, metrics, cards, turn=''):
                 ids, problem = None, 'invalid'
             checks[key] = dict(status=t['status'], count=t.get('count'), required=largest, steps=[t['index'], t['end']],
                                case_ids=ids, case_issue=problem, known=bool(t.get('target')))
-    completions = [e.metadata['task_completed'] for e in rows if 'task_completed' in e.metadata]
+    completions = [i for i,e in enumerate(rows) if 'task_completed' in e.metadata]
+    completed = None
+    if len(completions) == 1:
+        end = completions[0]
+        final = rows[end]
+        if final.kind == 'assistant' and (final.metadata['task_completed'] is False
+                                          or final.status in ('error', 'failed', 'failure')):
+            completed = False
+        elif is_completion(final) and not any(e.kind in CALLS or e.kind == 'tool_result' or user_request(e)
+                                              for e in rows[end+1:]):
+            completed = True
     coverage = [e.metadata['coverage'] for e in rows if 'coverage' in e.metadata]
     # Keep a count per semantic target including targets without a current warning.
     # A missing file or test is not evidence of zero redundant work on that target.
@@ -106,11 +116,11 @@ def baseline(events, summary, indices, metrics, cards, turn=''):
     return dict(version=__version__, definition=DEFINITION, scope='turn' if turn else 'session', turn=turn,
                 identity=fingerprint(sorted({e.session_id for e in rows})), log=fingerprint(content),
                 single=len({e.session_id for e in rows}) == 1, conditions=conditions,
-                acceptance=snapshot(rows),
+                acceptance=snapshot(rows), task=quality.task_spec(rows),
                 billing=billing.snapshot(events, selected, metrics, fingerprint, summary.get('replicas')),
                 unparsed=any(e.kind == 'unknown' and e.name == 'Unparsed line' for e in rows),
                 outstanding=sum(1 for r in summary['recoveries'] if r['index'] in selected and r['state'] != 'recovered'),
-                completed=all(x is True for x in completions) if completions else None,
+                completed=completed, multiple_tasks=not turn and len(summary.get('turns', ())) > 1,
                 coverage=coverage[-1] if coverage and _number(coverage[-1]) and coverage[-1] <= 100 else None,
                 checks=checks, issues={c['id']: _focus(c, index) for c in cards},
                 targets=targets, evidence=metrics['evidence'], measured=metrics['coverage'],
@@ -145,37 +155,7 @@ def _rows(before, after, mode):
     return rows
 
 
-def verify(before, after, issue=None):
-    """Check independent conditions and quality before interpreting a decrease."""
-    reasons = []
-    mode = 'rerun'
-    if before['definition'] != after['definition'] or before['version'] != after['version']:
-        mode = 'reanalysis'
-        reasons.append(bi('Recompute both logs with this analyzer. Recognition changes are not savings.',
-                          '请用本版重算两份日志，识别变化不能计为实际节省。'))
-    elif before['log'] == after['log'] or before['identity'] == after['identity']:
-        mode = 'same_log'
-        reasons.append(bi('Same session or copied log. Choose an independent run.', '同一会话或镜像，请选择独立复测。'))
-    if before['scope'] != after['scope'] or not all(x['single'] is True for x in (before, after)):
-        reasons.append(bi('Select two single sessions or matching turns.', '请选择两个独立会话或对应的任务轮次。'))
-    empty = dict(state='unknown', checks=None)
-    acceptance = compare_snapshots(before.get('acceptance', empty), after.get('acceptance', empty) or {})
-    if (acceptance['before_state'] != 'unknown' or acceptance['after_state'] != 'unknown') and (
-            acceptance['state'] not in ('same', 'expanded')):
-        reasons.append(bi('Acceptance checklist missing, inconsistent or not fully passed.',
-                          '验收清单缺失、前后不一致或未全部通过。'))
-    if before.get('unparsed') or after.get('unparsed'):
-        reasons.append(bi('A log has unparsed records. Check the original export.',
-                          '日志含无法解析的记录，请核对原始导出。'))
-    for key, label in CONDITIONS.items():
-        a,b = (s['conditions'].get(key) for s in (before,after))
-        if not a or not b or a != b:
-            reasons.append(bi(label['en'] + (' differs.' if a and b else ' missing.'),
-                              label['zh'] + ('不同。' if a and b else '缺失。')))
-    if not all(x['completed'] is True for x in (before, after)):
-        reasons.append(bi('Both runs must record task completion.', '缺少两次任务均完成的证据。'))
-    if after.get('outstanding'):
-        reasons.append(bi('The rerun has failures without a confirmed recovery.', '复测仍有未确认恢复的失败调用。'))
+def _code_checks(before, after, reasons):
     a,b = before['coverage'], after['coverage']
     if not (_number(a) and _number(b)) or b < a:
         reasons.append(bi('Coverage missing or lower.', '测试覆盖信息不完整或覆盖下降。'))
@@ -199,9 +179,113 @@ def verify(before, after, issue=None):
                               f"测试 {i} 缺少 {cases['removed']} 个基线用例。"))
         elif cases['state'] not in ('same', 'expanded'):
             reasons.append(bi(f'Test {i} lacks a reliable case list.', f'测试 {i} 缺少可核对的完整用例清单。'))
+    return checks
+
+
+def _checklist_retention(before, after):
+    """Same identifiers with different requirements do not preserve a check."""
+    empty = dict(state='unknown', checks=None)
+    result = compare_snapshots(before.get('acceptance', empty), after.get('acceptance', empty) or {})
+    if not result['retained']:
+        return result
+    def definitions(run):
+        task = run.get('task')
+        groups = task.get('requirements') if isinstance(task, dict) else None
+        if not isinstance(groups, dict):
+            return {}
+        return {key: (scenario, value) for scenario, group in groups.items()
+                if isinstance(group, dict) for key, value in group.items()}
+    a, b = definitions(before), definitions(after)
+    shared = before['acceptance']['checks'].keys() & after['acceptance']['checks'].keys()
+    changed = sum(a.get(key) != b.get(key) for key in shared)
+    if changed:
+        result.update(state='changed', changed=changed, retained=result['retained'] - changed)
+    return result
+
+
+def _consistent_counts(run):
+    refs, measures = run['evidence'], run['metrics']
+    for field in ('calls', 'candidate_calls'):
+        indices = refs.get(field)
+        if (not isinstance(indices, list) or not all(type(i) is int and i >= 0 for i in indices)
+                or len(set(indices)) != len(indices) or len(indices) != measures.get(field)):
+            return False
+    return set(refs['candidate_calls']).issubset(refs['calls'])
+
+
+def verify(before, after, issue=None):
+    """Check independent conditions and quality before interpreting a decrease."""
+    reasons = []
+    mode = 'rerun'
+    if any(run.get('definition') != DEFINITION or run.get('version') != __version__
+           or not isinstance(run.get('task'), dict) for run in (before, after)):
+        mode = 'reanalysis'
+        reasons.append(bi('Recompute both logs with this analyzer. Recognition changes are not savings.',
+                          '请用本版重算两份日志，识别变化不能计为实际节省。'))
+    elif before['log'] == after['log'] or before['identity'] == after['identity']:
+        mode = 'same_log'
+        reasons.append(bi('Same session or copied log. Choose an independent run.', '同一会话或镜像，请选择独立复测。'))
+    if (before['scope'] != after['scope'] or before['scope'] not in ('session','turn')
+            or not all(x['single'] is True for x in (before, after))):
+        reasons.append(bi('Select two single sessions or matching turns.', '请选择两个独立会话或对应的任务轮次。'))
+    if before.get('multiple_tasks') or after.get('multiple_tasks'):
+        reasons.append(bi('Select one task turn per log.', '包含多个任务，请分别选择对应轮次。'))
+    acceptance = _checklist_retention(before, after)
+    if (acceptance['before_state'] != 'unknown' or acceptance['after_state'] != 'unknown') and (
+            acceptance['state'] not in ('same', 'expanded')):
+        reasons.append(bi('Acceptance checklist missing, inconsistent or not fully passed.',
+                          '验收清单缺失、前后不一致或未全部通过。'))
+    if before.get('unparsed') or after.get('unparsed'):
+        reasons.append(bi('A log has unparsed records. Check the original export.',
+                          '日志含无法解析的记录，请核对原始导出。'))
+    verdict = quality.compare_quality(before, after)
+    for reason in verdict['reason_codes']:
+        reasons.append(quality.QUALITY_REASONS.get(reason, quality.QUALITY_REASONS['task_invalid']))
+    required = set()
+    for run in (before, after):
+        task = run.get('task')
+        if isinstance(task, dict) and isinstance(task.get('scenarios'), list):
+            required.update(quality.required_conditions(task))
+        if quality.has_code_conflict(run):
+            required.add('code_start')
+    verdict['code_required'] = 'code_start' in required
+    for key, label in CONDITIONS.items():
+        if key not in required:
+            continue
+        a,b = (s['conditions'].get(key) for s in (before,after))
+        if not a or not b or a != b:
+            reasons.append(bi(label['en'] + (' differs.' if a and b else ' missing.'),
+                              label['zh'] + ('不同。' if a and b else '缺失。')))
+    if any(x['completed'] is False for x in (before, after)):
+        reasons.append(bi('At least one run explicitly reports an incomplete task.', '至少一次运行明确记录了任务未完成。'))
+    elif not all(x['completed'] is True for x in (before, after)):
+        reasons.append(bi('Both runs must record task completion.', '缺少两次任务均完成的证据。'))
+    if before.get('outstanding') or after.get('outstanding'):
+        reasons.append(bi('A failure has no confirmed recovery.', '存在未确认恢复的失败调用。'))
+    checks = _code_checks(before, after, reasons) if verdict['code_required'] else []
+    for side, run in (('before', before), ('after', after)):
+        state = verdict[side + '_state']
+        verdict[side + '_state'] = quality.acceptance_state(run, validated_state=state)
+        if state == 'passed' and 'required_cases' in quality.missing_fields(run):
+            reasons.append(bi('A predeclared test case was omitted.', '未执行事先声明的必要用例。'))
+    if not reasons and (verdict['before_state'] != 'passed' or verdict['after_state'] != 'passed'):
+        reasons.append(bi('Acceptance is incomplete.', '验收未通过或证据不完整。'))
+    if verdict['code_required'] and (any(c['cases']['state'] == 'changed' for c in checks)
+            or all(_number(s.get('coverage')) for s in (before,after)) and after['coverage'] < before['coverage']):
+        verdict['after_state'] = 'failed'
+    states = {'passed': bi('Passed', '通过'), 'unknown': bi('Unknown', '未知'), 'failed': bi('Failed', '失败')}
+    old, new = states[verdict['before_state']], states[verdict['after_state']]
+    verdict['label'] = bi(f"Acceptance {old['en']} → {new['en']}", f"验收 {old['zh']} → {new['zh']}")
     rows = _rows(before, after, mode)
-    metric = 'candidate_calls'
-    if not issue:
+    task = after.get('task') if isinstance(after.get('task'), dict) else {}
+    metric = 'activity_ms' if task.get('primary_metric') == 'activity_ms' else 'candidate_calls'
+    if not all(_consistent_counts(run) for run in (before, after)):
+        reasons.append(bi('Call counts do not match the recorded steps.', '调用数量与证据步骤不一致。'))
+    if not issue and metric == 'activity_ms' and any(
+            run['evidence'].get('activity_ms') != run['evidence'].get('calls')
+            or run['measured'].get('timed') != run['metrics'].get('calls') for run in (before, after)):
+        reasons.append(bi('Active time requires timing for every call.', '活动时长要求所有调用均有计时证据。'))
+    if not issue and metric == 'candidate_calls':
         for ref in before['issues'].values():
             if ref['metric'] != metric:
                 continue
@@ -228,13 +312,16 @@ def verify(before, after, issue=None):
                 metric = 'target'
         else:
             reasons.append(bi('This finding needs a manual evidence check.', '此提示需要人工核对，不能以数量下降判定有效。'))
+    target = next((r for r in rows if r['id'] == metric), None)
+    if not reasons and (target is None or target['delta'] is None):
+        reasons.append(bi('Incomplete measurement for the selected metric.', '所选指标的计量证据不完整。'))
     comparable = not reasons
-    reduction = next((r['delta'] for r in rows if r['id'] == metric), None) if comparable else None
+    reduction = target['delta'] if comparable else None
     improved = reduction is not None and reduction > 0
     if comparable and not improved:
         reasons.append(bi('No measured decrease in the target metric.', '所选指标没有可核实的下降。'))
     return dict(mode=mode, focus=metric, comparable=comparable, verified=comparable and improved,
-                strict_reduction=reduction, quality_preserved=None,
+                strict_reduction=reduction, quality_preserved=None, quality=verdict,
                 before_coverage=before['coverage'], after_coverage=after['coverage'],
                 before_completed=before['completed'], after_completed=after['completed'],
                 reasons=reasons, checks=checks, acceptance=acceptance,
@@ -247,6 +334,7 @@ def group_key(base):
     checklist = sorted((base.get('acceptance') or {}).get('checks') or {})
     bill = base.get('billing')
     return fingerprint((base['definition'], base['scope'], base['conditions'], checks, checklist,
+                        base['task']['fingerprint'], base['task']['primary_metric'],
                         bill.get('basis') if isinstance(bill, dict) else None))
 
 

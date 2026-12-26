@@ -6,7 +6,9 @@ import re
 from collections import Counter, defaultdict
 from statistics import median
 
+from . import quality
 from .acceptance import compare_snapshots
+from .accounting import METRICS
 from .analyze import analyze
 from .pairing import align
 from .schema import execution_failed, load_events
@@ -94,22 +96,8 @@ def inspect_run(events):
     info = summary['context']['insights']
     base = info['baseline']
     checks = list(base['checks'].values())
-    missing = [k for k in CONDITIONS if k not in base['conditions']]
-    if base['completed'] is not True:
-        missing.append('task_completed')
-    if base['coverage'] is None:
-        missing.append('coverage')
-    if not checks:
-        missing.append('test_targets')
-    else:
-        if any(not c['known'] or c['status'] != 'ok' or not c['count'] for c in checks):
-            missing.append('test_results')
-        if any(not c['case_ids'] for c in checks):
-            missing.append('test_ids')
-    if base['unparsed']:
-        missing.append('unparsed')
-    if base['acceptance']['state'] in ('invalid', 'failed'):
-        missing.append('acceptance_checks')
+    missing = quality.missing_fields(base)
+    task = base['task']
     calls = summary['calls']
     signals = {c['index']: _signal(events[c['end']].output) for c in calls if c['status'] == 'error'}
     reads = [a for a in summary['accesses'] if a['mode'] == 'read' and a['counted']]
@@ -137,6 +125,8 @@ def inspect_run(events):
                   candidates=info['metrics']['candidate_calls'],
                   blockers=_blockers(events, reads), test_targets=len(checks),
                   complete_lists=sum(bool(c['case_ids']) for c in checks),
+                  scenarios=task['scenarios'], declaration=task['mode'],
+                  primary_metric=task['primary_metric'], acceptance_state=quality.acceptance_state(base),
                   missing=missing, native=_native(events), turns=turns)
     return public, base
 
@@ -164,23 +154,26 @@ def preflight(before, after=(), *, pair_plan=None):
     grouped = defaultdict(list)
     for i, path in enumerate(before, 1):
         source, a = load(path, f'Before {i}')
-        row = dict(number=i, before=source, acceptance=compare_snapshots(a['acceptance']))
+        metric = source['primary_metric']
+        row = dict(number=i, before=source, primary_metric=metric, unit=METRICS[metric][0],
+                   acceptance=compare_snapshots(a['acceptance']))
         if after and after[i-1] is None:
             row.update(status='missing_retest', comparable=False, verified=False, reduction=None)
         elif after:
             followup, b = load(after[i-1], f'After {i}')
             pair = verify(a, b)
-            comparable = pair['comparable'] and not source['missing'] and not followup['missing']
+            comparable = pair['comparable']
             delta = pair['strict_reduction'] if comparable else None
             if comparable:
                 grouped[group_key(a)].append(i)
             row.update(after=followup, comparable=comparable, verified=comparable and pair['verified'],
-                       acceptance=pair['acceptance'],
+                       acceptance=pair['acceptance'], quality=pair['quality'],
                        reduction=delta, differences=[k for k in CONDITIONS if k in a['conditions']
                           and k in b['conditions'] and a['conditions'][k] != b['conditions']],
                        reasons=pair['reasons'])
         samples.append(row)
-    groups = [dict(pairs=ids, median_reduction=median(samples[i-1]['reduction'] for i in ids))
+    groups = [dict(pairs=ids, primary_metric=samples[ids[0]-1]['primary_metric'], unit=samples[ids[0]-1]['unit'],
+                   median_reduction=median(samples[i-1]['reduction'] for i in ids))
               for ids in grouped.values()]
     return dict(samples=samples, pairs=len(after), comparable=sum(map(len,grouped.values())),
                 missing_retests=sum(p is None for p in after), groups=groups,
@@ -198,6 +191,11 @@ def render(data, lang):
             print(f"{title} {row['number']} · " + (
                 f"{len(run['turns'])} 轮 · {run['calls']} 次调用 · {run['reads']} 次读取 · {run['rereads']} 次重读"
                 if zh else f"{len(run['turns'])} turns · {run['calls']} calls · {run['reads']} reads · {run['rereads']} rereads"))
+            if run['declaration'] == 'legacy':
+                print('  未声明场景，沿用代码验收。' if zh else '  No scenario declared. Using legacy code checks.')
+            else:
+                names = ', '.join(run['scenarios'])
+                print('  ' + names + ' · ' + METRICS[run['primary_metric']][1][lang])
             if run['missing']:
                 print(('  缺失或未确认 · ' if zh else '  Missing or unconfirmed · ') + ', '.join(run['missing']))
             else:
@@ -246,7 +244,9 @@ def render(data, lang):
         for group in data['groups']:
             ids = ', '.join(map(str, group['pairs']))
             change = group['median_reduction']
-            print(f'  配对 {ids} · 候选调用减少量中位数 {change} 次' if zh else
-                  f'  Pairs {ids} · Median reduction in candidate calls {change}')
+            label = METRICS[group['primary_metric']][1][lang]
+            unit = group['unit']
+            print(f'  配对 {ids} · {label}减少量中位数 {change} {unit}' if zh else
+                  f'  Pairs {ids} · {label} · Median reduction {change} {unit}')
     else:
         print('未提供复测，无法判断变化。' if zh else 'No retest supplied. No change can be inferred.')

@@ -10,6 +10,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReportTests(unittest.TestCase):
+    def test_non_code_reports_follow_the_same_metric_and_verdict(self):
+        for scenario, side, expected in [('writing', 'after', '2 call'), ('writing', 'omitted', 'Unknown / 未知'),
+                                        ('experiment', 'after', '300 ms'), ('experiment', 'drift', 'Unknown / 未知')]:
+            events = [load_events(ROOT / 'examples' / f'{scenario}-{name}.jsonl') for name in ('before', side)]
+            comparison = compare(*(analyze(trace, include_context=True) for trace in events))
+            with tempfile.TemporaryDirectory() as tmp:
+                page = export_report(Path(tmp) / 'review.html', events[1], comparison['after'], comparison, 'Review')
+                body = page.read_text(encoding='utf-8')
+            self.assertNotIn('Coverage / 覆盖率', body)
+            self.assertIn('严格减量　' + expected, body)
+            self.assertIn('验收 通过 → ' + ('通过' if side == 'after' else '失败'), body)
+
     def test_reduction_does_not_establish_quality_preservation(self):
         events = [load_events(ROOT / 'examples' / f'retest-{side}.jsonl') for side in ('before', 'after')]
         comparison = compare(*(analyze(trace, include_context=True) for trace in events))

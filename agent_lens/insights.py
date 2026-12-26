@@ -184,9 +184,21 @@ def insights(events, summary):
         selected = set(ids)
         reads = read_stats(a for a in summary['accesses'] if a['index'] in selected)
         metrics['evidence']['steps'] = metrics['evidence']['rereads']
+        saved = baseline(events, summary, ids, metrics, subset, tid)
+        scenario_metrics = {}
+        if saved['task']['mode'] == 'declared':
+            from .scenario_metrics import measure
+            rows = [events[i] for i in ids]
+            spec = next(e.metadata['evaluation'] for e in rows if 'evaluation' in e.metadata)
+            for scenario in saved['task']['scenarios']:
+                values = measure(scenario, spec, rows)
+                if values:
+                    for value in values.values():
+                        value['indices'] = [ids[i] for i in value['indices']]
+                    scenario_metrics[scenario] = values
         return dict(metrics=metrics, failures=_failures(summary, selected), reads=reads,
                     cards=[c['id'] for c in subset] if tid else subset,
-                    baseline=baseline(events, summary, ids, metrics, subset, tid))
+                    baseline=saved, scenario_metrics=scenario_metrics)
     totals = scoped(range(len(events)))
     turns = [{**turn, **scoped(turn['indices'], turn['id'])} for turn in summary['turns']]
     coverage = dict(findings=len(findings), alerts=context['issues'], notes=len(findings)-context['issues'],
