@@ -1,10 +1,10 @@
 # Agent Lens
 
-[English](README.md) · **简体中文** · [v0.10.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
+[English](README.md) · **简体中文** · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.10.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.10.0) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
 
 **助手修好了问题吗？原来的测试都跑了吗？** 在本机回放工具调用和文件读写，从一次失败追到修复和复测。修改 `AGENTS.md` 后，还能对比两次运行，检查重复工作是否减少、必要测试是否保留。
 
-[![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
+[![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
 <p align="center"><img src="docs/dashboard.zh-CN.png" alt="Agent Lens 显示鉴权测试在 16:00:04 失败，助手重读 src/auth.py、修改代码，并在 16:00:08 复测通过（UTC+08:00）" width="100%"></p>
 
@@ -15,6 +15,17 @@
 ## 一分钟启动
 
 运行只需要 Python 3.10 或更高版本，无需注册账号、配置数据库或安装 Docker。
+
+**从 PyPI 直接安装**（无需 Git）：
+
+```bash
+pip install agent-lens-replay
+agent-lens serve
+```
+
+或使用 [uv](https://docs.astral.sh/uv/) 免安装启动：`uvx --from agent-lens-replay agent-lens serve`。
+
+**或从源码运行**（下文使用 `examples/` 相对路径的示例命令需在源码仓库根目录执行）：
 
 ```bash
 git clone https://github.com/wind127/agent-lens
