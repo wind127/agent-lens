@@ -10,6 +10,7 @@ import posixpath
 import re
 import stat
 from dataclasses import dataclass, field
+from hashlib import sha256
 from pathlib import Path
 
 _EXCLUDE = {'.git', '.hg', '.svn', '.agent-lens', 'node_modules', '.venv', 'venv',
@@ -91,6 +92,8 @@ def read_instructions(root: str | Path | Instructions | None) -> Instructions:
             remaining -= len(data)
             lines = data.decode('utf-8-sig', errors='replace').splitlines()
             stats = {
+                'relative': file.resolve().relative_to(base).as_posix(),
+                'sha256': sha256(data).hexdigest() if size == len(data) else None,
                 'path': str(file if single else selected / file.relative_to(base)), 'bytes': size,
                 'lines': len(lines), 'headings': sum(bool(re.match(r'^#{1,6}\s+', line)) for line in lines),
                 'bullets': sum(bool(re.match(r'^\s*[-*+]\s+', line)) for line in lines),
@@ -98,7 +101,7 @@ def read_instructions(root: str | Path | Instructions | None) -> Instructions:
             }
             if size > len(data):
                 project.partial = stats['partial'] = True
-            project.documents.append({'name': file.resolve().relative_to(base).as_posix(),
+            project.documents.append({'name': stats['relative'],
                                       'stats': stats, 'lines': lines})
         except (OSError, RuntimeError, ValueError):
             project.partial = True

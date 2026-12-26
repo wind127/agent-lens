@@ -98,14 +98,17 @@ def review_series(before, after, project, after_project=None):
                            after_sessions=sum(key in signals for signals,_ in datasets[1]) if after else None))
         findings.append(dict(id=uid,code=code,count=n,indices=[],rule_ids=[],sessions=[r['session'] for r in refs]))
     paired = []
+    verification = cohort(*baselines)
     for idx,((_,old),(_,new)) in enumerate(zip(*datasets),1):
         passed = {k for k,v in old.items() if v=='ok'}
-        verified = bool(passed) and all(new.get(k)=='ok' for k in passed) and all(v=='ok' for v in new.values())
-        paired.append(dict(pair=idx, checks=len(passed), verified=verified))
-    matched = sum(x['verified'] for x in paired)
+        matched = bool(passed) and all(new.get(k)=='ok' for k in passed) and all(v=='ok' for v in new.values())
+        paired.append(dict(pair=idx, checks=len(passed), matched=matched,
+                           verified=verification['pairs'][idx-1]['verified']))
+    matched = sum(x['matched'] for x in paired)
     evaluation = dict(before=stats[0],after=stats[1] or None,
                       delta={k:stats[1][k]-v for k,v in stats[0].items()} if after else None,
-                      pairs=paired, verification=cohort(*baselines), matched_checks=matched, comparable=matched==len(before),
+                      pairs=paired, verification=verification, matched_checks=matched,
+                      comparable=verification['valid_pairs']==len(before),
                       rules=[dict(files=len(scan.documents),lines=sum(d['stats']['lines'] for d in scan.documents))
                              for scan in scans] if after_project else None)
     review = dict(metrics={**stats[0], 'rule_files':len(scans[0].documents)}, project_status='selected',

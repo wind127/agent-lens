@@ -115,6 +115,7 @@ def analyze(events: Iterable[Event], project_root: str | Path | Instructions | N
         'tokens': sum(token_usage[k] for k in ('input_tokens','output_tokens','unsplit_tokens')),
         'token_usage': token_usage, 'usage_rows': usage_rows,
         'output_chars': output_chars, 'agents_md': agents, 'recommendations': recommendations,
+        'rule_scan': 'partial' if instructions.partial else 'complete' if instructions.root else 'not_selected',
     }
     if include_context:
         from .context import audit
@@ -145,12 +146,25 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
         'before': before,
         'after': after,
         'delta': delta,
-        'agents_md': {'before': before_agents, 'after': after_agents, 'delta': agent_delta},
+        'agents_md': {'before': before_agents, 'after': after_agents, 'delta': agent_delta,
+                      'snapshots': _rule_changes(before, after)},
     }
     if all('insights' in s.get('context', {}) for s in (before, after)):
         from .verification import verify
         result['verification'] = verify(*(s['context']['insights']['baseline'] for s in (before, after)))
     return result
+
+
+def _rule_changes(before, after):
+    """Compare selected files, without inferring which rules the agent followed."""
+    if any(s.get('rule_scan') != 'complete' for s in (before, after)):
+        return {'state': 'unknown'}
+    old, new = ({r['relative']: r['sha256'] for r in s['agents_md']} for s in (before, after))
+    if not (old or new):
+        return {'state': 'unknown'}
+    edited = sum(old[k] != new[k] for k in old.keys() & new.keys())
+    return dict(state='same' if old == new else 'changed', modified=edited,
+                added=len(new.keys() - old.keys()), removed=len(old.keys() - new.keys()))
 
 
 def _agents_rollup(summary: dict[str, Any]) -> dict[str, Any]:

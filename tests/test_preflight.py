@@ -1,0 +1,151 @@
+"""Content-free review of synthetic logs, including mid-turn replies."""
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+from agent_lens.analyze import analyze
+from agent_lens.cli import main
+from agent_lens.preflight import inspect_run, preflight
+from agent_lens.schema import read_events
+
+EXAMPLES = Path(__file__).resolve().parents[1] / 'examples'
+
+
+def events(rows):
+    data = '\n'.join(map(json.dumps, rows))
+    return read_events(io.StringIO(data), Path('sample.jsonl'))
+
+
+def marker(kind, tid):
+    return {'type': 'event_msg', 'payload': {'type': kind, 'turn_id': tid}}
+
+
+def prompt(text):
+    return {'type': 'response_item', 'payload': {'type': 'message', 'role': 'user', 'content': text}}
+
+
+def tool(call_id, text):
+    return [
+        {'type': 'response_item', 'payload': {'type': 'function_call', 'name': 'exec_command',
+          'arguments': {'cmd': 'cat hidden.py'}, 'call_id': call_id}},
+        {'type': 'response_item', 'payload': {'type': 'function_call_output', 'call_id': call_id,
+          'output': [{'type': 'input_text', 'text': text}]}}
+    ]
+
+
+class PreflightTests(unittest.TestCase):
+    def test_no_content_from_native_context_or_wrapper(self):
+        data = events([
+            {'type': 'session_meta', 'payload': {'id': 'private-session', 'git': {'commit_hash': 'a'*40}}},
+            marker('task_started', 'private-turn'),
+            {'type': 'turn_context', 'payload': {'turn_id': 'private-turn', 'sandbox_policy': {'root': 'hidden-path'},
+                                                'model': 'private-model', 'approval_policy': 'private-policy'}},
+            prompt('private-question'),
+            *tool('private-id-a', 'Script failed\nWall time: 1s\nError: private-diagnostic'),
+            *tool('private-id-b', 'Script completed\nOutput:\nError: private-output'),
+            *tool('private-id-c', 'Process exited with code 1\nprivate-output'),
+            marker('task_complete', 'private-turn')])
+        result, base = inspect_run(data)
+        self.assertEqual({'wrapper_failed': 1, 'wrapper_completed': 1, 'explicit_error': 1}, result['failures'])
+        self.assertTrue(result['native']['head_recorded'])
+        self.assertEqual(1, result['native']['policy_records'])
+        self.assertEqual(3, result['paired'])
+        self.assertIsNone(base['completed'])
+        self.assertTrue({'code_start', 'permissions', 'task_completed'}.issubset(result['missing']))
+        for word in ('private-', 'hidden', 'a'*40, base['log'], 'cat '):
+            self.assertNotIn(word, json.dumps(result))
+
+    def test_matched_native_windows_keep_same_turn_and_context(self):
+        def turn(key, response):
+            return [marker('task_started', key),
+                    {'type': 'turn_context', 'payload': {'turn_id': key, 'model': 'model-' + key}},
+                    prompt('task'), *tool(key+'1', 'alpha'),
+                    prompt('<send_user_message_question_reply>'+response+'</send_user_message_question_reply>'),
+                    *tool(key+'2', 'beta'), marker('task_complete', key)]
+        def view(reply):
+            trace = events(turn('a', reply) + turn('b', 'same'))
+            return analyze(trace, include_context=True)['context']['insights']['turns']
+        turns = view('first')
+        self.assertEqual([2, 2], [t['metrics']['calls'] for t in turns])
+        self.assertTrue(all(not t['fragment'] for t in turns))
+        first, second = (t['baseline']['conditions'] for t in turns)
+        self.assertNotEqual(first['model'], second['model'])
+        self.assertNotEqual(first['goal'], view('other')[0]['baseline']['conditions']['goal'])
+
+    def test_missing_or_conflicting_boundaries_keep_prompt_split(self):
+        for end in ([], [marker('task_complete', 'other')]):
+            data = events([marker('task_started', 'a'), prompt('one'), *tool('call', 'ok'), prompt('two')] + end)
+            self.assertEqual(2, len(analyze(data)['turns']))
+
+    def test_ambiguous_rereads_are_partitioned_without_filenames(self):
+        data = events([dict(kind='shell', status='ok', input={'cmd': text}, output='payload')
+                       for text in ('cat a.py b.py', 'cat a.py', 'cat a.py; echo ready', 'cat a.py')])
+        result, _ = inspect_run(data)
+        self.assertEqual(3, result['rereads'])
+        self.assertEqual({'multiple_reads': 1, 'compound_command': 2}, result['blockers'])
+        self.assertEqual(0, result['candidates'])
+
+    def test_one_sample_cannot_establish_change(self):
+        result = preflight([EXAMPLES/'retest-before.jsonl'])
+        self.assertEqual(0, result['pairs'])
+        self.assertEqual(0, result['verified'])
+        self.assertIsNone(result['median_reduction'])
+        self.assertNotIn('comparable', result['samples'][0])
+        self.assertEqual(2, result['samples'][0]['before']['complete_lists'])
+
+    def test_duplicate_incomplete_and_nonexistent_inputs(self):
+        sample = EXAMPLES/'retest-before.jsonl'
+        with self.assertRaises(ValueError):
+            preflight([sample], [sample])
+        with self.assertRaises(ValueError):
+            preflight([sample], [sample, sample])
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'private-name.jsonl'
+            with self.assertRaises(ValueError) as exc:
+                preflight([path])
+            self.assertNotIn('private-name', str(exc.exception))
+            path.write_text('not json\n', encoding='utf8')
+            self.assertIn('unparsed', preflight([path])['samples'][0]['before']['missing'])
+
+    def test_cli_distinguishes_comparable_from_verified(self):
+        for first, last, rc, ok in [('before', 'after', 0, True), ('after', 'before', 0, False),
+                                    ('before', 'swapped', 1, False)]:
+            args = ['preflight', '--before', str(EXAMPLES/f'retest-{first}.jsonl'),
+                    '--after', str(EXAMPLES/f'retest-{last}.jsonl'), '--json', '--require-comparable']
+            with redirect_stdout(io.StringIO()) as buf:
+                self.assertEqual(rc, main(args))
+            self.assertEqual(int(ok), json.loads(buf.getvalue())['verified'])
+            for value in ('test_config', 'src/config', 'sample-value', 'example-model', 'jsonl'):
+                self.assertNotIn(value, buf.getvalue())
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            main(['preflight', '--before', str(EXAMPLES/'retest-before.jsonl'), '--require-comparable'])
+
+    def test_truncated_tail_prevents_both_strict_checks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            old = str(EXAMPLES/'retest-before.jsonl')
+            new = Path(temp)/'demo-after.jsonl'
+            trace = (EXAMPLES/'retest-after.jsonl').read_text(encoding='utf8')
+            new.write_text(trace.rstrip() + '\n{"kind":"shell"', encoding='utf8')
+            sample = preflight([old], [new])['samples'][0]
+            self.assertFalse(sample['comparable'])
+            self.assertIn('unparsed', sample['after']['missing'])
+            with redirect_stdout(io.StringIO()) as buf:
+                self.assertEqual(1, main(['compare', old, str(new), '--require-verified']))
+            self.assertIn('unparsed', buf.getvalue())
+
+    def test_ineligible_pair_does_not_contribute_to_median(self):
+        with tempfile.TemporaryDirectory() as temp:
+            def copy(name):
+                rows = [json.loads(line) for line in (EXAMPLES/f'retest-{name}.jsonl').read_text(encoding='utf8').splitlines()]
+                for row in rows:
+                    row['session_id'] += '-other'
+                    row['ts'] = row['ts'].replace('09:', '10:')
+                file = Path(temp)/f'{name}.jsonl'
+                file.write_text('\n'.join(map(json.dumps, rows)), encoding='utf8')
+                return file
+            result = preflight([EXAMPLES/'retest-before.jsonl', copy('before')],
+                               [EXAMPLES/'retest-after.jsonl', copy('swapped')])
+        self.assertEqual((2, 1, 1, 2), tuple(result[k] for k in ('pairs', 'comparable', 'verified', 'median_reduction')))

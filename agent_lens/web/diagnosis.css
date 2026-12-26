@@ -174,7 +174,9 @@
 .proof-step { margin-block: 9px; padding: 12px 14px; border-radius: 10px; background: var(--quiet); border: 1px solid var(--rule); }
 .proof-step .link { text-align: left; }
 .draft-window { width: min(570px,94vw); }
-.compare-check { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+.compare-focus { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.compare-check { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 12px; padding: 7px 0; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+.compare-cases { flex-basis: 100%; font-size: 12.5px; }
 .compare-metrics { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; font-variant-numeric: tabular-nums; }
 .compare-metrics th, .compare-metrics td { padding: 8px 7px; border-bottom: 1px solid var(--rule); }
 .compare-metrics thead { background: var(--quiet); }

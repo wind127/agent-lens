@@ -139,6 +139,18 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
     return int('ai_error' in review)
 
 
+def cmd_preflight(args: argparse.Namespace) -> int:
+    from .preflight import preflight, render
+    if args.require_comparable and not args.after:
+        raise ValueError('--require-comparable needs a matched --after list.')
+    data = preflight(args.before, args.after)
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    else:
+        render(data, args.lang)
+    return int(args.require_comparable and data['comparable'] != data['pairs'])
+
+
 def cmd_compare(args: argparse.Namespace) -> int:
     before_events = load_events(args.before, args.before_source)
     after_events = load_events(args.after, args.after_source)
@@ -150,18 +162,47 @@ def cmd_compare(args: argparse.Namespace) -> int:
     else:
         delta = result['delta']
         agents = result['agents_md']['delta']
-        print(f"Agent Lens · before {before_summary['rationality_score']}/100 → after {after_summary['rationality_score']}/100 ({delta['score_delta']:+d})")
-        print(f"Events: {before_summary['events']} → {after_summary['events']} · failures: {before_summary['failures']} → {after_summary['failures']} · tokens: {before_summary['context']['insights']['metrics']['tokens']} → {after_summary['context']['insights']['metrics']['tokens']}")
-        print(f"AGENTS.md: {agents['lines']:+d} lines · {agents['bytes']:+d} bytes · focus {agents['focus_score']:+.2f}")
         pair = result['verification']
-        print('Verified in this pair' if pair['verified'] else 'Improvement unconfirmed')
+        lang = args.lang
+        zh = lang == 'zh'
+
+        def show(value, suffix=''):
+            return str(value) + suffix if value is not None else ('未知' if zh else 'Unknown')
+
+        if pair['verified']:
+            print('本次复测已验证目标指标下降' if zh else 'Verified in this pair')
+        else:
+            print('尚不能确认优化有效' if zh else 'Improvement unconfirmed')
+        coverage = '测试覆盖率' if zh else 'Coverage'
+        focus = next(row for row in pair['metrics'] if row['id'] == pair['focus'])
+        print(f"{focus['label'][lang]} {show(focus['before'])} → {show(focus['after'])} · "
+              f"{coverage} {show(pair['before_coverage'], '%')} → {show(pair['after_coverage'], '%')}")
         for reason in pair['reasons']:
-            print('- ' + reason['en'])
+            print('- ' + reason[lang])
+        for i, check in enumerate(pair['checks'], 1):
+            title = f'测试 {i}' if zh else f'Test {i}'
+            print(f"{title} · {show(check['before_count'])} → {show(check['after_count'])} · {check['cases']['label'][lang]}")
+        snapshot = result['agents_md']['snapshots']
+        if snapshot['state'] == 'unknown':
+            print('未取得两份完整的规则快照。' if zh else 'No complete pair of rule snapshots.')
+        else:
+            labels = ('修改', '新增', '移除') if zh else ('modified', 'added', 'removed')
+            print('AGENTS.md · ' + ' · '.join(f'{name} {snapshot[key]}' for name, key in
+                                             zip(labels, ('modified', 'added', 'removed'))))
+            lines, size, score = ('行数', '字节数', '聚焦度') if zh else ('Lines', 'Bytes', 'Focus')
+            print(f"{lines} {agents['lines']:+d} · {size} {agents['bytes']:+d} · {score} {agents['focus_score']:+.2f}")
+        print('单次对比无法证明规则修改是变化原因。' if zh else 'One pair cannot establish the effect of a rule edit.')
+        score, events, failures = ('评分', '事件', '失败') if zh else ('Score', 'Events', 'Failures')
+        print(f"{score} {before_summary['rationality_score']}/100 → {after_summary['rationality_score']}/100 "
+              f"({delta['score_delta']:+d}) · {events} {before_summary['events']} → {after_summary['events']} "
+              f"· {failures} {before_summary['failures']} → {after_summary['failures']}")
+        change = '减少量' if zh else 'reduction'
         for row in pair['metrics']:
-            print(f"{row['label']['en']} ({row['unit']}) {row['before']} → {row['after']} · reduction {row['delta']} · {row['coverage']['en']}")
+            print(f"{row['label'][lang]} ({row['unit']}) {show(row['before'])} → {show(row['after'])} · "
+                  f"{change} {show(row['delta'])} · {row['coverage'][lang]}")
         for rec in after_summary['recommendations']:
             print(f"- [{rec['severity']}] {rec['title']}: {rec['detail']}")
-    return 0
+    return int(args.require_verified and not result['verification']['verified'])
 
 
 def cmd_replay(args: argparse.Namespace) -> int:
@@ -183,7 +224,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         comparison = compare(before_summary, after_summary)
     output = export_report(args.output, after_events, after_summary, comparison, args.title)
     print(f"Wrote {output} · {len(after_events)} events · score {after_summary['rationality_score']}/100")
-    if comparison:
+    if comparison and comparison['agents_md']['snapshots']['state'] != 'unknown':
         print(f"AGENTS.md lines {comparison['agents_md']['delta']['lines']:+d} · bytes {comparison['agents_md']['delta']['bytes']:+d}")
     return 0
 
@@ -255,6 +296,13 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_diagnose)
     p = sub.add_parser('eval', help='run the built-in quality checks')
     p.add_argument('--cases', default=str(DATA_ROOT / 'evals' / 'cases.json')); p.set_defaults(func=cmd_eval)
+    p = sub.add_parser('preflight', help='inspect selected logs without printing content, paths or identities')
+    p.add_argument('--before', nargs='+', required=True, help='one or more baseline logs')
+    p.add_argument('--after', nargs='+', default=[], help='optional retests in the same order')
+    p.add_argument('--lang', choices=['en', 'zh'], default='en')
+    p.add_argument('--json', action='store_true', help='include per-turn counts and evidence gaps')
+    p.add_argument('--require-comparable', action='store_true', help='exit 1 unless every pair is comparable')
+    p.set_defaults(func=cmd_preflight)
     p = sub.add_parser('compare', help='compare two runs and their AGENTS.md revisions')
     p.add_argument('before', help='before JSONL trace')
     p.add_argument('after', help='after JSONL trace')
@@ -264,6 +312,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--before-source', default='auto')
     p.add_argument('--after-source', default='auto')
     p.add_argument('--json', action='store_true')
+    p.add_argument('--lang', choices=['en', 'zh'], default='en', help='language for comparison evidence')
+    p.add_argument('--require-verified', action='store_true', help='exit 1 unless this pair verifies a reduction')
     p.set_defaults(func=cmd_compare)
     p = sub.add_parser('replay', help='replay a real JSONL trace with timestamp-aware pacing')
     p.add_argument('file')

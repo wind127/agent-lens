@@ -350,8 +350,8 @@ footer .icon { width: 13.5px; }
 #tip b { display: block; margin-bottom: 2px; font-size: 11.5px; font-family: var(--mono); color: #334155; }
 #seek-tip { bottom: calc(100% - 4px); font: 600 11.5px/16px var(--mono); padding: 2px 7px; white-space: nowrap; }
 /* Reserve space for the hover time below the last lane, including dense bars. */
-.scrub-line { align-items: start; margin-top: 16px; }
-.guides i { bottom: -16px; }
+.scrub-line { align-items: start; margin-top: 18px; }
+.guides i { bottom: -18px; }
 .scale { position: relative; }
 #replay-status, #ticks, .time { font: 12px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
 .position { display: flex; align-items: center; gap: 7px; padding-top: 6px; color: #e2e8f0; }

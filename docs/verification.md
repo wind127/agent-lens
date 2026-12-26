@@ -9,7 +9,8 @@ From the source tree, run the commands below. The examples are synthetic. No mod
 ```bash
 python -m agent_lens serve --no-open --port 0 --file examples/retest-before.jsonl
 python -m agent_lens diagnose examples/retest-before.jsonl --json
-python -m agent_lens compare examples/retest-before.jsonl examples/retest-after.jsonl --json
+python -m agent_lens compare examples/retest-before.jsonl examples/retest-after.jsonl --json --require-verified
+python -m agent_lens compare examples/retest-before.jsonl examples/retest-swapped.jsonl
 python -m agent_lens report examples/retest-after.jsonl --before examples/retest-before.jsonl --output review.html
 ```
 
@@ -25,15 +26,48 @@ python -m agent_lens report examples/retest-after.jsonl --before examples/retest
 
 In **AI review**, choose a scope. Open the repeated read, inspect evidence and copy the suggestion. **Select retest session** opens another log in memory. **Set baseline** is optional. It replaces one browser record (`agent-lens-baseline-v1` on this origin) containing version, measurement definition, scope, target and condition fingerprints, check outcomes, step references and values. Clear it on shared machines. It contains no log text or keys. A fingerprint is a local match aid. Do not treat an edited baseline as trusted evidence.
 
-The sample uses normalized event `metadata`. The prompt carries `task_goal` (or the exact user request), `code_start`, execution `model`, `permissions`, `cache_state` and `task_scale`. The finish carries `task_completed: true` and a `coverage` percentage from 0 to 100. Record real values in the exporting harness. Missing conditions, a missing target, reduced coverage, fewer tests or unconfirmed completion prevent a positive verdict. The same test targets must have explicit passing counts in both runs. Different executions of a suite with the same name and count may still contain different tests. Inspect the linked output.
+The sample uses normalized event `metadata`. The prompt carries `task_goal` (or the exact user request), `code_start`, execution `model`, `permissions`, `cache_state` and `task_scale`. The finish carries `task_completed: true` and a `coverage` percentage from 0 to 100. Record real values in the exporting harness. Both runs must match on the task conditions and test targets, confirm completion and show no drop in coverage.
 
-`verification.metrics` uses before minus after. A negative value denotes an increase. A zero denominator or missing measurement has no percentage. Partial timings have no savings delta. Legacy `delta` remains after minus before. `retest-after.jsonl` has two fewer candidates and 240 ms less measured tool time. The latter is an observation for this pair. `retest-missing.jsonl` loses a test, so the result is inconclusive. Reanalyzing one log tests recognition only. Recompute both original logs with the same build when definitions change.
+### Local preflight
+
+Run `python -m agent_lens preflight --before examples/retest-before.jsonl --json` to inspect one log locally. Add `--after examples/retest-after.jsonl --require-comparable` to check a pair. Provide the same number of files in order on both sides for a batch. Duplicate sessions and mirrored exports are rejected. This gate accepts comparable runs even if the metric is flat. Use `compare --require-verified` to require a decrease.
+
+The preflight output contains counts, fixed labels and missing fields, omitting log text, file names, identifiers and timestamps. A rare activity pattern can still be identifying. Review the output before sharing. Only preflight has this restricted output. Ordinary reports can contain raw text. Per-turn rereads count earlier reads across the session. A command with multiple operations can leave the content of each read unknown. A completed outer script with a failure signal may have an inner error or a quoted diagnostic.
+
+Matched Codex start and end IDs group mid-turn replies without dropping the added instructions. Without matching markers, the analyzer uses prompt and call boundaries. Native Git and policy records are clues only. A recorded HEAD may omit working tree changes. A turn ending does not establish acceptance.
+
+### Check the executed cases
+
+For each attempt, keep one recognizable runner summary and the full case list on the result event. If the tool call and result are separate events, put the evidence on the paired result. Capture individual lines from `pytest -v` or `python -m unittest -v`, or supply `metadata.test_ids` alongside the summary. For example, the first result in [retest-before.jsonl](../examples/retest-before.jsonl) includes these fields.
+
+```json
+{
+  "output": "3 passed in 0.65s",
+  "metadata": {
+    "test_ids": ["tests/test_config.py::test_blank", "tests/test_config.py::test_override", "tests/test_config.py::test_fallback"]
+  }
+}
+```
+
+Use a unique, nonempty string for each executed case, including its parameter ID. The list length must match the executed count. Exclude pytest warnings and deselected cases. When verbose lines and metadata are both present, their IDs must agree. A summary alone, repeated IDs, multiple summaries or a partial list cannot verify the run. Matching IDs cannot detect a rewritten assertion under the same name.
+
+Within each target, cases may change order or grow in number. The final passing attempt must include every case seen in earlier attempts, and the retest must retain every baseline case. The baseline stores fingerprints of case IDs. In `compare --json`, inspect `verification.checks[].cases` for the state and the `retained`, `removed` and `added` counts. In [retest-swapped.jsonl](../examples/retest-swapped.jsonl), both targets still pass three tests at 92% overall coverage. The first target shows **2 retained, 1 missing, 1 added**. Item 3 in the baseline is missing, so the pair is ineligible.
+
+By default, a completed `compare` exits 0 even when the result is inconclusive. Add `--require-verified` to exit 1 unless `verification.verified` is true. The CLI requires a comparable pair and a measured decrease in `candidate_calls`. With this flag, `retest-after.jsonl` exits 0 and `retest-swapped.jsonl` exits 1. The same rule applies with `--json`.
+
+### Compare rule snapshots and measurements
+
+Pass the two saved project directories or rule files to `compare` with `--before-project` and `--after-project`. The command reads them at comparison time. It compares relative paths and SHA-256 fingerprints in `agents_md.snapshots`, counting modified, added and removed files. An unselected or partial scan, or two empty scans, yield `unknown`. A snapshot describes files on disk. It cannot establish which rules the agent followed and is separate from the retest verdict.
+
+`verification.metrics` uses before minus after. A negative value denotes an increase. A zero denominator or missing measurement has no percentage. Partial timings have no savings delta. Legacy `delta` remains after minus before. `retest-after.jsonl` has two fewer candidates and 240 ms less measured tool time. The latter is an observation for this pair. `retest-missing.jsonl` drops a whole target. Reanalyzing one log tests recognition only.
+
+**Older baselines.** Recompute both original logs with the same build and replace the saved baseline when the analyzer version or measurement definition changes. Reanalysis cannot restore case IDs that were never recorded. Collect fresh runs if only counts remain.
 
 Project review rejects duplicate sessions and mirrors. Each recurrence counts independent supporting sessions once. Inspect sessions without the signal as counterexamples. `evaluation.matched_checks` covers checks only. `evaluation.verification` shows exclusions, valid pairs and the median and range of measured differences. A single pair cannot establish causation. Redact local reports before sharing.
 
 ## 简体中文
 
-在源码目录执行上方四条命令。所有示例都是合成数据，无需接入模型。给 `diagnose` 加上 `--lang zh` 可查看中文说明。
+在源码目录运行上方命令。所有示例都是合成数据，无需接入模型。给 `diagnose` 或 `compare` 加上 `--lang zh` 可查看中文证据说明。
 
 ### 核对证据
 
@@ -47,8 +81,43 @@ Project review rejects duplicate sessions and mirrors. Each recurrence counts in
 
 进入 **AI 分析** 选择范围，展开重复读取，查看证据并预览可复制的建议。点击 **选择复测会话** 即可在本地内存中解析另一份日志。**设为基线** 会替换本浏览器同源的 `agent-lens-baseline-v1`，仅保存版本、统计口径、范围、目标和条件指纹、检查结果、证据编号和指标，不保存原文或密钥。共享设备用完请清除。指纹仅用于匹配，不能证明基线未被修改。
 
-示例采用标准化事件的 `metadata`。用户任务记录 `task_goal`（可回退到完全相同的用户请求）、代码起点 `code_start`、执行模型 `model`、工具权限 `permissions`、缓存条件 `cache_state` 和任务规模 `task_scale`。完成记录提供 `task_completed: true` 及 0–100 的覆盖率 `coverage`。请让采集端按实记录。条件不明、目标缺失、覆盖下降、测试减少或完成情况不明时不能确认有效。两次都需有相同目标的通过记录和测试数量。同名、同数量的测试仍可能更换内容，应核对原始输出。
+示例采用标准化事件的 `metadata`。用户任务记录 `task_goal`（可回退到完全相同的用户请求）、代码起点 `code_start`、执行模型 `model`、工具权限 `permissions`、缓存条件 `cache_state` 和任务规模 `task_scale`。完成记录提供 `task_completed: true` 及 0–100 的覆盖率 `coverage`。请让采集端按实记录。两次运行的任务条件、测试目标都要匹配，均需确认完成，覆盖率也不能下降。
 
-`verification.metrics` 按优化前减优化后计算，负数表示增加。基数为 0 或缺测时无百分比。计时不全时不算减少量。旧字段 `delta` 仍为后减前。选择 `retest-after.jsonl` 可看到本次少读两次，实测工具用时之和减少 240 毫秒。选择 `retest-missing.jsonl` 则漏跑一组，尚不能确认优化有效。相同日志重算只能核对识别结果，统计口径变化时用同一构建重算两份原日志。
+### 本地预检
+
+```bash
+python -m agent_lens preflight --before examples/retest-before.jsonl --lang zh
+python -m agent_lens preflight --before examples/retest-before.jsonl --after examples/retest-after.jsonl --json --require-comparable
+```
+
+单条会话可检查缺失字段、重读和失败信号。批量比较时，按相同顺序在两侧提供等量文件。重复会话和镜像会被拒绝。`--require-comparable` 要求所有配对可比，指标持平也能通过。若需确认下降，请用 `compare --require-verified`。
+
+预检输出只含计数、固定类别和字段名，省略日志正文、文件名、会话标识和时间戳。少见的活动模式仍可能被识别，分享前请复核。普通报告和普通比较可能包含原文。逐轮重读按整条会话中此前读过的路径计数。一次调用读取多个文件或执行多条操作时，无法把完整输出归给单个文件。外层脚本已完成时，失败信号可能来自内部操作，也可能来自引用的错误文本。
+
+Codex 的开始和结束记录有匹配轮次编号时，中途答复归入原轮次，新增要求仍参与任务匹配。边界缺失时沿用请求与调用记录划分。原生提交号和权限策略只提供线索，无法证明工作区没有未提交改动或实际授权完全相同。轮次结束也无法证明任务已经验收。
+
+### 核对实际执行的用例
+
+每次尝试都要保留一份可识别的测试摘要和完整用例清单。工具调用与结果分开记录时，请将证据放在配对的返回事件上。可以保留 `pytest -v` 或 `python -m unittest -v` 的逐条结果，也可以像[基线示例](../examples/retest-before.jsonl)那样，在摘要旁附上 `metadata.test_ids`。字段示例见[英文说明](#check-the-executed-cases)。
+
+为每个实际执行的用例提供唯一、非空的字符串标识，保留参数化用例的参数标识。清单长度要与实际执行数量一致，pytest 的警告和未选中的用例不计入。若同时提供详细输出和元数据，两份清单也要一致。只剩摘要、标识重复、混入多份摘要或清单不完整时，均不能确认有效。同一标识下的断言是否被改写，仍需另行检查。
+
+同一目标内可以调整顺序、增加用例。最后一次通过时，必须包含此前尝试过的所有用例，复测还须保留基线用例。基线只保存用例标识的指纹。`compare --json` 的 `verification.checks[].cases` 包含状态及保留、缺少、新增数量，字段依次是 `retained`、`removed`、`added`。
+
+```bash
+python -m agent_lens compare examples/retest-before.jsonl examples/retest-swapped.jsonl --lang zh
+```
+
+[替换用例的反例](../examples/retest-swapped.jsonl)中，两组各有 3 个通过，整体覆盖率仍是 92%。第一组**保留 2 个用例，缺少 1 个，新增 1 个**，漏了基线清单的第 3 项，因此不能判定优化有效。
+
+默认情况下，`compare` 正常完成就返回 0。加上 `--require-verified` 后，只有两次运行可比且可能减少的调用数 `candidate_calls` 实测下降，才会得到 `verification.verified = true` 并返回 0。以上反例加此参数会返回 1，改用 `retest-after.jsonl` 则返回 0。搭配 `--json` 时退出码规则相同。
+
+### 对比规则快照与测量结果
+
+用 `--before-project` 和 `--after-project` 分别指定两次保存的项目目录或规则文件。`compare` 在对比时读取文件，按相对路径和 SHA-256 指纹统计修改、新增与移除数量。任一侧未选择、扫描不完整或两边都没有规则文件时，`agents_md.snapshots.state` 为 `unknown`。快照只反映磁盘上的文件变化，无法证明助手实际遵循了哪些规则。复测判定与快照状态相互独立。
+
+`verification.metrics` 按优化前减优化后计算，负数表示增加。基数为 0 或缺测时无百分比。计时不全时不算减少量。旧字段 `delta` 仍为后减前。选择 `retest-after.jsonl` 可看到本次少读两次，实测工具用时之和减少 240 毫秒。选择 `retest-missing.jsonl` 则漏跑一组，尚不能确认优化有效。相同日志重算只能核对识别结果。
+
+**旧版基线。** 分析器版本或统计口径变化后，请用同一版本重算两份原始日志并替换已保存的基线。若原日志只记录了数量，重算也无法补回用例标识，需要重新采集。
 
 项目分析拒绝镜像和重复会话。每个会话只为同一问题投一次计数，同时列出没有该信号的会话供核对。`evaluation.matched_checks` 只表示测试匹配。`evaluation.verification` 提供排除原因、有效配对数和差值中位数与范围。单次观察无法证明因果。分享 HTML 报告前请先脱敏。

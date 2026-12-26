@@ -15,10 +15,17 @@ def run_evaluation(cases_path: Path) -> dict:
             root = cases_path.parent.parent
             before_events = load_events(root / spec['before_trace'], spec.get('before_source', 'auto'))
             after_events = load_events(root / spec['after_trace'], spec.get('after_source', 'auto'))
-            before = analyze(before_events, root / spec.get('before_project', 'examples/project'))
-            after = analyze(after_events, root / spec.get('after_project', 'examples/project'))
+            verify = 'verification' in case
+            before = analyze(before_events, root / spec.get('before_project', 'examples/project'), include_context=verify)
+            after = analyze(after_events, root / spec.get('after_project', 'examples/project'), include_context=verify)
             comparison = compare(before, after)
             checks = []
+            if verify:
+                pair = comparison['verification']
+                actual = dict(verified=pair['verified'], comparable=pair['comparable'],
+                              cases=[c['cases']['state'] for c in pair['checks']])
+                expected = case['verification']
+                checks.append(dict(key='verification', expected=expected, actual=actual, ok=expected==actual))
             for key, expected in case.get('expect', {}).items():
                 actual = comparison['agents_md']['delta'] if key == 'agents_md' else comparison['delta'].get(key)
                 ok = actual == expected if not isinstance(expected, dict) else all(actual.get(k) == v for k, v in expected.items())
