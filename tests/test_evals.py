@@ -49,6 +49,15 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(pair['comparable'])
         self.assertIsNone(pair['strict_reduction'])
 
+    def test_baseline_target_without_a_retest_record_is_not_a_pass(self):
+        before, after = (inspect_run(load_events(ROOT / 'examples' / f'retest-{side}.jsonl'))[1]
+                         for side in ('before', 'missing'))
+        pair = verify(before, after)
+        self.assertEqual('passed', pair['quality']['before_state'])
+        self.assertEqual('unknown', pair['quality']['after_state'])
+        self.assertFalse(pair['quality']['acceptance_matched'])
+        self.assertIsNone(pair['strict_reduction'])
+
     def test_controlled_pairs(self):
         definitions = json.loads(CASES.read_text(encoding='utf8'))
         suite = run_evaluation(CASES)

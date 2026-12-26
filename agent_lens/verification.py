@@ -318,6 +318,11 @@ def verify(before, after, issue=None):
     if verdict['code_required'] and (any(c['cases']['state'] == 'changed' for c in checks)
             or all(_number(s.get('coverage')) for s in (before,after)) and after['coverage'] < before['coverage']):
         verdict['after_state'] = 'failed'
+    elif (verdict['code_required'] and verdict['after_state'] == 'passed'
+          and before['checks'].keys() - after['checks'].keys()):
+        # A legacy log may be silent about a whole baseline target. Explicit
+        # omissions of declared cases have already been classified as failures.
+        verdict['after_state'] = 'unknown'
     verdict['acceptance_matched'] = (mode == 'rerun' and verdict['scenario_matches']
                                      and checklist_ok and not code_reasons and not verdict['reason_codes']
                                      and verdict['before_state'] == verdict['after_state'] == 'passed')

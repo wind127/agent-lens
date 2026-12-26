@@ -137,7 +137,7 @@ python -m agent_lens compare examples/retest-before.jsonl examples/retest-swappe
 
 加上 `--require-verified` 后，只有确认目标指标下降才返回 0。上面的反例加此参数会返回 1，把复测文件换成 [retest-after.jsonl](examples/retest-after.jsonl) 则返回 0。请保留 pytest 或 unittest 的逐条测试结果，或在每次标准化结果事件中提供 `metadata.test_ids`。仅凭通过数量无法核对用例。
 
-换成 [retest-missing.jsonl](examples/retest-missing.jsonl) 可查看漏跑整组测试的情况。用「打开日志」加载 [retest-unknown.jsonl](examples/retest-unknown.jsonl)，可查看输出缺失时的判断依据。
+换成 [retest-missing.jsonl](examples/retest-missing.jsonl) 可看到一组基线测试没有对应记录，复测验收为未知。用「打开日志」加载 [retest-unknown.jsonl](examples/retest-unknown.jsonl)，可查看输出缺失时的判断依据。
 
 少用 240 毫秒只是这一组运行的实测差值。两份日志都没有记录这几次读取对应的 Token 和费用。基线在浏览器中保存指纹、范围、步骤引用和指标，不保存日志原文或密钥。相同日志重算只能核对识别变化。详见[指标、证据与复测条件](docs/verification.md#简体中文)。
 
