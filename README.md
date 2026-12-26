@@ -137,7 +137,7 @@ python -m agent_lens compare examples/retest-before.jsonl examples/retest-swappe
 
 Add `--require-verified` to exit 1 unless the pair verifies a reduction. The example above exits 1 with this flag. Substitute [retest-after.jsonl](examples/retest-after.jsonl) to get 0. Capture verbose pytest or unittest results, or attach `metadata.test_ids` to each normalized result event. A passing count alone cannot identify the cases.
 
-Try [retest-missing.jsonl](examples/retest-missing.jsonl) to drop a whole target. Open [retest-unknown.jsonl](examples/retest-unknown.jsonl) as the main trace to inspect incomplete output.
+In [retest-missing.jsonl](examples/retest-missing.jsonl) one baseline target has no record. Retest acceptance is unknown. Open [retest-unknown.jsonl](examples/retest-unknown.jsonl) as the main trace to inspect incomplete output.
 
 The 240 ms difference describes these two runs. Neither log attributes tokens or charges to the reads. The baseline stores fingerprints, scope, evidence references and measurements, without log text or keys. Reanalyzing a single log tests recognition only. [See the measurement and comparison rules](docs/verification.md#english).
 

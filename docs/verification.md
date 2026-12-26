@@ -181,7 +181,7 @@ By default, a completed `compare` exits 0 even when the result is inconclusive. 
 
 Pass the two saved project directories or rule files to `compare` with `--before-project` and `--after-project`. The command reads them at comparison time. It compares relative paths and SHA-256 fingerprints in `agents_md.snapshots`, counting modified, added and removed files. An unselected or partial scan, or two empty scans, yield `unknown`. A snapshot describes files on disk. It cannot establish which rules the agent followed and is separate from the retest verdict.
 
-`verification.metrics` uses before minus after. A negative value denotes an increase. A zero denominator or missing measurement has no percentage. Partial timings have no savings delta. Legacy `delta` remains after minus before. `retest-after.jsonl` has two fewer candidates and 240 ms less measured tool time. The latter is an observation for this pair. `retest-missing.jsonl` drops a whole target. Reanalyzing one log tests recognition only.
+`verification.metrics` uses before minus after. A negative value denotes an increase. A zero denominator or missing measurement has no percentage. Partial timings have no savings delta. Legacy `delta` remains after minus before. `retest-after.jsonl` has two fewer candidates and 240 ms less measured tool time. The latter is an observation for this pair. In `retest-missing.jsonl` an entire baseline target is absent. The retest result is unknown. A confirmed omission of a predeclared case fails acceptance. Reanalyzing one log tests recognition only.
 
 **Older baselines.** Recompute both original logs with the same build and replace the saved baseline when the analyzer version or measurement definition changes. Reanalysis cannot restore case IDs that were never recorded. Collect fresh runs if only counts remain.
 
@@ -354,7 +354,7 @@ python -m agent_lens compare examples/retest-before.jsonl examples/retest-swappe
 
 用 `--before-project` 和 `--after-project` 分别指定两次保存的项目目录或规则文件。`compare` 在对比时读取文件，按相对路径和 SHA-256 指纹统计修改、新增与移除数量。任一侧未选择、扫描不完整或两边都没有规则文件时，`agents_md.snapshots.state` 为 `unknown`。快照只反映磁盘上的文件变化，无法证明助手实际遵循了哪些规则。复测判定与快照状态相互独立。
 
-`verification.metrics` 按优化前减优化后计算，负数表示增加。基数为 0 或缺测时无百分比。计时不全时不算减少量。旧字段 `delta` 仍为后减前。选择 `retest-after.jsonl` 可看到本次少读两次，实测工具用时之和减少 240 毫秒。选择 `retest-missing.jsonl` 则漏跑一组，尚不能确认优化有效。相同日志重算只能核对识别结果。
+`verification.metrics` 按优化前减优化后计算，负数表示增加。基数为 0 或缺测时无百分比。计时不全时不算减少量。旧字段 `delta` 仍为后减前。选择 `retest-after.jsonl` 可看到本次少读两次，实测工具用时之和减少 240 毫秒。选择 `retest-missing.jsonl` 时，一组基线测试没有对应记录，复测验收为未知。若已确认漏跑事先声明的用例，则判定验收失败。相同日志重算只能核对识别结果。
 
 **旧版基线。** 分析器版本或统计口径变化后，请用同一版本重算两份原始日志并替换已保存的基线。若原日志只记录了数量，重算也无法补回用例标识，需要重新采集。
 

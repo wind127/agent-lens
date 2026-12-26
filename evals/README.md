@@ -8,7 +8,9 @@ Run `python -m agent_lens eval` at the repository root. The [33 deterministic ca
 | --- | --- | --- | --- | --- |
 | [All original cases](../examples/retest-after.jsonl) | same | same | yes | yes |
 | [One case replaced](../examples/retest-swapped.jsonl) | changed | same | no | no |
-| [One target omitted](../examples/retest-missing.jsonl) | same | missing | no | no |
+| [One target absent from the log](../examples/retest-missing.jsonl) | same | missing | no | no |
+
+In a legacy log, a missing target leaves the retest outcome unknown. An explicitly omitted, predeclared case fails acceptance, as in the [mixed task](../examples/mixed-omitted.jsonl).
 
 The replacement keeps both passing counts and 92% coverage. The first target has **2 retained, 1 missing, 1 added**. Inspect `verification.checks[].cases` with `compare --json`. The negative examples pass the evaluation when Agent Lens withholds verification. See [case evidence and CLI exit codes](../docs/verification.md#check-the-executed-cases).
 
