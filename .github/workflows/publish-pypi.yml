@@ -7,19 +7,23 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   build-and-publish:
+    permissions:
+      contents: read
+      id-token: write # Authenticate to PyPI with OIDC.
     runs-on: ubuntu-latest
     environment:
       name: pypi
       url: https://pypi.org/p/agent-lens-replay
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.11'
       - name: Run unit tests and deterministic eval
@@ -60,4 +64,4 @@ jobs:
           "$RUNNER_TEMP/wheel-test/bin/agent-lens" --help
           "$RUNNER_TEMP/wheel-test/bin/agent-lens" eval
       - name: Publish to PyPI (Trusted Publisher)
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
