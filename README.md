@@ -2,17 +2,61 @@
 
 **English** · [简体中文](README.zh-CN.md) · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.11.0 release](https://github.com/wind127/agent-lens/releases/tag/v0.11.0) · [Quick start](#start-in-under-a-minute) · [Try a retest](#verify-an-improvement) · [Model settings](#model-settings) · [Cloud approval](#approve-a-cloud-review) · [Compare sessions](#compare-project-sessions)
 
-**Agent Lens helps you analyze AI agent behavior, evaluate rules and improve workflows.**
-
-Replay a session locally to trace time and token usage to individual calls. Compare independent runs to see which requirements survived a rule or workflow change and which metrics moved. Fewer calls, stable quality and lower bills each need their own evidence.
-
-[![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
+**Did your coding agent fix the failing test or just stop running it?** Replay the tool calls locally, then compare two runs to see what changed after an `AGENTS.md` edit.
 
 <p align="center"><img src="docs/dashboard.png" alt="Agent Lens shows the auth test failing at 16:00:04, a second read of src/auth.py, a patch and a passing test at 16:00:08 (UTC+08:00)" width="100%"></p>
 
-**Why read `src/auth.py` twice?** At **16:00:04**, the auth test fails. A request without a token gets HTTP 200 when the test expects 401. The agent checks the guard again at **16:00:05**, patches it at **16:00:07** and reruns the same test at **16:00:08**. It passes.
+**Four seconds from failure to green.** At 16:00:04 the test expects 401 but gets 200. The agent rereads `src/auth.py`, patches the guard and reruns the same test at 16:00:08.
+
+## Start in under a minute
+
+Give this to a coding assistant, or run the commands below with Git and Python 3.10+. The demo uses a bundled trace and needs no API key.
+
+```text
+Run the bundled demo in https://github.com/wind127/agent-lens locally, verify the dashboard and give me its URL.
+```
+
+```bash
+git clone https://github.com/wind127/agent-lens
+cd agent-lens
+python -m agent_lens serve --file examples/demo.jsonl --port 0
+```
+
+The browser opens a local timeline. Look for the failed auth test and its rerun. To inspect your own latest session, run `python -m agent_lens serve`. Stop the server with Ctrl+C.
 
 Works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. No API key is needed to inspect evidence or compare runs. For a second opinion, [switch between saved models](#model-settings) and [inspect each cloud request](#approve-a-cloud-review) before sending it.
+
+<details>
+<summary>Install without Git via PyPI or uv</summary>
+
+**Install from PyPI** (zero Git required):
+
+```bash
+pip install agent-lens-replay
+agent-lens serve
+```
+
+Or run directly with [uv](https://docs.astral.sh/uv/): `uvx --from agent-lens-replay agent-lens serve`.
+
+The comparisons below use `examples/` paths from a source checkout.
+
+</details>
+
+<details>
+<summary>Install the v0.11.0 wheel without Git</summary>
+
+Version 0.11.0 includes the acceptance form, registered log import and rule studies. To install this exact version from PyPI, run the following commands.
+
+```bash
+python -m pip install "agent-lens-replay==0.11.0"
+python -m agent_lens serve
+```
+
+[PyPI](https://pypi.org/project/agent-lens-replay/0.11.0/#files) lists file hashes. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
+
+</details>
+
+[![Local-first](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#privacy) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#start-in-under-a-minute) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![Tests](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
 ### Try six retests
 
@@ -55,49 +99,6 @@ python -m agent_lens preflight --logs examples/effects/after-2.jsonl examples/ef
 | Lower costs with a quality loss | Spending falls from $6 to $3. Accuracy drops from 98% to 95% in one pair, beyond the two-point tolerance | Restore the rule |
 
 [Try the cost and quality counterexamples](docs/verification.md#decide-whether-to-keep-a-change). Trace the advice to rule lines, workflow steps and checks. Agent Lens leaves your rules and configuration untouched.
-
-## Start in under a minute
-
-Python 3.10+ is the only runtime requirement. No account, database or Docker setup.
-
-**Install from PyPI** (zero Git required):
-
-```bash
-pip install agent-lens-replay
-agent-lens serve
-```
-
-Or run directly with [uv](https://docs.astral.sh/uv/): `uvx --from agent-lens-replay agent-lens serve`.
-
-**Or run from source** (required for commands below that pass relative `examples/` paths):
-
-```bash
-git clone https://github.com/wind127/agent-lens
-cd agent-lens
-python -m agent_lens serve
-```
-
-The dashboard opens on your machine. It looks for local sessions and falls back to the bundled demo. If the default port is in use, add `--port 0` to pick a free port. Use **简体中文** in the header to switch languages.
-
-**One-line prompt for your coding agent**
-
-```text
-Clone https://github.com/wind127/agent-lens, run `python -m agent_lens serve --no-open --port 0` inside it and give me the local URL.
-```
-
-<details>
-<summary>Install the v0.11.0 wheel without Git</summary>
-
-Version 0.11.0 includes the acceptance form, registered log import and rule studies. To install this exact version from PyPI, run the following commands.
-
-```bash
-python -m pip install "agent-lens-replay==0.11.0"
-python -m agent_lens serve
-```
-
-[PyPI](https://pypi.org/project/agent-lens-replay/0.11.0/#files) lists file hashes. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.
-
-</details>
 
 ## Verify an improvement
 

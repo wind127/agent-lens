@@ -2,17 +2,61 @@
 
 [English](README.md) · **简体中文** · [PyPI](https://pypi.org/project/agent-lens-replay/) · [v0.11.0 发布说明](https://github.com/wind127/agent-lens/releases/tag/v0.11.0) · [一分钟启动](#一分钟启动) · [验证优化效果](#验证优化效果) · [模型设置](#模型设置) · [云端授权](#云端分析授权) · [多会话分析](#项目级多会话分析)
 
-**Agent Lens 是面向通用 AI Agent 的行为分析、规则评估与工作流优化工具。**
-
-在本机回放会话，从耗时和 Token 追到具体调用。对照两次独立运行，核对规则或流程调整后保留了哪些验收要求、哪些指标发生了变化。调用减少、质量保持和费用下降各自需要证据。
-
-[![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
+**编程助手把测试修好了，还是干脆没再跑？** 在本机回放每次工具调用，再对比两次会话，查清改过 `AGENTS.md` 后省了哪些步骤、漏了哪些检查。
 
 <p align="center"><img src="docs/dashboard.zh-CN.png" alt="Agent Lens 显示鉴权测试在 16:00:04 失败，助手重读 src/auth.py、修改代码，并在 16:00:08 复测通过（UTC+08:00）" width="100%"></p>
 
-**为什么要读两次 `src/auth.py`？** **16:00:04**，鉴权测试失败。请求没带令牌，服务本应返回 401，却返回了 HTTP 200。助手在 **16:00:05** 重新检查鉴权逻辑，**16:00:07** 修改代码，**16:00:08** 再次运行同一个测试，这次通过了。
+**从失败到通过，只隔了四秒。** 16:00:04，测试预期返回 401，实际收到 200。助手重读 `src/auth.py`，修正鉴权逻辑，16:00:08 再跑同一项测试，这次通过了。
+
+## 一分钟启动
+
+复制给编程助手，或用 Git 和 Python 3.10+ 运行下方命令。先看仓库自带的会话，无需 API 密钥。
+
+```text
+在本机运行 https://github.com/wind127/agent-lens 的内置示例，验证仪表盘后给我访问地址。
+```
+
+```bash
+git clone https://github.com/wind127/agent-lens
+cd agent-lens
+python -m agent_lens serve --file examples/demo.jsonl --port 0
+```
+
+浏览器打开本机时间线，找到鉴权测试失败和复测的记录。要查看最近的本机会话，运行 `python -m agent_lens serve`。按 Ctrl+C 停止服务。
 
 支持 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode**。查看证据、对比复测都无需 API Key。需要模型帮忙判断时，可以[切换已保存的配置](#模型设置)，发送前先[核对云端请求内容](#云端分析授权)。
+
+<details>
+<summary>无需 Git，用 PyPI 或 uv 安装</summary>
+
+**从 PyPI 直接安装**（无需 Git）：
+
+```bash
+pip install agent-lens-replay
+agent-lens serve
+```
+
+或使用 [uv](https://docs.astral.sh/uv/) 免安装启动：`uvx --from agent-lens-replay agent-lens serve`。
+
+下文的 `examples/` 相对路径需要在源码根目录使用。
+
+</details>
+
+<details>
+<summary>不用 Git，直接安装 v0.11.0 的 wheel 包</summary>
+
+0.11.0 已包含验收表单、按登记编号配对和规则效果评估。可用以下命令从 PyPI 安装指定版本。
+
+```bash
+python -m pip install "agent-lens-replay==0.11.0"
+python -m agent_lens serve
+```
+
+[PyPI 文件页](https://pypi.org/project/agent-lens-replay/0.11.0/#files)提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
+
+</details>
+
+[![本地优先](https://img.shields.io/badge/privacy-local--first-007f72?style=flat-square)](#隐私) [![PyPI](https://img.shields.io/pypi/v/agent-lens-replay?style=flat-square&color=2b7a4b)](https://pypi.org/project/agent-lens-replay/) [![Python](https://img.shields.io/badge/python-3.10%2B-3265bc?style=flat-square)](#一分钟启动) [![MIT](https://img.shields.io/badge/license-MIT-536579?style=flat-square)](LICENSE) [![测试](https://github.com/wind127/agent-lens/actions/workflows/test.yml/badge.svg)](https://github.com/wind127/agent-lens/actions/workflows/test.yml)
 
 ### 用六组样例试跑
 
@@ -55,49 +99,6 @@ python -m agent_lens preflight --logs examples/effects/after-2.jsonl examples/ef
 | 费用下降但质量退化 | 总支出从 6 降至 3 美元，一对引文准确率从 98% 降至 95%，超出 2 个百分点的容差 | 恢复原规则 |
 
 [试跑费用和质量反例](docs/verification.md#判断是否保留调整)。建议可追溯到规则行、流程步骤和验收记录。Agent Lens 不会改写规则或配置。
-
-## 一分钟启动
-
-运行只需要 Python 3.10 或更高版本，无需注册账号、配置数据库或安装 Docker。
-
-**从 PyPI 直接安装**（无需 Git）：
-
-```bash
-pip install agent-lens-replay
-agent-lens serve
-```
-
-或使用 [uv](https://docs.astral.sh/uv/) 免安装启动：`uvx --from agent-lens-replay agent-lens serve`。
-
-**或从源码运行**（下文使用 `examples/` 相对路径的示例命令需在源码仓库根目录执行）：
-
-```bash
-git clone https://github.com/wind127/agent-lens
-cd agent-lens
-python -m agent_lens serve
-```
-
-浏览器会打开本机仪表盘。Agent Lens 会先查找本地会话，找不到时自动打开内置示例。默认端口被占用时，在命令末尾加上 `--port 0` 即可自动选择空闲端口。点击页面顶部的 **简体中文** 切换语言。
-
-**复制这一句话，让编程助手帮你启动**
-
-```text
-克隆 https://github.com/wind127/agent-lens，在仓库中运行 `python -m agent_lens serve --no-open --port 0`，把本地访问链接发给我。
-```
-
-<details>
-<summary>不用 Git，直接安装 v0.11.0 的 wheel 包</summary>
-
-0.11.0 已包含验收表单、按登记编号配对和规则效果评估。可用以下命令从 PyPI 安装指定版本。
-
-```bash
-python -m pip install "agent-lens-replay==0.11.0"
-python -m agent_lens serve
-```
-
-[PyPI 文件页](https://pypi.org/project/agent-lens-replay/0.11.0/#files)提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
-
-</details>
 
 ## 验证优化效果
 
