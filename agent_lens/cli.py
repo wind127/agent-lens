@@ -32,7 +32,14 @@ def _allowed_files(args):
     return validate_allowed_files(Path(args.project), tuple(args.dependency_file))
 
 
+def _protect_traces(output, *inputs):
+    if output and Path(output).exists():
+        if any(source and Path(output).samefile(source) for source in inputs):
+            raise ValueError('Choose a separate output file to preserve the original trace.')
+
+
 def cmd_analyze(args: argparse.Namespace) -> int:
+    _protect_traces(args.normalized, args.file)
     allowed = _allowed_files(args)
     events = load_events(args.file, args.source, media_dir=args.media_dir, session_root=args.session_root)
     summary = analyze(events, args.project, include_context=True, dependency_files=allowed)
@@ -304,6 +311,7 @@ def cmd_replay(args: argparse.Namespace) -> int:
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    _protect_traces(args.output, args.after, args.before)
     if args.dependency_file and args.after_project:
         raise ValueError('Use --project for the current report when selecting dependency files.')
     allowed = _allowed_files(args)

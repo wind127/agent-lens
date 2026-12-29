@@ -14,6 +14,21 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReportTests(unittest.TestCase):
+    def test_outputs_cannot_replace_the_selected_trace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'trace.jsonl'
+            original = (ROOT / 'examples/demo.jsonl').read_bytes()
+            second = ROOT / 'examples/demo.jsonl'
+            for args in (['report', str(source), '--output', str(source)],
+                         ['report', str(second), '--before', str(source), '--output', str(source)],
+                         ['analyze', str(source), '--normalized', str(source)]):
+                source.write_bytes(original)
+                with self.subTest(command=args[0]), redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+                    with self.assertRaises(SystemExit) as error:
+                        main(args)
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertEqual(source.read_bytes(), original)
+
     def test_effect_decisions_link_to_checks_without_private_content_or_edits(self):
         from agent_lens.preflight import preflight
         from agent_lens.pairing import load_plan
