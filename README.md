@@ -8,39 +8,49 @@
 
 **Four seconds from failure to green.** At 16:00:04 the test expects 401 but gets 200. The agent rereads `src/auth.py`, patches the guard and reruns the same test at 16:00:08.
 
-## Start in under a minute
+<a id="start-in-under-a-minute"></a>
+
+## Quick start
 
 Give this to a coding assistant, or run the commands below with Git and Python 3.10+. The demo uses a bundled trace and needs no API key.
 
 ```text
-Run the bundled demo in https://github.com/wind127/agent-lens locally, verify the dashboard and give me its URL.
+Run the bundled example from https://github.com/wind127/agent-lens locally without selecting my sessions or calling a model, verify the failed auth test and its passing rerun on the dashboard and return the local URL.
 ```
 
 ```bash
 git clone https://github.com/wind127/agent-lens
 cd agent-lens
-python -m agent_lens serve --file examples/demo.jsonl --port 0
+python -m agent_lens serve --file examples/demo.jsonl --port 0 --no-open
 ```
 
-The browser opens a local timeline. Look for the failed auth test and its rerun. To inspect your own latest session, run `python -m agent_lens serve`. Stop the server with Ctrl+C.
+Open the local URL printed in the terminal. On the timeline, find `pytest tests/test_auth.py -q`. The first run reports `expected 401, got 200`. Four seconds later, the same command reports `1 passed`. Stop the server with Ctrl+C.
 
 Works with **Codex, Claude Code, Antigravity, Cursor, Cline and OpenCode**. No API key is needed to inspect evidence or compare runs. For a second opinion, [switch between saved models](#model-settings) and [inspect each cloud request](#approve-a-cloud-review) before sending it.
 
 <details>
 <summary>Install without Git via PyPI or uv</summary>
 
-**Install from PyPI** (zero Git required):
+Both options use the same bundled trace. In Bash, `sample` prints its path. Start the server only if that file exists.
 
 ```bash
-pip install agent-lens-replay
-agent-lens serve
+python -m pip install agent-lens-replay
+trace="$(agent-lens sample)" && test -f "$trace" &&
+  agent-lens serve --file "$trace" --port 0 --no-open
 ```
 
-Or run directly with [uv](https://docs.astral.sh/uv/): `uvx --from agent-lens-replay agent-lens serve`.
+Or use [uv](https://docs.astral.sh/uv/) without a separate install.
 
-The comparisons below use `examples/` paths from a source checkout.
+```bash
+trace="$(uvx --from agent-lens-replay agent-lens sample)" && test -f "$trace" &&
+  uvx --from agent-lens-replay agent-lens serve --file "$trace" --port 0 --no-open
+```
+
+Open the printed URL and check the same two test runs. The comparisons below use `examples/` paths from a source checkout.
 
 </details>
+
+**Inspect your own latest session only when you choose.** After stopping the demo, run `python -m agent_lens serve` from a checkout or `agent-lens serve` after a PyPI install. Omitting `--file` enables local session discovery.
 
 <details>
 <summary>Install the v0.11.0 wheel without Git</summary>
@@ -49,7 +59,8 @@ Version 0.11.0 includes the acceptance form, registered log import and rule stud
 
 ```bash
 python -m pip install "agent-lens-replay==0.11.0"
-python -m agent_lens serve
+trace="$(python -m agent_lens sample)" && test -f "$trace" &&
+  python -m agent_lens serve --file "$trace" --port 0 --no-open
 ```
 
 [PyPI](https://pypi.org/project/agent-lens-replay/0.11.0/#files) lists file hashes. Run `python -m agent_lens sample` to locate the installed examples. Run commands that use `examples/` paths from the repository root.

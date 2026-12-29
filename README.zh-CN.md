@@ -8,39 +8,49 @@
 
 **从失败到通过，只隔了四秒。** 16:00:04，测试预期返回 401，实际收到 200。助手重读 `src/auth.py`，修正鉴权逻辑，16:00:08 再跑同一项测试，这次通过了。
 
-## 一分钟启动
+<a id="一分钟启动"></a>
+
+## 快速开始
 
 复制给编程助手，或用 Git 和 Python 3.10+ 运行下方命令。先看仓库自带的会话，无需 API 密钥。
 
 ```text
-在本机运行 https://github.com/wind127/agent-lens 的内置示例，验证仪表盘后给我访问地址。
+请在本机运行 https://github.com/wind127/agent-lens 的内置示例，不选择我的会话、不调用模型，在仪表盘核对鉴权测试先失败再复测通过，返回本机访问地址。
 ```
 
 ```bash
 git clone https://github.com/wind127/agent-lens
 cd agent-lens
-python -m agent_lens serve --file examples/demo.jsonl --port 0
+python -m agent_lens serve --file examples/demo.jsonl --port 0 --no-open
 ```
 
-浏览器打开本机时间线，找到鉴权测试失败和复测的记录。要查看最近的本机会话，运行 `python -m agent_lens serve`。按 Ctrl+C 停止服务。
+打开终端打印的本机地址。在时间线上找到 `pytest tests/test_auth.py -q`，第一次显示 `expected 401, got 200`，四秒后同一条命令显示 `1 passed`。按 Ctrl+C 停止服务。
 
 支持 **Codex、Claude Code、Antigravity、Cursor、Cline 和 OpenCode**。查看证据、对比复测都无需 API Key。需要模型帮忙判断时，可以[切换已保存的配置](#模型设置)，发送前先[核对云端请求内容](#云端分析授权)。
 
 <details>
 <summary>无需 Git，用 PyPI 或 uv 安装</summary>
 
-**从 PyPI 直接安装**（无需 Git）：
+两种方式都用同一份内置记录。下面的 Bash 命令先用 `sample` 取得示例路径，只在文件存在时启动服务。
 
 ```bash
-pip install agent-lens-replay
-agent-lens serve
+python -m pip install agent-lens-replay
+trace="$(agent-lens sample)" && test -f "$trace" &&
+  agent-lens serve --file "$trace" --port 0 --no-open
 ```
 
-或使用 [uv](https://docs.astral.sh/uv/) 免安装启动：`uvx --from agent-lens-replay agent-lens serve`。
+也可用 [uv](https://docs.astral.sh/uv/) 免安装启动。
 
-下文的 `examples/` 相对路径需要在源码根目录使用。
+```bash
+trace="$(uvx --from agent-lens-replay agent-lens sample)" && test -f "$trace" &&
+  uvx --from agent-lens-replay agent-lens serve --file "$trace" --port 0 --no-open
+```
+
+打开终端打印的地址，核对同一组失败与复测记录。下文的 `examples/` 相对路径需要在源码根目录使用。
 
 </details>
+
+**需要时再查看自己的最近一次会话。** 停止演示后，在源码目录运行 `python -m agent_lens serve`，或在通过 PyPI 安装后运行 `agent-lens serve`。省略 `--file` 时会自动查找本机会话。
 
 <details>
 <summary>不用 Git，直接安装 v0.11.0 的 wheel 包</summary>
@@ -49,7 +59,8 @@ agent-lens serve
 
 ```bash
 python -m pip install "agent-lens-replay==0.11.0"
-python -m agent_lens serve
+trace="$(python -m agent_lens sample)" && test -f "$trace" &&
+  python -m agent_lens serve --file "$trace" --port 0 --no-open
 ```
 
 [PyPI 文件页](https://pypi.org/project/agent-lens-replay/0.11.0/#files)提供 SHA-256 校验值。运行 `python -m agent_lens sample` 可以找到安装包里的示例。下文使用 `examples/` 相对路径的命令都在源码仓库根目录执行。
