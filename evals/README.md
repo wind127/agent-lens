@@ -2,7 +2,7 @@
 
 ## Deterministic suite
 
-Run `python -m agent_lens eval` at the repository root. The [33 deterministic cases](cases.json) use fixed canonical, Codex, Antigravity, Cursor, Cline, OpenCode and AGENTS.md revision fixtures. Three cases compare the same [baseline](../examples/retest-before.jsonl) with different retests.
+Run `python -m agent_lens eval` at the repository root. The [34 deterministic cases](cases.json) use fixed canonical, Codex, Antigravity, Cursor, Cline, OpenCode and AGENTS.md revision fixtures. Three cases compare the same [baseline](../examples/retest-before.jsonl) with different retests.
 
 | Retest | First target | Second target | Comparable | Verified |
 | --- | --- | --- | --- | --- |
@@ -10,9 +10,13 @@ Run `python -m agent_lens eval` at the repository root. The [33 deterministic ca
 | [One case replaced](../examples/retest-swapped.jsonl) | changed | same | no | no |
 | [One target absent from the log](../examples/retest-missing.jsonl) | same | missing | no | no |
 
+The [Node baseline](../tests/fixtures/node-counts-before.jsonl) and [truncated retest](../tests/fixtures/node-counts-partial.jsonl) list the same three case IDs. The retest avoids one repeated read but reports only two passes and zero failures. The third outcome is unknown, so the runs cannot support a savings claim.
+
 In a legacy log, a missing target leaves the retest outcome unknown. An explicitly omitted, predeclared case fails acceptance, as in the [mixed task](../examples/mixed-omitted.jsonl).
 
 The replacement keeps both passing counts and 92% coverage. The first target has **2 retained, 1 missing, 1 added**. Inspect `verification.checks[].cases` with `compare --json`. The negative examples pass the evaluation when Agent Lens withholds verification. See [case evidence and CLI exit codes](../docs/verification.md#check-the-executed-cases).
+
+When a wheel installer hardlinks the bundled example rules, the built-in suite checks them against the installed wheel's file sizes and SHA-256 digests before evaluating temporary copies. Custom suites and normal project scans still skip hardlinked rules.
 
 ### Writing, experiment and mixed comparisons
 

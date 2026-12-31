@@ -1,13 +1,18 @@
 """Controlled cross-scenario comparisons and expectations in the deterministic suite."""
+import base64
+import hashlib
 import io
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stdout
+from importlib.metadata import Distribution
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from agent_lens.cli import main
 from agent_lens.evals import run_evaluation
+from agent_lens.instructions import read_instructions
 from agent_lens.preflight import inspect_run
 from agent_lens.schema import load_events
 from agent_lens.verification import verify
@@ -19,6 +24,38 @@ SCENARIOS = ('analysis', 'literature', 'office')
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_only_installed_examples_can_use_verified_hardlinked_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp).resolve()
+            package = site / 'agent_lens'
+            root = package / '_data'
+            cases = root / 'evals' / 'cases.json'
+            cases.parent.mkdir(parents=True)
+            case = next(c for c in json.loads(CASES.read_text(encoding='utf8'))
+                        if c.get('project') == 'examples/context-project')
+            cases.write_text(json.dumps([case]), encoding='utf8')
+            rules = root / case['project'] / 'AGENTS.md'
+            rules.parent.mkdir(parents=True)
+            (root / case['trace']).write_bytes((ROOT / case['trace']).read_bytes())
+            data = (ROOT / case['project'] / 'AGENTS.md').read_bytes()
+            cache = site / 'cached-example'
+            cache.write_bytes(data)
+            rules.hardlink_to(cache)
+            info = site / 'agent_lens_replay-1.dist-info'
+            info.mkdir()
+            digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode().rstrip('=')
+            (info / 'RECORD').write_text(
+                f'{rules.relative_to(site).as_posix()},sha256={digest},{len(data)}\n', encoding='utf8')
+            with patch('agent_lens.evals.__file__', str(package / 'evals.py')), \
+                    patch('importlib.metadata.files', return_value=Distribution.at(info).files):
+                self.assertTrue(run_evaluation(cases)['passed'])
+                self.assertTrue(read_instructions(rules.parent).partial)
+                custom = cases.with_name('custom.json')
+                custom.write_bytes(cases.read_bytes())
+                self.assertFalse(run_evaluation(custom)['passed'])
+                cache.write_bytes(data[:-1] + b'!')
+                self.assertFalse(run_evaluation(cases)['passed'])
+
     def test_packaged_studies_replay_the_registered_decisions(self):
         suite = run_evaluation(CASES)
         results = [check for case in suite['cases'] for check in case['checks'] if check['key']=='study']

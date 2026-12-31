@@ -144,6 +144,29 @@ _RESULT = r'\d{1,9} (?:failed|passed|skipped|errors?|xfailed|xpassed|reruns?|war
 _PYTEST = re.compile(rf'(?im)^[ \t=]*({_RESULT}(?:,[ \t]*{_RESULT})*|no tests ran)'
                      r'(?:[ \t]+in [\d.]+s(?: \([\d:]+\))?)?[ \t=]*\r?$')
 _NODE = re.compile(r'(?im)^[#ℹ]\s*tests\s+(\d{1,9})\s*$[\s\S]{0,500}?^[#ℹ]\s*fail\s+(\d{1,9})\s*$')
+_NODE_COUNT = re.compile(r'(?im)^[#ℹ][ \t]*(tests|pass|fail|cancelled|skipped|todo)[ \t]+([^\r\n]*)\r?$')
+
+
+def _node_verdict(raw, start):
+    """The skipped, cancelled and todo lines can disappear from a truncated result."""
+    totals = {}
+    ambiguous = False
+    for row in _NODE_COUNT.finditer(raw, start):
+        key, value = row[1].lower(), row[2].strip()
+        if not re.fullmatch(r'[0-9]{1,9}', value):
+            ambiguous = True
+            continue
+        count = int(value)
+        if key == 'fail' and count:
+            return 'error'
+        if key in totals:
+            ambiguous = True
+        totals[key] = count
+    if (ambiguous or not totals.get('tests') or totals.get('fail') != 0
+            or totals.get('pass') != totals['tests']
+            or any(totals.get(key) for key in ('skipped', 'cancelled', 'todo'))):
+        return 'unknown'
+    return 'ok'
 
 
 def runner_text(output):
@@ -171,8 +194,7 @@ def _runner_output(output):
         return 'pytest', 'error' if failed else 'ok' if passed else 'unknown', sum(n for n, _ in results)
     node = _NODE.search(raw)
     if node:
-        skipped = re.search(r'(?im)^[#ℹ]\s*(?:skipped|cancelled|todo)\s+[1-9]', raw[node.start():])
-        return 'node --test', 'error' if int(node[2]) else 'unknown' if skipped else 'ok', int(node[1])
+        return 'node --test', _node_verdict(raw, node.start()), int(node[1])
     return '', '', None
 
 

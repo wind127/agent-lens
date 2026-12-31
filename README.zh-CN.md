@@ -348,7 +348,7 @@ python -m agent_lens report examples/revisions/after.jsonl --output review.html 
 python -m agent_lens eval
 ```
 
-[33 个可重复运行的评测用例](evals/README.md)覆盖会话回放、必要复核、失败重试、规则变更和跨场景验收。包括替换引文核查、放宽容差、漏跑测试等反例。无需模型即可运行。
+[34 个可重复运行的评测用例](evals/README.md)覆盖会话回放、必要复核、失败重试、规则变更和跨场景验收。包括替换引文核查、放宽容差、漏跑测试和 Node 测试摘要不完整等反例。无需模型即可运行。
 
 <details>
 <summary>如何理解评分、重复读取和 Token 用量</summary>

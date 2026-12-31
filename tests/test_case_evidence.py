@@ -136,6 +136,42 @@ class CaseEvidenceTests(unittest.TestCase):
             new.metadata['test_ids'] = [name + '_different']
             self.assertFalse(self.pair()['verified'], runner)
 
+    def test_node_counts_must_support_every_reported_pass(self):
+        for event in (self.before[4], self.after[2]):
+            event.input = {'cmd': 'node --test tests/config.test.js'}
+            event.metadata.pop('operations', None)
+            event.metadata['test_ids'] = ['blank', 'override', 'fallback']
+            event.output = '# tests 3\n# suites 0\n# pass 3\n# fail 0\n# skipped 0\n'
+        self.assertTrue(self.pair()['verified'])
+        test = self.after[2]
+        test.output = 'ℹ tests 3\r\nℹ pass 3\r\nℹ fail 0\r\nℹ cancelled 0\r\nℹ todo 0'
+        self.assertTrue(self.pair()['verified'])
+        for counts in (
+            'pass 2\n# fail 0', 'pass 4\n# fail 0', 'fail 0',
+            'pass 3\n# pass 3\n# fail 0', 'pass 3\n# fail 0\n# fail 1',
+            'pass 3\n# fail 0\n# skipped 1', 'pass 3\n# fail 0\n# cancelled 1',
+            'pass 3\n# fail 0\n# todo 1', 'tests 3\n# pass 3\n# fail 0',
+        ):
+            with self.subTest(counts=counts):
+                test.output = '# tests 3\n# ' + counts
+                pair = self.pair()
+                self.assertFalse(pair['verified'])
+                self.assertFalse(pair['comparable'])
+                self.assertIsNone(pair['strict_reduction'])
+                expected = 'error' if 'fail 1' in counts else 'unknown'
+                self.assertEqual(expected, pair['checks'][0]['after'])
+
+    def test_node_fixture_requires_complete_results_to_credit_the_saved_read(self):
+        before, after = (load_events(ROOT / 'tests' / 'fixtures' / f'node-counts-{side}.jsonl')
+                         for side in ('before', 'partial'))
+        self.assertNotEqual(before[0].session_id, after[0].session_id)
+        first = baseline(before)
+        self.assertIsNone(verify(first, baseline(after))['strict_reduction'])
+        after[-2].output = before[-2].output
+        completed = verify(first, baseline(after))
+        self.assertTrue(completed['verified'])
+        self.assertEqual(1, completed['strict_reduction'])
+
     def test_final_complete_run_can_restore_a_dropped_case(self):
         test = self.after[2]
         verbose(self.before[4], ['test_a', 'test_b'])

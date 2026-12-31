@@ -348,7 +348,7 @@ The session picker uses local file metadata and indexes, including Codex’s ses
 python -m agent_lens eval
 ```
 
-The [33 deterministic cases](evals/README.md) cover replay, necessary rereads, retries, rule changes and task acceptance. Negative cases include replaced citation checks, relaxed tolerances and omitted tests. They run without a model.
+The [34 deterministic cases](evals/README.md) cover replay, necessary rereads, retries, rule changes and task acceptance. Negative cases include replaced citation checks, relaxed tolerances, omitted tests and incomplete Node test summaries. They run without a model.
 
 <details>
 <summary>How to interpret the score, rereads and token counts</summary>

@@ -185,6 +185,8 @@ For each attempt, keep one recognizable runner summary and the full case list on
 
 Use a unique, nonempty string for each executed case, including its parameter ID. The list length must match the executed count. Exclude pytest warnings and deselected cases. When verbose lines and metadata are both present, their IDs must agree. A summary alone, repeated IDs, multiple summaries or a partial list cannot verify the run. Matching IDs cannot detect a rewritten assertion under the same name.
 
+For `node --test`, keep the `tests`, `pass` and `fail` totals and supply `metadata.test_ids`. Every test must pass. A nonzero failure count fails the check. Missing or conflicting totals, skips, cancellations and pending tests leave the result unknown. Reanalyze both logs before comparing with a saved baseline from an earlier analyzer.
+
 Within each target, cases may change order or grow in number. The final passing attempt must include every case seen in earlier attempts, and the retest must retain every baseline case. The baseline stores fingerprints of case IDs. In `compare --json`, inspect `verification.checks[].cases` for the state and the `retained`, `removed` and `added` counts. In [retest-swapped.jsonl](../examples/retest-swapped.jsonl), both targets still pass three tests at 92% overall coverage. The first target shows **2 retained, 1 missing, 1 added**. Item 3 in the baseline is missing, so the pair is ineligible.
 
 By default, a completed `compare` exits 0 even when the result is inconclusive. Add `--require-verified` to exit 1 unless `verification.verified` is true. The CLI requires a comparable pair and a measured decrease in the selected metric. With this flag, `retest-after.jsonl` exits 0 and `retest-swapped.jsonl` exits 1. The same rule applies with `--json`.
@@ -361,6 +363,8 @@ python -m agent_lens preflight --before examples/effects/rule-before-1.jsonl exa
 ### 核对实际执行的用例
 
 每次尝试都要保留一份可识别的测试摘要和完整用例清单。工具调用与结果分开记录时，请将证据放在配对的返回事件上。可以保留 `pytest -v` 或 `python -m unittest -v` 的逐条结果，也可以像[基线示例](../examples/retest-before.jsonl)那样，在摘要旁附上 `metadata.test_ids`。字段示例见[英文说明](#check-the-executed-cases)。
+
+使用 `node --test` 时，请保留 `tests`、`pass` 和 `fail` 三项统计，并提供 `metadata.test_ids`。每项测试都必须通过。失败数大于零时判为失败。统计缺失或矛盾，或存在跳过、取消、待办项时，结果记为未知。比较旧版保存的基线前，请用当前版本重新分析两份日志。
 
 为每个实际执行的用例提供唯一、非空的字符串标识，保留参数化用例的参数标识。清单长度要与实际执行数量一致，pytest 的警告和未选中的用例不计入。若同时提供详细输出和元数据，两份清单也要一致。只剩摘要、标识重复、混入多份摘要或清单不完整时，均不能确认有效。同一标识下的断言是否被改写，仍需另行检查。
 
